@@ -1,0 +1,13 @@
+[package]
+name = "smriti-core"
+description = "An archive engine as a pure state machine: commands in, numbered events and wishes out."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true

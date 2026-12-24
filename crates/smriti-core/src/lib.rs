@@ -1,0 +1,106 @@
+//! # smriti-core
+//!
+//! An archive that keeps files safe for decades across places that each fail, as a pure state
+//! machine. Commands come in, each with its moment; a step comes out with numbered events,
+//! wishes for the world (write, flush, publish, read and hash, hold, remove, append to the
+//! journal, scan the index) and the next deadline. The core has no clock, thread, input or
+//! output and no dependency; the journal's chain hash is passed in.
+//!
+//! This file is the table of contents of the public API.
+//!
+//! ```
+//! use smriti_core::*;
+//!
+//! struct Stand;
+//! impl ChainHash for Stand {
+//!     fn digest(&self, bytes: &[u8]) -> RecordHash {
+//!         let mut out = [0; 32];
+//!         out[..8].copy_from_slice(&fnv1a(bytes).to_le_bytes());
+//!         RecordHash(out)
+//!     }
+//! }
+//!
+//! let settings = Settings::check(&SettingsDraft::new(PlaceId([7; 16]))).expect("valid");
+//! let (mut archive, step) = Archive::open(settings, Stand, TimeMs(0), Epoch(1));
+//! assert!(matches!(step.wishes[0].kind, WishKind::ReadJournals));
+//! let step = archive.step(TimeMs(1), &Command::Merge(MergeInput::End));
+//! assert!(archive.is_running());
+//! assert!(matches!(step.events[0].kind, EventKind::Opened { .. }));
+//! ```
+
+//! ## Fixed when it compiles
+//!
+//! covers: REQ-TYPE-001
+//!
+//! An archive opens only from checked settings, never from a draft:
+//!
+//! ```compile_fail
+//! struct Stand;
+//! impl smriti_core::ChainHash for Stand {
+//!     fn digest(&self, _: &[u8]) -> smriti_core::RecordHash { smriti_core::RecordHash([0; 32]) }
+//! }
+//! let draft = smriti_core::SettingsDraft::new(smriti_core::PlaceId([7; 16]));
+//! let _ = smriti_core::Archive::open(draft, Stand, smriti_core::TimeMs(0), smriti_core::Epoch(1));
+//! ```
+//!
+//! An object id is not a place id, and a moment is not a duration:
+//!
+//! ```compile_fail
+//! let _: smriti_core::PlaceId = smriti_core::ObjectId([0; 32]);
+//! ```
+//!
+//! ```compile_fail
+//! let _: smriti_core::DurationMs = smriti_core::TimeMs(5);
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod archive;
+mod base;
+mod encoding;
+mod journal;
+mod ledger;
+mod model;
+mod plan;
+
+pub use archive::machine::{Archive, MemoryUse};
+pub use archive::state::WaitStats;
+pub use base::fault::{InternalFault, ensure};
+pub use base::hash::ChainHash;
+pub use base::ids::{DomainId, ObjectId, PlaceId, RecordHash};
+pub use base::units::{
+    ByteCount, DurationMs, Epoch, PartsPerBillion, RecordNo, Seq, TimeMs, WishId,
+};
+pub use encoding::reader::{Decode, DecodeError, Decoder, decode_whole};
+pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
+pub use ledger::count::{
+    RemovalRule, is_fresh, repair_target, valid_count, valid_nodes, witnesses,
+};
+pub use ledger::rank::{RepairRank, check_due, repair_rank};
+pub use ledger::risk::{expected_loss, loss_chance, nines};
+pub use model::answer::{WishAnswer, WishFailure};
+pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
+pub use model::defaults;
+pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
+pub use model::event::{Event, EventKind, Stop};
+pub use model::fact::{CheckOutcome, Fact, ForeignDigest, foreign_fits};
+pub use model::object::{CopyRecord, CopyState, ObjectRecord};
+pub use model::outcome::{Answer, Failure, Refused, WorkClass};
+pub use model::places::{DeclarationProblem, PlaceTable};
+pub use model::record::{JournalRecord, Link, RecordError, SealedRecord};
+pub use model::settings::{Settings, SettingsDraft, SettingsProblem};
+pub use model::step::Step;
+pub use model::wish::{ScanOrder, Source, Wish, WishKind};
+
+/// True when the index's scan in the check order should give this object: a copy falls due
+/// for a check, or a removal was approved and waits. Both orders of `ScanOrder` are computed
+/// by the index with the core's own functions.
+#[must_use]
+pub fn wants_check_scan(
+    record: &ObjectRecord,
+    table: &PlaceTable,
+    as_of: TimeMs,
+    lead: DurationMs,
+) -> bool {
+    check_due(record, table, as_of, lead).is_some() || !record.approvals.is_empty()
+}
