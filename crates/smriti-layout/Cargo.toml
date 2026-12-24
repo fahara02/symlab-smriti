@@ -1,0 +1,19 @@
+[package]
+name = "smriti-layout"
+description = "Where objects, manifests and declarations lie on a place: the native layout (OCFL storage extension 0004, sha256, 3x3) and an adopted layout that reads an existing tree and its own manifests in place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[dependencies]
+smriti-store = { path = "../smriti-store", version = "0.1.0" }
+# Reads the adopted tree's own JSON manifests, which this crate does not define. MIT OR Apache-2.0.
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

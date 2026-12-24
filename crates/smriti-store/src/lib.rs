@@ -1,0 +1,37 @@
+//! Places where copies live. One small interface, [`Place`], with no overwrite in it; a folder
+//! place, [`FolderPlace`]; and a contract suite, [`contract`], that every place must pass.
+//!
+//! The types here are plain on purpose (`PlaceId`, `Mono`, `Key`), so they can be joined to the
+//! core's own types later without this crate depending on the core.
+//!
+//! ```no_run
+//! use smriti_store::{FolderPlace, FolderSetup, Key, Place, PlaceId};
+//! # fn main() -> Result<(), smriti_store::PlaceError> {
+//! let place = FolderPlace::create("/srv/place".as_ref(), PlaceId([7; 16]), FolderSetup::new(1))?;
+//! let key = Key::new("3c0/ff4/240/content")?;
+//! let receipt = place.put_new(&key, &mut &b"bytes"[..])?;
+//! assert_eq!(receipt.size, 5);
+//! # Ok(())
+//! # }
+//! ```
+
+pub mod contract;
+mod digest;
+mod error;
+mod fault;
+mod folder;
+mod hold;
+mod ids;
+mod key;
+mod place;
+
+pub use digest::{copy_hashing, sha256_bytes, sha256_of};
+pub use error::{CloneRefusal, PlaceError, Refusal, SyncTarget};
+pub use fault::{FaultAt, FaultHook, NoFaults, PutStep};
+pub use folder::{BOOKKEEPING_FOLDER, FolderLimits, FolderPlace, FolderSetup};
+pub use ids::{Mono, MonotonicClock, PlaceId, Sha256Bytes, SystemClock, to_hex};
+pub use key::{COMPONENT_BYTES_MAX, COMPONENTS_MAX, KEY_BYTES_MAX, Key, KeyProblem, Prefix};
+pub use place::{
+    Capabilities, Capability, Cloned, CreatedBy, DirectorySync, FsyncCost, Head, HoldStatus,
+    HoldTicket, ListEnd, Listed, Place, ReadBack, Receipt, Removed,
+};

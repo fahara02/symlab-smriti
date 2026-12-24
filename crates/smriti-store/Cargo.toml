@@ -1,0 +1,23 @@
+[package]
+name = "smriti-store"
+description = "Places where copies live: one small create-only interface (put_new, get, head, list, hold, remove, clone, probe), a folder place, and a contract suite every place must pass."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[dependencies]
+# SHA-256 of every byte written, for the read-back check. RustCrypto, pure Rust, MIT OR Apache-2.0.
+sha2 = { version = "=0.11.3", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Safe wrappers for renameat2(RENAME_NOREPLACE), ioctl(FICLONE) and posix_fadvise, so the crate
+# needs no unsafe code of its own. Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT.
+rustix = { version = "=1.1.7", default-features = false, features = ["fs", "std"] }
+
+[lints]
+workspace = true
