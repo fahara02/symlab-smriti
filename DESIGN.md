@@ -9,7 +9,7 @@ simulator that attacks every promise. This page is the plan before any code. Sou
 
 | Word | Meaning |
 |---|---|
-| Object | Bytes accepted once, named by their content (SHA-256), never changed. Its manifest says size, hashes, origin, logical names, and the object it was derived from, if any. |
+| Object | Bytes accepted once, named by the SHA-256 of the whole file, never changed. Its manifest says size, hashes, origin, logical names, and the object it was derived from, if any. A hash a sender computed by its own method (for example over the data part only) is kept as a named foreign digest, `{ method, value }`, checked by the adapter, never used as the identity. |
 | Place | Somewhere copies live: a folder, an object store bucket, a removable volume. Known by the UUID written on it, never by its path. |
 | Domain | What fails together, declared by a person as a tree: site / device / volume. A place sits at one leaf. |
 | Copy | One object at one place, with a state: `listed`, `verified@t`, `damaged`, `missing`, `away` (its place is not reachable), `removed` (by a recorded decision). |
@@ -67,13 +67,30 @@ never throws, never blocks, and stays within fixed budgets set at start.
 - Compare with another engine.
 - Forget a wish.
 
-**State held:**
-- Per object: its manifest digest and copies.
-- Per place: its domain path, capabilities, last full check, and error history.
-- The journal head.
-- The queues.
+**State held in memory** (fixed tables sized at start; at capacity, new work is refused with a typed answer):
+- Places and domains: their tree, capabilities, last full check and error history.
+- The journal head: number and hash.
+- The queues of every class, by object id.
+- A **window** of objects being worked on: those with a wish in flight or a decision pending.
 
-All of it is in fixed-size tables, with a stated capacity. At capacity, new work is refused with a typed answer.
+**State on disk, asked for by wish:** the index of every object and copy lives in the index file, a cache rebuilt
+from the files. The core never holds the whole archive. When the planner needs the next objects to check or repair,
+it asks the index with a `Scan` wish for the next batch in a stated order. The answer comes back as a command, as
+for any other wish.
+
+| In memory | Size each | Count (default) | Bytes |
+|---|---|---|---|
+| Window entry: id (32), state per copy for up to 8 places (8 × 16), wish ids and times (32) | 192 | 4,096 | 786,432 |
+| Queue slot: object id and enqueue time | 40 | 6 classes × 8,192 | 1,966,080 |
+| Place: UUID, domain path, capabilities, rates, check cursor | 256 | 64 | 16,384 |
+| Domain node | 64 | 256 | 16,384 |
+| Journal head, counters, plan state | | | about 4,096 |
+| **Core total** | | | **about 2.8 MB** |
+
+The edges add their own budgets: index pages cached (default 16 MB), read and write buffers per place (default
+4 × 1 MB), and a listing streamed per group (bounded by the largest group, default 64,000 entries × 64 bytes = 4 MB).
+The sum stays under 32 MB, whatever the archive size, leaving room inside the 64 MB aim. The index file on disk
+grows with the archive: about 200 bytes per object and copy, so 200 MB for a million objects on four places.
 
 ## Guarantees: how each is kept and attacked
 
@@ -83,7 +100,7 @@ All of it is in fixed-size tables, with a stated capacity. At capacity, new work
 | 2 | Accepted means durable | The receipt event follows only: temp written → fsync → no-replace rename (or `If-None-Match: *`) → directory fsync → read back and hash → journal record committed. An fsync error makes the content unknown: rewrite from source | Crash at every step of the recipe, lose unflushed writes, fail fsync; no receipt exists for bytes that are not durable. Break: give the receipt after the rename |
 | 3 | The original is never replaced | Places have no overwrite in their interface; an existing name with other bytes is a mismatch; a derived object is new, linked to its origin, and retiring the old only hides it | A smaller version arrives under the same name, a tool tries to replace; the original's bytes and hash never change. Break: allow `put` over an existing name |
 | 4 | Copies counted by what fails together | A copy counts once per distinct domain node at the policy's level, and only if verified within its place's maximum age; reflinks, striped volumes and two folders on one disk share a node; unknown redundancy is none | Declare tricky trees (two folders, one disk; a striped box; a view); the count never exceeds distinct nodes. Break: count folders |
-| 5 | Removal needs proof | A removal needs: a person's recorded approval; enough other copies at distinct nodes, each verified within the maximum age; holds granted by those places until a deadline; and a removal that fails if run after the deadline. A place that cannot hold (offline, a plain folder) counts only with a fresh check and a journal record that it is not being removed; removal from an offline-only place is never automatic | Remove while another copy is quietly damaged, while a hold expires, while two removals race; never fewer than the rule. Break: skip the hold |
+| 5 | Removal needs proof | A removal needs: a person's recorded approval; by default **two other checked copies on different devices, one of them at another site** (a collection may be stricter, never weaker; a striped box is one device), each verified within the maximum age; holds granted by those places; and a removal that fails if it runs after the hold ends. A hold is a **duration measured by the holder on its own monotonic clock**, with a margin, never a wall-clock deadline sent across places. A restart of the holder is an open question ("hold unknown"), never an expired hold: the removal waits for a fresh hold. A place that cannot hold (offline, a plain folder) counts only with a fresh check and a journal record that it is not being removed; removal from an offline-only place is never automatic | Remove while another copy is quietly damaged, while a hold runs out, while two removals race, while clocks are wrong or jump, while the holder restarts; never fewer than the rule. Break: skip the hold, or trust a wall-clock deadline |
 | 6 | The files are enough | The index is a cache; its canonical encoding is rebuilt from objects, manifests and journal; adopted trees keep their own manifests | After every simulated run, rebuild from the files alone and compare bytes with the live index. Break: keep one fact only in the index |
 | 7 | History survives a restore | Corrections, links, withdrawals and removals live only in the journal, which every copy carries. Journals from all places at hand are merged by (record number, place id): conflicts stop for a person, a gap holds what follows, the newest journal wins over an old disk's | Restore an old disk after corrections; the corrections hold. Edit a line, remove a line, cut power during an append. Break: apply an old disk's state |
 | 8 | No starvation | One scheduler with classes (new work, a person's request, repair, routine check, sync) and a stated bound: every item gets its turn within `B` of waiting, whatever new work arrives; new work goes first only within a share that leaves room for the oldest | A stream of new work for simulated months; the oldest wait never exceeds `B`, and it is shown. Break: strict priority |
@@ -95,12 +112,14 @@ idempotent, one step at a time.
 
 ## New, if it survives measurement
 
-1. **Loss risk as a number.** Each place has a yearly failure rate (declared, then corrected by its error history), a
-   latent-damage rate, and a maximum check age. Each object's chance of loss in the next year comes from its copies,
-   treating shared domains as common shocks, with exact enumeration over its few copies, in fixed-point arithmetic.
-   It is shown as "nines" per object, and as expected bytes lost per year for the archive. The planner picks the
-   action ("check this copy" or "make a copy there") that removes the most risk per unit of cost, within the
-   no-starvation bound. The first user's lesson (108 objects alone for weeks) becomes a red number on day one.
+1. **Loss risk as a number, shown, not steering.** Each place has a yearly failure rate (declared, then corrected by
+   its error history), a latent-damage rate, and a maximum check age. Each object's chance of loss in the next year
+   comes from its copies, treating shared domains as common shocks, with exact enumeration over its few copies, in
+   fixed-point arithmetic. It is shown as "nines" per object, and as expected bytes lost per year for the archive. The
+   first user's lesson (108 objects alone for weeks) becomes a red number on day one. **Repairs are chosen by a plain
+   rule:** fewest valid copies first, then the oldest check, within the waiting bound. A planner driven by the risk
+   number is patented ground (US 9,075,773; 9,305,666; 10,055,317). It stays out of the code until a lawyer has
+   looked, and the first user is a commercial user.
 2. **Comparing two places in kilobytes.** Each place keeps a sorted index of (object id, state) as a hash-prefix
    tree of small signed files. Two engines compare by rateless IBLT streamed until it decodes, pinned to a snapshot
    root, so a cut line resumes where it was. When nearly everything differs, they send the plain list instead. Bytes
@@ -128,8 +147,10 @@ idempotent, one step at a time.
 ## Adopting the first user's tree
 
 The adapter reads `<root>/<source>/<group>/<file>` with a JSON manifest beside each file. It never moves or renames
-a file, takes the sender's hash as the object's identity, and treats `_incoming/` as a pick-up place and `_journal/`
-as the journal (records keep their own fields, wrapped in Smriti's chain). The adapter is configuration plus one
+a file. The object's identity is the SHA-256 of the whole file; the sender's hash, which covers only the data part,
+is kept as a named foreign digest and checked by the adapter by its own method. `_incoming/` is a pick-up place.
+`_journal/` is the journal: its records are wrapped **unchanged** in Smriti's chain, so the present service and Smriti
+can both read them during a change. The adapter is configuration plus one
 manifest reader. What the files mean stays outside the library. The first goal is to win on the same attack tests as the
 service the first user runs today, before it replaces anything.
 
@@ -137,7 +158,7 @@ service the first user runs today, before it replaces anything.
 
 | Resource | Bound |
 |---|---|
-| Memory | under 64 MB on a 1 GB ARM box for a 100,000-file archive; the core's tables sized at start |
+| Memory | core about 2.8 MB and edges under 32 MB, whatever the archive size (table above); under 64 MB in all on a 1 GB ARM box |
 | Open files | a fixed number per place, set at start |
 | Queues | fixed length per class; full means a typed refusal, never growth |
 | Waiting | every queued item served within `B`, stated per class |
@@ -159,11 +180,14 @@ The same as Shruti:
 - Commits as fahara02 only; no remote until the owner says yes.
 - Nothing built on the laptop; builds run on the build machines.
 
-## Open questions for review
+## Decisions from review
 
-- **Removal domains.** Which domain level must removal proof span by default, for example "at least two devices and
-  one off-site"? And may a collection set its own?
-- **Hashes.** SHA-256 alone, or with BLAKE3? To be measured on the ARM box.
-- **The journal under the first user.** The service they run today proposes its own journal record. Smriti can wrap
-  those records in its chain as they are, or replace them. Wrapping keeps both working during the change.
-- **Encryption** is per place and off by default. Is that right for the object store, and where is the key kept?
+- **Removal:** two other checked copies on different devices, one at another site, by default; a collection may be
+  stricter, never weaker; a striped box is one device.
+- **Hashes:** SHA-256 of the whole file is the identity. BLAKE3 only for ranges and resuming, optional, after it is
+  measured on the ARM box.
+- **Journal:** the first user's existing records are wrapped unchanged.
+- **Encryption:** per place, off by default, recommended for removable disks. The key never lies on the same place,
+  and the restore drill must prove the key can be found.
+- **Repairs:** by the plain rule above. The risk number is shown, not used to plan.
+- **Holds:** durations on the holder's monotonic clock with a margin; a holder's restart means "hold unknown".
