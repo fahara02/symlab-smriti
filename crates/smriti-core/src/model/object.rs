@@ -171,7 +171,7 @@ impl ObjectRecord {
     }
 
     /// A read of the copy at `place` found `state`. It wins only over an older read, never over
-    /// a removal; a set-aside place takes a new write.
+    /// a removal; any read of a set-aside place is newer than the setting aside.
     fn copy_seen(&mut self, place: PlaceId, state: CopyState) {
         let Some(new_at) = state.at() else {
             return;
@@ -181,7 +181,7 @@ impl ObjectRecord {
             Some(copy) => {
                 let replaces = match copy.state {
                     CopyState::Removed => false,
-                    CopyState::SetAside => matches!(state, CopyState::Verified { .. }),
+                    CopyState::SetAside => true,
                     CopyState::Verified { at }
                     | CopyState::Damaged { at }
                     | CopyState::Missing { at } => new_at > at,

@@ -92,15 +92,54 @@ pub use model::settings::{Settings, SettingsDraft, SettingsProblem};
 pub use model::step::Step;
 pub use model::wish::{ScanOrder, Source, Wish, WishKind};
 
-/// True when the index's scan in the check order should give this object: a copy falls due
-/// for a check, or a removal was approved and waits. Both orders of `ScanOrder` are computed
-/// by the index with the core's own functions.
+/// True when the index's scan in the check order should give this object: a copy at one of
+/// `at_places` falls due for a check, or a removal was approved and waits. Both orders of
+/// `ScanOrder` are computed by the index with the core's own functions.
 #[must_use]
 pub fn wants_check_scan(
     record: &ObjectRecord,
     table: &PlaceTable,
-    as_of: TimeMs,
-    lead: DurationMs,
+    (as_of, lead): (TimeMs, DurationMs),
+    at_places: &[PlaceId],
 ) -> bool {
-    check_due(record, table, as_of, lead).is_some() || !record.approvals.is_empty()
+    let mut present = record.clone();
+    present
+        .copies
+        .retain(|copy| at_places.contains(&copy.place));
+    check_due(&present, table, as_of, lead).is_some() || !record.approvals.is_empty()
+}
+
+/// The repair rank of an object the index's scan in the repair order should give: below its
+/// target, with a place among `at_places` that would raise its count and a verified copy
+/// among them to copy from, or with no verified copy there but a missing copy, or a place with
+/// no record of one, to check again.
+/// None otherwise, so objects nothing can help are not fetched again and again.
+#[must_use]
+pub fn wants_repair_scan(
+    record: &ObjectRecord,
+    table: &PlaceTable,
+    (level, target, as_of): (DomainLevel, u64, TimeMs),
+    at_places: &[PlaceId],
+) -> Option<RepairRank> {
+    let rank = repair_rank(record, table, (level, target), as_of)?;
+    let present = |place: PlaceId| at_places.contains(&place);
+    let verified_here = |copy: &&CopyRecord| {
+        present(copy.place) && matches!(copy.state, CopyState::Verified { .. })
+    };
+    let missing_here =
+        |copy: &&CopyRecord| present(copy.place) && matches!(copy.state, CopyState::Missing { .. });
+    if !record.copies.iter().any(|copy| verified_here(&copy)) {
+        let unrecorded = at_places
+            .iter()
+            .any(|place| record.copy_at(*place).is_none());
+        let missing = record.copies.iter().any(|copy| missing_here(&copy));
+        return (unrecorded || missing).then_some(rank);
+    }
+    let to = repair_target(record, table, (level, as_of), &present)?;
+    let from = record
+        .copies
+        .iter()
+        .filter(verified_here)
+        .any(|copy| copy.place != to);
+    from.then_some(rank)
 }

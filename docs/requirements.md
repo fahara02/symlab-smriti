@@ -1,8 +1,124 @@
-# Requirements
+# Requirements of smriti-core
 
-Numbered requirements, each covered by at least one test that names it in a comment right above
-it (`// covers: REQ-…`). `cargo xtask check` fails when a requirement has no test, or a test names
-an id that is not listed here.
+Numbered and testable. Every requirement is covered by at least one test that carries its id in a
+`// covers:` comment; `cargo xtask check` fails when one has none, and `cargo xtask trace` prints
+the table from requirement to test. Guarantee numbers are those of [guarantees.md](guarantees.md).
+
+## 1 No silent loss
+| Id | Requirement |
+|---|---|
+| REQ-LOSS-001 | Every accepted object has an index entry from its receipt on, whatever happens to its copies; no fact ever removes an entry or a copy record. |
+| REQ-LOSS-002 | A copy's state changes only by a fact, and a fact about a copy wins only over an older one: a missing copy is revived only by a check that began later. |
+| REQ-LOSS-003 | A place that does not answer, or is away, gives no outcome: its copies are never marked missing; only a place that answered "not found" makes a copy missing. |
+| REQ-LOSS-004 | A removed copy is a permanent tombstone: no later read revives it. |
+
+## 2 Accepted means durable
+| Id | Requirement |
+|---|---|
+| REQ-DURABLE-001 | The receipt of a copy is given only after: temporary file written, flushed, published without replacing, folder flushed, read back with the right hash, and the journal record holding its facts committed. |
+| REQ-DURABLE-002 | A failed flush makes the content unknown: the write starts again from its source with a new temporary file, never retried on the same file. |
+| REQ-DURABLE-003 | An object is accepted (its first receipt marked `first`) only when its first copy is durable; an object no place could take is reported as not accepted. |
+
+## 3 The original is never replaced
+| Id | Requirement |
+|---|---|
+| REQ-ORIGINAL-001 | No wish writes over an existing file; an existing name with other bytes is a mismatch, recorded as a damaged copy, never replaced. |
+| REQ-ORIGINAL-002 | A damaged copy is moved aside and kept, never deleted, before the place is written again. |
+| REQ-ORIGINAL-003 | A derived object is a new object linked to its origin; a correction of the link changes nothing of either object's bytes. |
+
+## 4 Copies counted by what fails together
+| Id | Requirement |
+|---|---|
+| REQ-COUNT-001 | A copy counts once per distinct domain node at the counting level, and only if verified within its place's maximum check age. |
+| REQ-COUNT-002 | Two folders on one device, or a place whose domain path is not declared, add nothing to the count at the device level. |
+| REQ-COUNT-003 | Repair writes the next copy only to a place on a node no fresh copy covers, by the plain rule: lowest place id; fewest valid copies first, then the oldest check, in the scan order. |
+
+## 5 Removal needs proof
+| Id | Requirement |
+|---|---|
+| REQ-REMOVE-001 | A copy is removed only with a person's recorded approval, no hold of a person on the object, and witnesses: intact copies on at least `removal_devices_min` distinct other devices, at least `removal_other_sites_min` of them at another site; the settings check refuses weaker rules. |
+| REQ-REMOVE-002 | A witness place that can hold is held for a duration on its own clock and checked after the hold began; the removal's last moment is the earliest hold's start (as asked) plus its duration less the margin. |
+| REQ-REMOVE-003 | A holder's restart (a new boot number) makes its holds unknown: the removal waits for fresh holds and a removal already asked is forgotten. |
+| REQ-REMOVE-004 | A witness place that cannot hold is checked in the removal and journaled as a witness before the removal is asked; a copy that is a witness is not removed. |
+| REQ-REMOVE-005 | Removal from a place declared offline-only is refused at the door. |
+| REQ-REMOVE-006 | Two removals that race at places that hold never leave fewer copies than the rule. |
+
+## 6 The files are enough
+| Id | Requirement |
+|---|---|
+| REQ-FILES-001 | The index folded from committed facts equals, byte for byte, the index rebuilt from the journals in the places' files alone. |
+| REQ-FILES-002 | Object records, the place table, facts and records have one canonical encoding, and the strict decoder takes back only that encoding. |
+
+## 7 History survives a restore
+| Id | Requirement |
+|---|---|
+| REQ-HISTORY-001 | Journals are merged by (record number, writer); an old disk's shorter journal is a prefix and the newest wins; corrections made after the old disk was saved hold after it is restored. |
+| REQ-HISTORY-002 | Readings of one record that differ stop the merge for a person; an edited or torn reading is left out with a failure. |
+| REQ-HISTORY-003 | A record whose writer's record before it is missing everywhere is a gap: it and what follows are held, and the merge stops for a person, who resumes under a new writer; new records number past every record seen. |
+
+## 8 No starvation
+| Id | Requirement |
+|---|---|
+| REQ-STARVE-001 | The scheduler serves the classes in an interleaved cycle by their shares; an item at queue position k of a class with share s in a cycle of L turns is served within ceil((k + 1) / s) × L turns. |
+| REQ-STARVE-002 | Under a stream of new work, the longest wait of every class stays within its stated bound, and it is shown. |
+
+## 9 Every stop is survivable
+| Id | Requirement |
+|---|---|
+| REQ-STOP-001 | After a crash at any step the archive opens from the files, and every guarantee holds afterwards. |
+| REQ-STOP-002 | Wish ids carry the run's epoch: an answer to a wish of an earlier run is refused; temporary files of earlier runs are cleaned when a place attaches. |
+
+## 10 Bounded
+| Id | Requirement |
+|---|---|
+| REQ-BOUND-001 | Settings are checked against ranges and against each other, every problem reported at once. |
+| REQ-BOUND-002 | The window, the queues, the places and the journal's batch never pass their budgets; a full queue refuses with a typed answer. |
+| REQ-BOUND-003 | The core's memory does not grow with the number of objects accepted. |
+
+## 11 Nothing throws
+| Id | Requirement |
+|---|---|
+| REQ-THROW-001 | No sequence of commands, answers and moments makes a step panic or end in an internal fault. |
+| REQ-THROW-002 | Random bytes given as journal records or to any decoder give typed errors, never panics. |
+
+## 12 Keeps working
+| Id | Requirement |
+|---|---|
+| REQ-WORK-001 | Every wish has a deadline and is given up at it; the step names the next deadline. |
+| REQ-WORK-002 | A place that fails every wish does not stop the work at other places. |
+| REQ-WORK-003 | A moment earlier than the last counts as the last. |
+
+## 13 Action faults don't halt
+| Id | Requirement |
+|---|---|
+| REQ-HALT-001 | A failed wish becomes an entry in the step's failures and the step completes. |
+
+## 14 Atomic
+| Id | Requirement |
+|---|---|
+| REQ-ATOM-001 | A step that meets an internal fault gives out no event and no wish, and every later command answers with the fault; the archive opens again from its files at the state before. |
+
+## 15 Idempotent
+| Id | Requirement |
+|---|---|
+| REQ-IDEM-001 | An answer sent twice counts once; an object offered twice is written once; a known object offered again is not written again. |
+
+## 16 One step at a time
+| Id | Requirement |
+|---|---|
+| REQ-ORDER-001 | Answers in any order are taken; records commit in number order and receipts follow commits. |
+
+## Types, encoding, display and simulation
+| Id | Requirement |
+|---|---|
+| REQ-TYPE-001 | An archive opens only from checked settings; ids and units do not mix. |
+| REQ-CODE-001 | Numbers have one short form, and read back as written. |
+| REQ-CODE-002 | Longer forms, cut input, bad versions and out-of-order entries are refused. |
+| REQ-RISK-001 | The loss-risk number is fixed-point, in parts per billion, shown as nines. |
+| REQ-RISK-002 | The loss-risk number steers nothing: changing every rate changes no wish and no event. |
+| REQ-SIM-001 | The simulator runs seeded worlds with sticky faults of media, places, clocks, people, holders and the engine, checking every guarantee after every step and printing the seed on failure. |
+| REQ-SIM-002 | A fault atlas never destroys every copy of an accepted object or every copy of a committed record. |
+| REQ-SAME-001 | The same seed gives the same bytes. |
 
 ## Places (smriti-store)
 

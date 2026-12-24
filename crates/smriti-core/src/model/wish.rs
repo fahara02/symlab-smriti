@@ -131,6 +131,9 @@ pub enum WishKind {
         limit: u32,
         /// The moment to judge by.
         as_of: TimeMs,
+        /// The attached places: only copies there count as due for a check, and only objects a
+        /// write among them would help are given for repair.
+        at_places: Vec<PlaceId>,
     },
     /// Ask the index for an object's record.
     Fetch {

@@ -215,7 +215,7 @@ impl State {
         let in_flight = self
             .chain
             .flight()
-            .is_some_and(|flight| has_fact_about(&flight.sealed.record.facts, object));
+            .is_some_and(|flight| has_fact_about(&flight.facts, object));
         in_flight || has_fact_about(self.chain.pending(), object)
     }
 

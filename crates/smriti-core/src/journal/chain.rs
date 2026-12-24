@@ -13,6 +13,8 @@ use crate::model::record::{JournalRecord, Link, SealedRecord};
 /// The record in flight.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Flight {
+    /// The facts of the batch, as the commit gives them out.
+    pub facts: Vec<Fact>,
     /// The sealed record.
     pub sealed: SealedRecord,
     /// Its bytes on disk.
@@ -128,12 +130,13 @@ impl Chain {
             writer: self.writer,
             previous: self.head,
             at: now,
-            facts,
+            facts: facts.clone(),
         };
         let sealed = SealedRecord::seal(record, hasher);
         let bytes = sealed.to_bytes();
         self.clock = number;
         self.flight = Some(Flight {
+            facts,
             sealed,
             bytes,
             needed,

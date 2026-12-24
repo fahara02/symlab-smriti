@@ -64,6 +64,9 @@ pub fn on_check(
         at: started,
     };
     st.fact_for(entry, fact);
+    if outcome == CheckOutcome::Damaged {
+        entry.damage_seen.push(place);
+    }
     if purpose == CheckPurpose::Witness {
         removal::witness_checked(entry, place, outcome == CheckOutcome::Intact);
     }

@@ -52,7 +52,7 @@ fn facts_counted(st: &Stepper<'_>) -> bool {
         .state
         .chain
         .flight()
-        .map_or(&[], |flight| flight.sealed.record.facts.as_slice());
+        .map_or(&[], |flight| flight.facts.as_slice());
     let uncommitted = in_flight
         .iter()
         .chain(st.state.chain.pending())

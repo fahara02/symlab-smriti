@@ -2,8 +2,10 @@
 //! flush it, give it its final name without replacing anything, flush the folder, read it back
 //! and hash it; then the facts go to the journal, and the receipt comes only at the commit. A
 //! failed flush makes the content unknown: it is written again from its source, never retried
-//! and trusted (guarantee 9). An existing name with other bytes is never replaced (guarantee 3).
+//! and trusted (guarantee 9). An existing name with other bytes is never replaced, and is checked
+//! before anything is decided about it (guarantee 3).
 
+use crate::archive::checking;
 use crate::archive::planner::usable;
 use crate::archive::state::{Expect, Owner};
 use crate::archive::stepper::Stepper;
@@ -12,7 +14,7 @@ use crate::model::answer::{WishAnswer, WishFailure};
 use crate::model::fact::{CheckOutcome, Fact};
 use crate::model::outcome::Failure;
 use crate::model::wish::{Source, WishKind};
-use crate::plan::job::{Action, Entry, WriteJob, WriteStage};
+use crate::plan::job::{Action, CheckPurpose, Entry, WriteJob, WriteStage};
 
 /// Starts a write of the object at `place` from `source`.
 pub fn start(st: &mut Stepper<'_>, entry: &mut Entry, place: PlaceId, source: Source) {
@@ -44,6 +46,8 @@ enum Next {
     Stored,
     /// The copy is wrong.
     Bad(CheckOutcome),
+    /// A file of that name with other bytes is there: which of the two is wrong is not known.
+    Mismatch,
     /// An answer that fits no step: the place is given up.
     GiveUp,
 }
@@ -65,6 +69,7 @@ pub fn on_answer(st: &mut Stepper<'_>, entry: &mut Entry, job: WriteJob, answer:
         Next::Failed(failure) => failed(st, entry, job, failure),
         Next::Stored => stored(st, entry, job),
         Next::Bad(outcome) => bad_copy(st, entry, job, outcome),
+        Next::Mismatch => mismatch(st, entry, job),
         Next::GiveUp => give_up(st, entry, job.place),
     }
 }
@@ -91,7 +96,7 @@ fn next_step(job: WriteJob, object: crate::base::ids::ObjectId, answer: &WishAns
             let kind = WishKind::SyncFolder { place, object };
             Next::Wish(WriteStage::SyncFolder, kind, Expect::Done)
         }
-        (WriteStage::Publish, WishAnswer::Mismatch) => Next::Bad(CheckOutcome::Damaged),
+        (WriteStage::Publish, WishAnswer::Mismatch) => Next::Mismatch,
         (WriteStage::SyncFolder, WishAnswer::Done) => Next::Wish(
             WriteStage::ReadBack,
             WishKind::ReadBack { place, object },
@@ -153,9 +158,26 @@ fn bad_copy(st: &mut Stepper<'_>, entry: &mut Entry, job: WriteJob, outcome: Che
         at: job.read_at,
     };
     st.fact_for(entry, fact);
+    if outcome == CheckOutcome::Damaged {
+        entry.damage_seen.push(job.place);
+    }
     if entry.attempts >= st.settings.values().write_attempts_max {
         give_up(st, entry, job.place);
     }
+}
+
+/// A file of the object's name is there with other bytes than the temporary file. Either may be
+/// the wrong one (a torn write mismatches a sound original too), so the file there is checked;
+/// only a check that finds it damaged lets it be moved aside. An offered object tries another
+/// place.
+fn mismatch(st: &mut Stepper<'_>, entry: &mut Entry, job: WriteJob) {
+    if entry.incoming.is_some() {
+        return give_up(st, entry, job.place);
+    }
+    if entry.attempts >= st.settings.values().write_attempts_max {
+        return give_up(st, entry, job.place);
+    }
+    checking::start_check(st, entry, job.place, CheckPurpose::Routine);
 }
 
 /// Gives the place up for this stay of the object.

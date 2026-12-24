@@ -29,9 +29,9 @@ pub fn commit_if_held(st: &mut Stepper<'_>) {
     st.emit(EventKind::Committed {
         number: record.number,
         hash: flight.sealed.hash,
-        facts: record.facts.clone(),
+        facts: flight.facts.clone(),
     });
-    for fact in &record.facts {
+    for fact in &flight.facts {
         committed(st, fact);
     }
 }

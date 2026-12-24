@@ -155,11 +155,13 @@ pub fn scan(st: &mut Stepper<'_>) {
             None
         };
         let as_of = st.now();
+        let at_places = st.state.attached();
         let kind = WishKind::Scan {
             order,
             after,
             limit,
             as_of,
+            at_places,
         };
         let wish = st.wish(kind, Owner::Scan(order), Expect::Scan);
         scan_state(st.state, order).wish = Some(wish);
@@ -189,7 +191,7 @@ pub fn on_scanned(st: &mut Stepper<'_>, order: ScanOrder, answer: &WishAnswer) {
     if order == ScanOrder::Check {
         scan.cursor = if *end { None } else { objects.last().copied() };
     }
-    let more = !*end && queued > 0;
+    let more = order == ScanOrder::Check && !*end && queued > 0;
     scan.idle_until = if more { now } else { pause_end };
 }
 

@@ -169,6 +169,11 @@ pub struct Entry {
     pub pending_facts: u64,
     /// Places given up in this stay.
     pub failed_places: Vec<PlaceId>,
+    /// Places where this stay saw damage itself, by a check or a read-back: only these are
+    /// moved aside, so a copy that came back whole is never moved.
+    pub damage_seen: Vec<PlaceId>,
+    /// Missing copies checked again in this stay, for want of a verified copy to repair from.
+    pub rechecked: Vec<PlaceId>,
     /// Writes started at the current target in this stay.
     pub attempts: u64,
     /// A removal under way.
@@ -191,6 +196,8 @@ impl Entry {
             action: Action::Loading { wish },
             pending_facts: 0,
             failed_places: Vec::new(),
+            damage_seen: Vec::new(),
+            rechecked: Vec::new(),
             attempts: 0,
             removal: None,
             accepting: false,

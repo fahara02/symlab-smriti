@@ -1,0 +1,307 @@
+//! The checks every step of the simulator must pass, one or more per guarantee, and the final
+//! checks after the calm end. A failure names the seed.
+
+use std::collections::BTreeSet;
+
+use smriti_core::*;
+
+use super::index::Index;
+use super::setup::StandHash;
+use super::world::World;
+
+impl World {
+    /// Checks after every step.
+    pub fn check_step(&mut self, step: &Step) {
+        let seed = self.cfg.seed;
+        // Guarantees 11 and 14: nothing throws, no internal fault.
+        assert!(
+            !matches!(step.answer, Answer::Fault(_)),
+            "seed {seed}: internal fault {:?}",
+            step.answer
+        );
+        for event in &step.events {
+            self.check_event(&event.kind);
+        }
+        let Some(archive) = self.archive.as_ref() else {
+            return;
+        };
+        if !archive.is_running() {
+            return;
+        }
+        // Guarantee 1: every accepted object has its entry (unless a test cut the journal).
+        for object in self.accepted.iter().filter(|_| !self.stops_allowed) {
+            assert!(
+                self.index.objects.contains_key(object),
+                "seed {seed}: accepted {object:?} has no entry"
+            );
+        }
+        self.check_bounds();
+        if self.steps % 97 == 0 {
+            self.check_counts();
+        }
+        if self.now >= self.next_rebuild_check && !self.stops_allowed {
+            self.next_rebuild_check = self.now + 30 * super::setup::DAY_MS;
+            self.check_rebuild();
+        }
+    }
+
+    fn check_event(&self, kind: &EventKind) {
+        let seed = self.cfg.seed;
+        match kind {
+            // Guarantee 2: a receipt only for a copy written by the whole recipe.
+            EventKind::Receipt { object, place, .. } => assert!(
+                self.witnessing.proven.contains(&(*place, *object)),
+                "seed {seed}: receipt for {object:?} at {place:?} before the recipe ended"
+            ),
+            EventKind::Committed { facts, .. } => {
+                for fact in facts {
+                    // Guarantee 1: away is never missing.
+                    if let Fact::Checked {
+                        object,
+                        place,
+                        outcome: CheckOutcome::Missing,
+                        ..
+                    } = fact
+                    {
+                        assert!(
+                            self.witnessing.said_missing.contains(&(*place, *object)),
+                            "seed {seed}: {object:?} at {place:?} marked missing unasked"
+                        );
+                    }
+                    // Guarantee 3: bytes go only by a removal the place carried out.
+                    if let Fact::Removed { object, place } = fact {
+                        assert!(
+                            self.witnessing
+                                .removals
+                                .iter()
+                                .any(|(at, removed, _)| at == place && removed == object),
+                            "seed {seed}: removal of {object:?} recorded, never done"
+                        );
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Guarantees 8 and 10: waits within their bound, tables within their budgets.
+    fn check_bounds(&self) {
+        let seed = self.cfg.seed;
+        let archive = self.archive.as_ref().unwrap();
+        let values = self.settings.values();
+        let waits = archive.waits();
+        for (index, class) in WorkClass::ALL.iter().enumerate() {
+            let bound = archive.wait_bound_turns(*class);
+            assert!(
+                waits.turns_max[index] <= bound,
+                "seed {seed}: {class:?} waited {} turns, bound {bound}",
+                waits.turns_max[index]
+            );
+        }
+        assert!(archive.window_len() as u64 <= values.window_entries_max);
+        assert!(archive.queue_len(WorkClass::Repair) as u64 <= values.queue_slots_max);
+        assert!(archive.queue_len(WorkClass::New) as u64 <= values.incoming_slots_max);
+        let wishes_max = values.window_entries_max + 3 * self.stores.len() as u64 + 4;
+        assert!(
+            archive.wishes_in_flight() as u64 <= wishes_max,
+            "seed {seed}: {} wishes in flight",
+            archive.wishes_in_flight()
+        );
+    }
+
+    /// Guarantee 4, checked in pairs: the core's count equals a count made here from the
+    /// definition, and never exceeds the distinct nodes holding copies.
+    pub fn check_counts(&self) {
+        let values = self.settings.values();
+        let now = self.host_now();
+        for record in self.index.objects.values() {
+            let core = valid_count(record, &self.index.places, values.count_level, now);
+            let mut nodes = BTreeSet::new();
+            for copy in &record.copies {
+                let CopyState::Verified { at } = copy.state else {
+                    continue;
+                };
+                let Some(spot) = self.cfg.spots.iter().find(|spot| spot.place == copy.place) else {
+                    continue;
+                };
+                if now.0.saturating_sub(at.0) <= spot.check_age_ms {
+                    let node = match values.count_level {
+                        DomainLevel::Site => spot.site,
+                        DomainLevel::Device => spot.device,
+                        DomainLevel::Volume => spot.volume,
+                    };
+                    nodes.insert(node);
+                }
+            }
+            assert_eq!(
+                core,
+                nodes.len() as u64,
+                "seed {}: count of {:?}",
+                self.cfg.seed,
+                record.object
+            );
+        }
+    }
+
+    /// Guarantee 5: at the moment a place removes a copy, other intact copies stand on enough
+    /// distinct devices, one at another site.
+    pub fn check_removal(&self, index: usize, object: ObjectId) {
+        let removed = &self.stores[index].spot;
+        let values = self.settings.values();
+        let mut devices = BTreeSet::new();
+        let mut other_sites = BTreeSet::new();
+        for store in self
+            .stores
+            .iter()
+            .filter(|store| !store.lost && store.intact(object))
+        {
+            if store.spot.device == removed.device {
+                continue;
+            }
+            devices.insert(store.spot.device);
+            if store.spot.site != removed.site {
+                other_sites.insert(store.spot.device);
+            }
+        }
+        assert!(
+            devices.len() as u64 >= values.removal_devices_min
+                && other_sites.len() as u64 >= values.removal_other_sites_min,
+            "seed {}: removal of {object:?} at {:?} leaves {} devices, {} at other sites",
+            self.cfg.seed,
+            removed.place,
+            devices.len(),
+            other_sites.len()
+        );
+    }
+
+    /// The index rebuilt from the journals in the files alone, up to the writer's head.
+    pub fn rebuilt_index(&self) -> Index {
+        let archive = self.archive.as_ref().unwrap();
+        let head = archive.head().map_or(0, |link| link.number.0);
+        let mut draft = self.cfg.settings.clone();
+        draft.writer = super::setup::writer(250);
+        let (mut fresh, _) = Archive::open(check(&draft), StandHash, TimeMs(0), Epoch(1));
+        let mut rebuilt = Index::default();
+        for round in self.journal_rounds() {
+            if let MergeInput::Round { number, .. } = &round {
+                if number.0 > head {
+                    break;
+                }
+            }
+            let step = fresh.step(TimeMs(0), &Command::Merge(round));
+            assert!(
+                fresh.stop().is_none(),
+                "seed {}: the rebuild stopped",
+                self.cfg.seed
+            );
+            rebuilt.take_step(&step);
+        }
+        rebuilt
+    }
+
+    /// Guarantee 6: the live index equals one rebuilt from the files, byte for byte.
+    pub fn check_rebuild(&mut self) {
+        let rebuilt = self.rebuilt_index();
+        self.rebuild_checks += 1;
+        if rebuilt.bytes() != self.index.bytes() {
+            let live: BTreeSet<_> = self.index.objects.keys().collect();
+            let files: BTreeSet<_> = rebuilt.objects.keys().collect();
+            let differing: Vec<_> = self
+                .index
+                .objects
+                .iter()
+                .filter(|(id, record)| rebuilt.objects.get(id) != Some(record))
+                .map(|(id, _)| *id)
+                .collect();
+            panic!(
+                "seed {}: live index differs from the files: only live {:?}, \
+                 only files {:?}, differing {:?}",
+                self.cfg.seed,
+                live.difference(&files).collect::<Vec<_>>(),
+                files.difference(&live).collect::<Vec<_>>(),
+                differing
+            );
+        }
+    }
+
+    /// After the calm end: everything offered is accepted, nothing is lost, every copy the
+    /// index counts is intact in the world, repair reached what the places allow, and the
+    /// files rebuild the index.
+    pub fn final_checks(&mut self) {
+        let seed = self.cfg.seed;
+        let archive = self.archive.as_ref().expect("open at the end");
+        assert!(archive.is_running(), "seed {seed}: not running at the end");
+        for object in &self.offered {
+            assert!(
+                self.accepted.contains(object),
+                "seed {seed}: {object:?} never accepted"
+            );
+        }
+        for object in self.accepted.clone() {
+            self.final_object(object);
+        }
+        self.check_rebuild();
+    }
+
+    fn final_object(&self, object: ObjectId) {
+        let seed = self.cfg.seed;
+        let values = self.settings.values();
+        let now = self.host_now();
+        assert!(
+            self.stores
+                .iter()
+                .any(|store| !store.lost && store.intact(object)),
+            "seed {seed}: {object:?} lost from the world"
+        );
+        let record = self.index.objects.get(&object).expect("entry");
+        for copy in record
+            .copies
+            .iter()
+            .filter(|copy| is_fresh(copy, &self.index.places, now))
+        {
+            let store = &self.stores[self.store_index(copy.place).unwrap()];
+            assert!(
+                store.intact(object),
+                "seed {seed}: {object:?} counted at {:?} but not intact there",
+                copy.place
+            );
+        }
+        let mut reachable_devices = BTreeSet::new();
+        for store in &self.stores {
+            let unreadable = store.files.get(&object).is_some_and(|file| file.unreadable);
+            let removed = record.copy_at(store.id()) == Some(CopyState::Removed);
+            if !unreadable && !removed {
+                reachable_devices.insert(store.spot.device);
+            }
+        }
+        let expected = values.copies_target.min(reachable_devices.len() as u64);
+        let count = valid_count(record, &self.index.places, values.count_level, now);
+        if count < expected {
+            let places: Vec<String> = self
+                .stores
+                .iter()
+                .map(|store| {
+                    format!(
+                        "place {} site {} device {} age {}d attached {} lost {}: file {:?}, index {:?}",
+                        store.spot.place.0[15],
+                        store.spot.site,
+                        store.spot.device,
+                        store.spot.check_age_ms / super::setup::DAY_MS,
+                        store.attached,
+                        store.lost,
+                        store.files.get(&object).map(|file| (file.content == object, file.unreadable)),
+                        record.copy_at(store.id())
+                    )
+                })
+                .collect();
+            panic!(
+                "seed {seed}: {object:?} has {count} valid copies, expected {expected} at {now:?}:\n{}",
+                places.join("\n")
+            );
+        }
+    }
+}
+
+fn check(draft: &SettingsDraft) -> Settings {
+    super::setup::check(draft)
+}

@@ -180,10 +180,30 @@ impl<H: ChainHash> Archive<H> {
         self.state.chain.pending_count()
     }
 
-    /// The longest waits seen in the queues.
+    /// The longest waits seen in the queues, counting the items still waiting at their fronts.
     #[must_use]
     pub fn waits(&self) -> WaitStats {
-        self.state.waits
+        let mut waits = self.state.waits;
+        let queues = &self.state.queues;
+        let fronts = [
+            queues.incoming.front().map(|slot| (slot.since, slot.turn)),
+            queues.person.front().map(|slot| (slot.since, slot.turn)),
+            queues.repair.front().map(|slot| (slot.since, slot.turn)),
+            queues.check.front().map(|slot| (slot.since, slot.turn)),
+        ];
+        let turn = self.state.scheduler.turn();
+        for (index, front) in fronts.into_iter().enumerate() {
+            let Some((since, queued)) = front else {
+                continue;
+            };
+            if let Some(most) = waits.turns_max.get_mut(index) {
+                *most = (*most).max(turn.saturating_sub(queued));
+            }
+            if let Some(most) = waits.time_max.get_mut(index) {
+                *most = (*most).max(self.state.now.since(since));
+            }
+        }
+        waits
     }
 
     /// The stated bound on a class's wait, in scheduler turns.
@@ -202,7 +222,7 @@ impl<H: ChainHash> Archive<H> {
     /// are counted at their limits.
     #[must_use]
     pub fn memory_budget(&self) -> MemoryUse {
-        memory_budget(&self.settings)
+        budget_of(&self.settings)
     }
 }
 
@@ -226,7 +246,7 @@ fn bytes_of<T>() -> u64 {
 }
 
 /// The memory the tables of `settings` take at most.
-fn memory_budget(settings: &Settings) -> MemoryUse {
+fn budget_of(settings: &Settings) -> MemoryUse {
     use crate::model::defaults::{
         FOREIGN_DIGESTS_MAX, FOREIGN_METHOD_BYTES_MAX, FOREIGN_VALUE_BYTES_MAX,
     };

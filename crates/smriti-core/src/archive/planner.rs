@@ -77,23 +77,40 @@ fn decide(st: &mut Stepper<'_>, entry: &mut Entry) {
         return;
     }
     if let Some(place) = damaged_copy(st, entry) {
-        checking::start_set_aside(st, entry, place);
+        set_aside_or_check(st, entry, place);
     } else if let Some(place) = copy_due(st, entry) {
         checking::start_check(st, entry, place, CheckPurpose::Routine);
     } else if let Some((target, source)) = repair(st, entry) {
         writing::start(st, entry, target, Source::Place(source));
+    } else if let Some(place) = missing_to_recheck(st, entry) {
+        entry.rechecked.push(place);
+        checking::start_check(st, entry, place, CheckPurpose::Routine);
     } else if removal::wanted(entry) {
-        match removal::advance(st, entry) {
-            Progress::Acted | Progress::Wait => {}
-            Progress::Blocked(reason) => {
-                let object = entry.record.object;
-                st.failure(Failure::RemovalWaiting { object, reason });
-                entry.removal = None;
-                entry.finished = true;
-            }
-        }
+        remove(st, entry);
     } else {
         entry.finished = true;
+    }
+}
+
+/// Takes the next step of an approved removal; a removal that cannot run ends this stay.
+fn remove(st: &mut Stepper<'_>, entry: &mut Entry) {
+    match removal::advance(st, entry) {
+        Progress::Acted | Progress::Wait => {}
+        Progress::Blocked(reason) => {
+            let object = entry.record.object;
+            st.failure(Failure::RemovalWaiting { object, reason });
+            entry.removal = None;
+            entry.finished = true;
+        }
+    }
+}
+
+/// Moves a damaged copy aside when this stay saw the damage itself, or checks it first.
+fn set_aside_or_check(st: &mut Stepper<'_>, entry: &mut Entry, place: PlaceId) {
+    if entry.damage_seen.contains(&place) {
+        checking::start_set_aside(st, entry, place);
+    } else {
+        checking::start_check(st, entry, place, CheckPurpose::Routine);
     }
 }
 
@@ -120,7 +137,7 @@ fn first_copy(st: &mut Stepper<'_>, entry: &mut Entry) {
     }
 }
 
-/// A damaged copy at a usable place, to move aside.
+/// A damaged copy at a usable place, to move aside once this stay saw the damage itself.
 fn damaged_copy(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
     entry
         .record
@@ -137,6 +154,33 @@ fn copy_due(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
     let mut record = entry.record.clone();
     record.copies.retain(|copy| usable(st, entry, copy.place));
     check_due(&record, &st.state.places, st.now(), lead)
+}
+
+/// A place to look at again, once per stay, when the object is below its target and has no
+/// verified copy to repair from: a missing copy, or a place with no record of a copy. A file
+/// that came back (an old disk) or whose facts were lost in a crash is found only by a check.
+fn missing_to_recheck(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
+    let values = st.settings.values();
+    let (level, now) = (values.count_level, st.now());
+    let below = valid_count(&entry.record, &st.state.places, level, now) < values.copies_target;
+    let copies = &entry.record.copies;
+    let has_source = copies.iter().any(|copy| {
+        matches!(copy.state, CopyState::Verified { .. }) && usable(st, entry, copy.place)
+    });
+    if !below || has_source {
+        return None;
+    }
+    st.state
+        .places
+        .places()
+        .map(|place| place.place)
+        .filter(|place| {
+            matches!(
+                entry.record.copy_at(*place),
+                None | Some(CopyState::Missing { .. })
+            )
+        })
+        .find(|place| usable(st, entry, *place) && !entry.rechecked.contains(place))
 }
 
 /// The place to write a new copy to and the place to copy it from, when the object is below
