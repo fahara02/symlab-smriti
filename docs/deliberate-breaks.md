@@ -1,0 +1,47 @@
+# Deliberate breaks
+
+A test that never fails proves little. For each guarantee, the core was broken once on purpose,
+in a throwaway copy on the build machine, and the guarantee's attack file was run against it
+(release build). Each change below made the named tests fail; the real source was never changed.
+Paths are under `crates/smriti-core/src/`, tests under `crates/smriti-core/tests/guarantees/`.
+The exact change is also written at the end of each attack file, under "Deliberate break".
+
+| # | Guarantee | Change to the core | Caught by (failed / tests in the file) |
+|---|---|---|---|
+| 1 | No silent loss | `model/object.rs`: a check that finds a copy missing drops its copy record | `no_silent_loss.rs`: `files_damaged_removed_and_hidden_at_random_never_drop_an_entry_or_a_copy_record` ("a copy record vanished"), `a_missing_copy_is_revived_only_by_a_check_that_began_later` (2 of 4) |
+| 2 | Accepted means durable | `archive/writing.rs`: the receipt is given when the file is published (before the folder flush, read-back and commit) | `accepted_means_durable.rs`: `the_receipt_comes_only_after_every_step_of_the_recipe_and_the_commit`, `a_crash_after_any_step_of_a_run_leaves_no_receipt_without_durable_bytes` (2 of 4) |
+| 3 | The original is never replaced | `archive/writing.rs`: a publish mismatch (a name with other bytes) is taken as the copy stored | `original_never_replaced.rs`: `a_mismatch_is_recorded_as_damage_never_as_a_copy`, `foreign_bytes_under_the_name_are_kept_aside_and_never_written_over` (2 of 3) |
+| 4 | Copies counted by what fails together | `ledger/count.rs`: copies are counted per volume (folder) whatever the counting level | `copies_counted_by_domain.rs`: `two_folders_on_one_disk_count_once_at_the_device_level`, `repair_fills_distinct_devices_and_never_a_second_folder_on_one_disk` (2 of 6) |
+| 5 | Removal needs proof | `archive/removal.rs`: witnesses are never held | `removal_needs_proof.rs`: `two_engines_racing_to_remove_never_leave_fewer_copies_than_the_rule` ("leaves 1 devices"), `a_removal_runs_with_held_and_freshly_checked_witnesses_inside_their_holds`, `a_holder_restart_makes_its_hold_unknown_and_the_removal_waits_for_a_fresh_one` (3 of 7) |
+| 6 | The files are enough | `journal/chain.rs`: check outcomes are left out of the record, while the commit still gives them to the index | `files_are_enough.rs`: `a_calm_year_and_faulty_years_rebuild_from_the_files_byte_for_byte` (1 of 2) |
+| 7 | History survives a restore | `journal/merge.rs`: when readings of one record differ, the first wins instead of a stop | `history_survives_restore.rs`: `a_line_edited_at_one_place_stops_for_a_person_who_resumes_under_a_new_writer` (1 of 4) |
+| 8 | No starvation | `plan/scheduler.rs`: strict priority, the cycle always starts with new work | `no_starvation.rs`: `a_stream_of_new_work_never_starves_the_checks` ("Repair waited 73 > 72") (1 of 1) |
+| 9 | Every stop is survivable | `archive/writing.rs`: the receipt is written at the read-back, before the journal record is committed | `every_stop_survivable.rs`: `a_crash_after_every_step_keeps_every_guarantee` ("accepted object has no entry"), `temporary_files_of_earlier_runs_are_cleaned_and_their_answers_refused` (2 of 2) |
+| 10 | Bounded | `plan/queue.rs`: a full queue grows instead of refusing | `bounded.rs`: `a_full_queue_refuses_and_nothing_passes_its_budget` (1 of 2) |
+| 11 | Nothing throws | `encoding/reader.rs`: a byte is read by indexing, without a check | `nothing_throws.rs`: `random_bytes_give_typed_errors_from_every_decoder` ("index out of bounds") (1 of 2) |
+| 12 | Keeps working | `archive/deadlines.rs`: no wish is ever given up | `keeps_working.rs`: `a_wish_never_answered_is_given_up_at_its_deadline`, `a_place_that_fails_every_wish_does_not_stop_the_others` ("stuck at one moment") (2 of 3) |
+| 13 | Action faults don't halt | `archive/answers.rs`: failed wishes are not listed in the step's failures | `action_faults_dont_halt.rs`: `every_wish_failing_fills_the_failures_and_the_archive_goes_on` (1 of 1) |
+| 14 | Atomic | `archive/machine.rs`: a step that met a fault still gives out its events and wishes | `atomic.rs`: `a_fault_gives_out_nothing_and_the_files_give_back_the_state_before` (1 of 1) |
+| 15 | Idempotent | `archive/answers.rs`: an answered wish stays in flight | `idempotent.rs`: `answers_and_offers_sent_twice_count_once` (1 of 1) |
+| 16 | One step at a time | `journal/chain.rs`: a record takes the clock's number instead of the next | `one_step_at_a_time.rs`: `answers_in_random_orders_commit_in_number_order_with_receipts_after_commits` (1 of 1) |
+
+## Faults the simulator found in the core
+
+Found while the simulator was written, each fixed, with the simulator seed that found it still in
+the default run:
+
+- **Repair could not start when no verified copy was left.** All copies of an object were marked
+  missing or damaged, while a sound copy existed at a place (an old disk restored, or a copy whose
+  facts were lost in a crash). Repair needs a verified source, and nothing re-checked missing
+  copies. Now, when no verified copy is left, each missing copy and each place with no record is
+  checked once per stay, and the repair scan offers such objects (seed 8).
+- **A set-aside slot ignored later reads.** After a damaged file was moved aside, a torn rewrite
+  there was never recorded, so the slot was written again and again (seed 30).
+- **A publish mismatch was taken as damage of the original.** A torn temporary file mismatches a
+  sound original too; the core recorded the original as damaged and moved it aside, so the object
+  lost its last named copy (the bytes were kept aside, never deleted). Now a mismatch leads to a
+  check of the file there, and only damage seen by the archive in the same stay lets a file be
+  moved aside (seed 133).
+- **Scans fetched the same objects again and again.** The repair scan started from the top with a
+  small queue and the check scan returned copies at places that were away. The scan wish now names
+  the attached places, and the index returns only objects a wish could help.
