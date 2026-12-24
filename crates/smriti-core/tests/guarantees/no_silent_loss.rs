@@ -207,5 +207,6 @@ fn a_removed_copy_stays_removed_whatever_is_read_later() {
 // Deliberate break: in crates/smriti-core/src/model/object.rs, `copy_seen` drops the copy
 // record when a check finds it missing, instead of keeping it as missing:
 //   after "let Some(new_at) = state.at() else {...};" insert
-//   "if matches!(state, CopyState::Missing { .. }) { self.copies.retain(|c| c.place != place); return; }"
+//   "if matches!(state, CopyState::Missing { .. }) {
+//        self.copies.retain(|c| c.place != place); return; }"
 // Result recorded in docs/deliberate-breaks.md.

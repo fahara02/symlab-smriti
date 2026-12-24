@@ -282,20 +282,25 @@ impl World {
                 .iter()
                 .map(|store| {
                     format!(
-                        "place {} site {} device {} age {}d attached {} lost {}: file {:?}, index {:?}",
+                        "place {} site {} device {} age {}d attached {} lost {}: \
+                         file {:?}, index {:?}",
                         store.spot.place.0[15],
                         store.spot.site,
                         store.spot.device,
                         store.spot.check_age_ms / super::setup::DAY_MS,
                         store.attached,
                         store.lost,
-                        store.files.get(&object).map(|file| (file.content == object, file.unreadable)),
+                        store
+                            .files
+                            .get(&object)
+                            .map(|file| (file.content == object, file.unreadable)),
                         record.copy_at(store.id())
                     )
                 })
                 .collect();
             panic!(
-                "seed {seed}: {object:?} has {count} valid copies, expected {expected} at {now:?}:\n{}",
+                "seed {seed}: {object:?} has {count} valid copies, expected {expected} \
+                 at {now:?}:\n{}",
                 places.join("\n")
             );
         }

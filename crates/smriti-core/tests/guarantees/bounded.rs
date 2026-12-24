@@ -170,7 +170,8 @@ fn the_cores_heap_does_not_grow_with_the_objects_accepted() {
         archive.memory_budget()
     };
     println!(
-        "{count} objects: live heap after the first thousand {first} bytes, after the last {last} bytes, \
+        "{count} objects: live heap after the first thousand {first} bytes, \
+         after the last {last} bytes, \
          peak {peak} bytes; budget with default settings {budget:?}"
     );
     assert!(last <= first + 64 * 1024, "the heap grew: {live:?}");
