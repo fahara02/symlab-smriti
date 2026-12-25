@@ -24,6 +24,12 @@ const WAIT_MS_MAX: u64 = 60_000;
 const RESERVED: &[(&str, &str, &str)] = &[
     ("GET", "/v1/events/stream", "events_sse"),
     ("POST", "/v1/query/at_risk", "at_risk"),
+    ("GET", "/v1/status/by_label", "labels"),
+    ("POST", "/v1/query/below_target", "labels"),
+    ("GET", "/v1/query/oldest_check", "labels"),
+    ("POST", "/v1/labels/set", "labels"),
+    ("POST", "/v1/places/describe", "media"),
+    ("POST", "/v1/devices/group", "media"),
     ("POST", "/v1/volumes/attach", "volumes"),
     ("POST", "/v1/volumes/detach", "volumes"),
     ("POST", "/v1/places/add", "places_s3"),
@@ -33,15 +39,18 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("POST", "/v1/jobs/settings", "job_priorities"),
     ("POST", "/v1/drill", "drill"),
     ("POST", "/v1/policy", "policy"),
+    ("POST", "/v1/retention/set", "retention"),
+    ("POST", "/v1/retention/apply", "retention"),
+    ("POST", "/v1/removals/request", "approvals_n"),
+    ("POST", "/v1/certificates/issue", "removal_certificates"),
+    ("GET", "/v1/certificates", "removal_certificates"),
+    ("POST", "/v1/certificates/verify", "removal_certificates"),
     ("GET", "/v1/policy", "policy"),
     ("GET", "/v1/due", "due_list"),
     ("POST", "/v1/views", "views"),
     ("POST", "/v1/share-lock", "share_lock"),
     ("GET", "/v1/health", "health_gate"),
     ("GET", "/v1/telemetry", "telemetry"),
-    ("GET", "/v1/conflicts", "conflicts"),
-    ("POST", "/v1/conflicts/preview", "conflicts"),
-    ("POST", "/v1/conflicts/resolve", "conflicts"),
 ];
 
 /// What makes a command from its body.
@@ -60,6 +69,7 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/jobs/cancel", Command::Cancel),
     ("/v1/pause", Command::Pause),
     ("/v1/resume", Command::Resume),
+    ("/v1/conflicts/resolve", Command::ConflictResolve),
 ];
 
 /// Paths answered to `GET`.
@@ -70,6 +80,7 @@ const READS: &[&str] = &[
     "/v1/events",
     "/v1/holds",
     "/v1/jobs",
+    "/v1/conflicts",
 ];
 
 /// The answer to one request.
@@ -87,6 +98,8 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
         ("POST", Some((_, make))) => return command_response(shared, sender, request, *make),
         ("POST", None) if path == "/v1/query" => body_object(request)
             .and_then(|body| call(sender, Command::Query(body), Meta::default())),
+        ("POST", None) if path == "/v1/conflicts/preview" => body_object(request)
+            .and_then(|body| call(sender, Command::ConflictPreview(body), Meta::default())),
         ("GET", None) => read(shared, sender, request),
         _ if command.is_some() || READS.contains(&path) || path == "/v1/query" => Err(
             ApiError::new(Code::MethodNotAllowed, "wrong method for this path"),
@@ -104,11 +117,8 @@ fn reserved(request: &Request) -> Option<&'static str> {
         .iter()
         .find(|(known_method, known_path, _)| *known_method == method && *known_path == path)
         .map(|(_, _, feature)| *feature);
-    let certificate = method == "GET" && path.starts_with("/v1/removals/");
     let labelled = path == "/v1/objects" && request.query("label").is_some();
-    listed
-        .or_else(|| certificate.then_some("removal_certificates"))
-        .or_else(|| labelled.then_some("query_labels"))
+    listed.or_else(|| labelled.then_some("query_labels"))
 }
 
 /// The answers to `GET`.
@@ -116,6 +126,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
     match request.path.as_str() {
         "/v1/status" => call(sender, Command::Status, Meta::default()),
         "/v1/places" => call(sender, Command::Places, Meta::default()),
+        "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/objects" => {
             let filter = request.query("state").unwrap_or("all");
             let filter =

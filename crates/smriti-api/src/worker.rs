@@ -100,6 +100,12 @@ pub enum Command {
     Cancel(Value),
     /// `POST /v1/pause`.
     Pause(Value),
+    /// `GET /v1/conflicts`.
+    Conflicts,
+    /// `POST /v1/conflicts/preview`.
+    ConflictPreview(Value),
+    /// `POST /v1/conflicts/resolve`.
+    ConflictResolve(Value),
     /// `POST /v1/resume`.
     Resume(Value),
 }
@@ -209,6 +215,15 @@ impl Worker {
             }
             Err(error) => Err(error.to_string()),
         }
+    }
+
+    /// Closes the engine and opens it again from its files, as after a resolution.
+    pub(crate) fn reopen(&mut self) {
+        if let Some(engine) = self.engine.take() {
+            let _closed = engine.close();
+        }
+        self.stop = None;
+        let _opened = self.open_engine();
     }
 
     /// Writes the start event.
@@ -371,7 +386,8 @@ impl Worker {
             | EngineError::Journal(_)
             | EngineError::Home { .. }
             | EngineError::Fault(_)
-            | EngineError::Index(_) => {
+            | EngineError::Index(_)
+            | EngineError::Resolve(_) => {
                 self.engine = None;
                 ApiError::new(Code::Internal, message)
             }

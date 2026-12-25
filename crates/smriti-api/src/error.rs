@@ -32,6 +32,32 @@ pub enum Code {
     UnknownJob,
     /// No such open hold.
     UnknownHold,
+    /// No such domain node.
+    UnknownDomain,
+    /// A grouping query met too many groups.
+    TooManyGroups,
+    /// The policy breaks a rule.
+    PolicyInvalid,
+    /// The label selector breaks a rule.
+    SelectorInvalid,
+    /// A hold of this name and scope is open.
+    HoldExists,
+    /// The holds are at their limit.
+    TooManyHolds,
+    /// More approvers than a removal takes.
+    TooManyApprovers,
+    /// Not the bytes of a certificate.
+    CertificateUnreadable,
+    /// The certificate's key is not a valid key.
+    CertificateBadKey,
+    /// The signature does not match.
+    CertificateBadSignature,
+    /// Signed by another key than the trusted one.
+    CertificateUntrustedKey,
+    /// The daemon's signing key file is not fit.
+    CertificateKeyUnfit,
+    /// An unreachable override while the setting forbids it.
+    OverrideNotAllowed,
     /// The offered file cannot be read.
     FileUnreadable,
     /// The file's hash is not the one given.
@@ -154,6 +180,97 @@ const SPECS: &[(Code, &str, u16, bool, &str)] = &[
         404,
         false,
         "list the holds",
+    ),
+    (
+        Code::UnknownDomain,
+        "unknown_domain",
+        404,
+        false,
+        "read GET /v1/places",
+    ),
+    (
+        Code::TooManyGroups,
+        "too_many_groups",
+        409,
+        false,
+        "group by another key",
+    ),
+    (
+        Code::PolicyInvalid,
+        "policy_invalid",
+        400,
+        false,
+        "fix the policy",
+    ),
+    (
+        Code::SelectorInvalid,
+        "selector_invalid",
+        400,
+        false,
+        "fix the selector",
+    ),
+    (
+        Code::HoldExists,
+        "hold_exists",
+        409,
+        false,
+        "use another name",
+    ),
+    (
+        Code::TooManyHolds,
+        "too_many_holds",
+        409,
+        false,
+        "release holds first",
+    ),
+    (
+        Code::TooManyApprovers,
+        "too_many_approvers",
+        400,
+        false,
+        "name fewer",
+    ),
+    (
+        Code::CertificateUnreadable,
+        "certificate_unreadable",
+        400,
+        false,
+        "send its bytes",
+    ),
+    (
+        Code::CertificateBadKey,
+        "certificate_bad_key",
+        400,
+        false,
+        "check the certificate",
+    ),
+    (
+        Code::CertificateBadSignature,
+        "certificate_bad_signature",
+        422,
+        false,
+        "it was changed",
+    ),
+    (
+        Code::CertificateUntrustedKey,
+        "certificate_untrusted_key",
+        422,
+        false,
+        "check the key",
+    ),
+    (
+        Code::CertificateKeyUnfit,
+        "certificate_key_unfit",
+        503,
+        true,
+        "fix the key file",
+    ),
+    (
+        Code::OverrideNotAllowed,
+        "override_not_allowed",
+        409,
+        false,
+        "ask the operator",
     ),
     (
         Code::FileUnreadable,

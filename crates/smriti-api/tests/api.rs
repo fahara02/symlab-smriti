@@ -275,7 +275,7 @@ fn reserved_endpoints_and_paths_outside_the_roots_answer_typed_errors() {
     assert_eq!(drill.status, 501);
     assert_eq!(code(&drill), "not_built");
     assert_eq!(drill.body["error"]["details"]["feature"], "drill");
-    assert_eq!(code(&client.get("/v1/conflicts")), "not_built");
+    assert_eq!(code(&client.get("/v1/due")), "not_built");
     assert_eq!(code(&client.get("/v1/objects?label=a:b")), "not_built");
     assert_eq!(code(&client.get("/v1/nothing")), "not_found");
     assert_eq!(code(&client.get("/v1/offer")), "method_not_allowed");

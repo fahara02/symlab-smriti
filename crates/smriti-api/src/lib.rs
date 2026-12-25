@@ -10,6 +10,7 @@
 
 mod changes;
 mod config;
+mod conflicts;
 mod error;
 mod events;
 mod fetch;

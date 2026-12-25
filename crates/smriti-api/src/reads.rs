@@ -41,7 +41,7 @@ const FEATURES: &[(&str, bool)] = &[
     ("media", false),
     ("at_risk", false),
     ("query_labels", false),
-    ("conflicts", false),
+    ("conflicts", true),
     ("volumes", false),
     ("places_s3", false),
     ("places_http", false),
@@ -56,6 +56,9 @@ const FEATURES: &[(&str, bool)] = &[
     ("head_anchor", false),
     ("views", false),
     ("share_lock", false),
+    ("holds_named", false),
+    ("holds_selector", false),
+    ("allow_unreachable_override", false),
     ("job_priorities", false),
     ("job_windows", false),
     ("bandwidth_cap", false),
@@ -112,6 +115,9 @@ impl Worker {
             Command::Cancel(body) => self.cancel(body, meta),
             Command::Pause(body) => self.pause(body, meta, true),
             Command::Resume(body) => self.pause(body, meta, false),
+            Command::Conflicts => self.list_conflicts(),
+            Command::ConflictPreview(body) => self.preview_conflict(body),
+            Command::ConflictResolve(body) => self.resolve_conflict(body, meta),
         }
     }
 

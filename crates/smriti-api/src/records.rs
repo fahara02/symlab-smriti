@@ -146,8 +146,7 @@ pub fn protection(index: &Index, rule: &Rule<'_>) -> Result<Value, ApiError> {
         "meeting_target": meeting.to_json(),
         "below_target": below.to_json(),
         "offline_copy": offline.to_json(),
-        "media_kinds_2": null,
-        "all_three": null,
+        "three_two_one": null,
     }))
 }
 
