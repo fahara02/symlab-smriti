@@ -276,11 +276,22 @@ impl World {
         let Some(&since) = self.witnessing_record.approved.get(&(object, place)) else {
             return;
         };
+        // A hold counts for this removal only before the next approval of the same object: a
+        // later removal's holds are its own (an overlap is skipped, never judged wrongly).
+        let until_next = self
+            .witnessing_record
+            .approved
+            .iter()
+            .filter(|(&(other, at), &order)| other == object && at != place && order > since)
+            .map(|(_, &order)| order)
+            .min()
+            .unwrap_or(u64::MAX);
         let now = self.now;
         let seed = self.cfg.seed;
         let record = &self.witnessing_record;
         for (&(held_object, witness), &(granted, until)) in &record.granted {
-            if held_object != object || witness == place || granted < since || until <= now {
+            let outside = granted < since || granted > until_next;
+            if held_object != object || witness == place || outside || until <= now {
                 continue;
             }
             let checked = record.checked.get(&(object, witness)).copied();
