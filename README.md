@@ -60,6 +60,12 @@ place. The index is a cache kept encoded in memory and written to a file on clos
 `rebuild_index` makes it again from the places' journals alone. End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
+Places also declare their medium and whether they are kept offline, and several disks can be
+declared one device; the engine gives the 3-2-1 picture of each object and of the archive.
+Objects carry opaque labels, and queries count by label and protection, list the objects a lost
+site or device would take, the objects below target and the oldest check by label, all
+streamed. The calls are in [docs/queries.md](docs/queries.md).
+
 ## Measured: engine, rebuild, reflink, aarch64
 
 On the build machine (a 2-CPU build container with 3 GB of memory), release builds. Peak

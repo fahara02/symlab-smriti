@@ -27,7 +27,9 @@ mod home;
 mod ids;
 mod index;
 mod journal;
+mod labelling;
 mod pickup;
+mod query;
 mod rebuild;
 mod report;
 mod status;
@@ -39,7 +41,12 @@ pub use error::EngineError;
 pub use ids::Sha256Chain;
 pub use index::Index;
 pub use journal::{JOURNAL_FOLDER, record_key};
+pub use labelling::label_history;
 pub use pickup::Offer;
+pub use query::{
+    BelowRow, GROUPS_MAX_DEFAULT, LabelRow, LossRow, OldestRow, Protection, QueryError, QueryRule,
+    protection,
+};
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
 pub use status::ThreeTwoOneTotals;

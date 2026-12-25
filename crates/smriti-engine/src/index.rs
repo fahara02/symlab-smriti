@@ -9,9 +9,9 @@ use std::io::{self, Write};
 use std::ops::Bound;
 
 use smriti_core::{
-    Decode, DecodeError, Decoder, DomainLevel, DurationMs, Encode, Encoder, EventKind, Fact,
+    Decode, DecodeError, Decoder, DomainLevel, DurationMs, Encode, Encoder, EventKind, Fact, Label,
     ObjectId, ObjectRecord, PlaceId, PlaceTable, RepairRank, ScanOrder, Step, TimeMs, WishAnswer,
-    wants_check_scan, wants_repair_scan,
+    changed_labels, wants_check_scan, wants_repair_scan,
 };
 
 /// What a scan judges by: the counting level, the copies target and the check lead.
@@ -40,17 +40,22 @@ pub struct ScanRequest<'a> {
     pub at_places: &'a [PlaceId],
 }
 
-/// Every object's record, encoded, and the place table.
+/// Every object's record, encoded, the place table, and every object's labels.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Index {
     places: PlaceTable,
     objects: BTreeMap<ObjectId, Box<[u8]>>,
+    labels: BTreeMap<ObjectId, Vec<Label>>,
 }
 
 impl Index {
     /// Folds one committed fact.
     pub fn apply(&mut self, fact: &Fact) -> Result<(), DecodeError> {
         self.places.apply(fact);
+        if let Fact::Labelled(change) = fact {
+            self.relabel(change);
+            return Ok(());
+        }
         if let Some(record) = ObjectRecord::from_accepted(fact) {
             let _kept = self
                 .objects
@@ -92,6 +97,24 @@ impl Index {
             .transpose()
     }
 
+    /// Applies a change of labels, unless the fold skips it (see `changed_labels`).
+    fn relabel(&mut self, change: &smriti_core::LabelChange) {
+        let Ok(next) = changed_labels(self.labels(change.object), change) else {
+            return;
+        };
+        if next.is_empty() {
+            let _gone = self.labels.remove(&change.object);
+        } else {
+            let _earlier = self.labels.insert(change.object, next);
+        }
+    }
+
+    /// The labels of `object`, sorted by key; none when it has none. Labels set for an object
+    /// not accepted (yet) are kept too: the fold does not depend on the order of the facts.
+    pub fn labels(&self, object: ObjectId) -> &[Label] {
+        self.labels.get(&object).map_or(&[], Vec::as_slice)
+    }
+
     /// The place table folded from the facts.
     pub fn places(&self) -> &PlaceTable {
         &self.places
@@ -126,6 +149,14 @@ impl Index {
         for stored in self.objects.values() {
             out.write_all(stored)?;
         }
+        let mut tail = Encoder::new();
+        tail.u64(u64::try_from(self.labels.len()).unwrap_or(u64::MAX));
+        for (object, labels) in &self.labels {
+            object.encode(&mut tail);
+            tail.list(labels);
+        }
+        let version_bytes = Encoder::new().bytes().len();
+        out.write_all(tail.bytes().get(version_bytes..).unwrap_or_default())?;
         Ok(())
     }
 

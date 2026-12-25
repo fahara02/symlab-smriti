@@ -3,7 +3,9 @@
 
 use std::{fmt, io};
 
-use smriti_core::{Answer, DecodeError, InternalFault, PlaceId, SettingsProblem, Stop};
+use smriti_core::{
+    Answer, DecodeError, InternalFault, LabelProblem, PlaceId, SettingsProblem, Stop,
+};
 use smriti_layout::LayoutError;
 use smriti_store::PlaceError;
 
@@ -50,6 +52,8 @@ pub enum EngineError {
     Index(DecodeError),
     /// The merge of the journals stopped for a person.
     Stopped(Stop),
+    /// Labels that are not valid, or that would leave an object more than it may carry.
+    Labels(LabelProblem),
 }
 
 impl EngineError {
@@ -74,6 +78,7 @@ impl fmt::Display for EngineError {
             EngineError::Fault(fault) => write!(formatter, "archive fault: {fault:?}"),
             EngineError::Index(error) => write!(formatter, "index record: {error:?}"),
             EngineError::Stopped(stop) => write!(formatter, "merge stopped: {stop:?}"),
+            EngineError::Labels(problem) => write!(formatter, "labels: {problem:?}"),
         }
     }
 }
