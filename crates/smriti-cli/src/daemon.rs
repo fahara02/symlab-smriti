@@ -1,13 +1,17 @@
 //! `smriti run`: the daemon. It opens the engine under the home lock and loops: run until
 //! idle, sleep until the archive's next deadline, repeat. SIGTERM, SIGINT or Ctrl-C ends the
 //! sleep; the engine then closes cleanly (it writes the index file) and the lock is let go.
+//! With an `[api]` table in the file it serves the control API instead (docs/control-api.md),
+//! whose worker carries out the archive's work the same way.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
+use smriti_api::{ApiConfig, Listen, Server};
 use smriti_engine::{HostClock, SystemHostClock};
 
-use crate::config::Loaded;
+use crate::config::{ApiSettings, Loaded};
+use crate::lock::HomeLock;
 use crate::out::{self, CliError, EXIT_OK};
 use crate::session;
 
@@ -19,6 +23,9 @@ const SLEEP_MIN: Duration = Duration::from_millis(20);
 /// `smriti run`.
 pub fn run(loaded: &Loaded) -> Result<u8, CliError> {
     let stop = stop_signal()?;
+    if let Some(api) = &loaded.api {
+        return serve(loaded, api, &stop);
+    }
     let clock = SystemHostClock::new();
     let mut session = session::open(loaded, false)?;
     out::line(&format!(
@@ -45,6 +52,33 @@ pub fn run(loaded: &Loaded) -> Result<u8, CliError> {
     out::line(&format!(
         "smriti stopped cleanly after {rounds} rounds and {wishes} wishes"
     ));
+    Ok(EXIT_OK)
+}
+
+/// Serves the control API under the home lock until a stop signal.
+fn serve(loaded: &Loaded, api: &ApiSettings, stop: &Receiver<()>) -> Result<u8, CliError> {
+    let _lock = HomeLock::take(&loaded.engine.home)?;
+    let mut config = ApiConfig::new(loaded.engine.clone());
+    if let Some(port) = api.port {
+        config.listen = Listen::Loopback(port);
+    } else if let Some(socket) = &api.socket {
+        config.listen = Listen::Unix(socket.clone());
+    }
+    if let Some(token) = &api.token_file {
+        config.token_file = token.clone();
+    }
+    config.offer_roots = api.offer_roots.clone();
+    config.fetch_roots = api.fetch_roots.clone();
+    let server = Server::start(config)
+        .map_err(|error| CliError::failed(format!("the control API did not start: {error:?}")))?;
+    out::line(&format!(
+        "smriti serving the control API: {} places, home {}; SIGTERM or Ctrl-C stops",
+        loaded.places.len(),
+        loaded.engine.home.display()
+    ));
+    let _signal = stop.recv();
+    server.stop();
+    out::line("smriti stopped cleanly");
     Ok(EXIT_OK)
 }
 

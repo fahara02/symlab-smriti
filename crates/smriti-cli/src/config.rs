@@ -34,6 +34,40 @@ struct FileConfig {
     settings: SettingsSection,
     #[serde(default, rename = "place")]
     places: Vec<PlaceSection>,
+    api: Option<ApiSection>,
+}
+
+/// The `[api]` table: with it, `smriti run` serves the control API.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApiSection {
+    /// The unix socket (unix; default `<home>/api.sock`).
+    socket: Option<PathBuf>,
+    /// A loopback TCP port instead of the socket (0: the system chooses).
+    port: Option<u16>,
+    /// The token file (default `<home>/api.token`), mode 0600 on unix.
+    token_file: Option<PathBuf>,
+    /// Folders offered files may be read from.
+    #[serde(default)]
+    offer_roots: Vec<PathBuf>,
+    /// Folders fetched files may be written to.
+    #[serde(default)]
+    fetch_roots: Vec<PathBuf>,
+}
+
+/// How the control API is served, its paths read from the file's folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ApiSettings {
+    /// The unix socket, when not TCP.
+    pub socket: Option<PathBuf>,
+    /// The loopback port, when TCP.
+    pub port: Option<u16>,
+    /// The token file.
+    pub token_file: Option<PathBuf>,
+    /// Folders offered files may be read from.
+    pub offer_roots: Vec<PathBuf>,
+    /// Folders fetched files may be written to.
+    pub fetch_roots: Vec<PathBuf>,
 }
 
 /// The `[adopt]` table.
@@ -97,6 +131,8 @@ pub struct Loaded {
     pub adopt: AdoptConfig,
     /// The places with their names, in the file's order.
     pub places: Vec<PlaceInfo>,
+    /// The control API, when the file has an `[api]` table.
+    pub api: Option<ApiSettings>,
 }
 
 impl Loaded {
@@ -165,11 +201,22 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         settings,
         places: specs,
     };
+    let api = file.api.as_ref().map(|section| {
+        let join = |paths: &[PathBuf]| paths.iter().map(|path| base.join(path)).collect();
+        ApiSettings {
+            socket: section.socket.as_ref().map(|path| base.join(path)),
+            port: section.port,
+            token_file: section.token_file.as_ref().map(|path| base.join(path)),
+            offer_roots: join(&section.offer_roots),
+            fetch_roots: join(&section.fetch_roots),
+        }
+    });
     Ok(Loaded {
         path: path.to_path_buf(),
         engine,
         adopt: adopt_of(&file.adopt),
         places,
+        api,
     })
 }
 

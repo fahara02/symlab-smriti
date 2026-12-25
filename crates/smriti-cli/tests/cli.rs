@@ -323,6 +323,78 @@ fn the_daemon_starts_and_stops_cleanly_on_sigterm() {
     fs::remove_dir_all(&work).unwrap();
 }
 
+// covers: REQ-CLI-015
+#[cfg(unix)]
+#[test]
+fn with_an_api_table_the_daemon_serves_the_control_api() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixStream;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let work = fresh_folder("serve");
+    let config = two_places(&work);
+    let token = "t".repeat(40);
+    fs::write(work.join("api.token"), format!("{token}\n")).unwrap();
+    fs::set_permissions(work.join("api.token"), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::create_dir_all(work.join("in")).unwrap();
+    let mut text = fs::read_to_string(&config).unwrap();
+    text.push_str(
+        "\n[api]\nsocket = \"api.sock\"\ntoken_file = \"api.token\"\noffer_roots = [\"in\"]\n",
+    );
+    fs::write(&config, text).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_smriti"))
+        .arg("--config")
+        .arg(&config)
+        .arg("run")
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    assert!(
+        first.starts_with("smriti serving the control API"),
+        "{first}"
+    );
+    let socket = work.join("api.sock");
+    let started = Instant::now();
+    while !socket.exists() {
+        assert!(started.elapsed() < Duration::from_secs(30), "no socket");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    let request = format!(
+        "GET /v1/status HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    assert!(answer.contains("\"api_version\":\"1\""), "{answer}");
+    let signal = Command::new("kill")
+        .args(["-TERM", &child.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(signal.success());
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "did not stop");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mut rest = String::new();
+    reader.read_to_string(&mut rest).unwrap();
+    assert!(status.success(), "{status:?}");
+    assert!(rest.contains("stopped cleanly"), "{rest}");
+    assert!(!work.join("home").join("lock").exists());
+    fs::remove_dir_all(&work).unwrap();
+}
+
 // covers: REQ-CLI-010
 #[test]
 fn each_error_class_exits_with_its_own_code() {

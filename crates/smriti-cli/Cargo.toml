@@ -25,6 +25,7 @@ smriti-core = { path = "../smriti-core", version = "1.0.0" }
 smriti-store = { path = "../smriti-store", version = "1.0.0" }
 smriti-layout = { path = "../smriti-layout", version = "1.0.0" }
 smriti-engine = { path = "../smriti-engine", version = "1.0.0" }
+smriti-api = { path = "../smriti-api", version = "1.0.0" }
 # Reads the configuration file. MIT OR Apache-2.0.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
