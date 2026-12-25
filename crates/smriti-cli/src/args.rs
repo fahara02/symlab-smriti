@@ -18,7 +18,8 @@ Exit codes:
   8 storage         9 journals disagree        10 internal (a bug) 11 home in use
  12 choice not allowed      13 no such conflict      14 cannot keep both
  15 no sound reading there  16 restore source unfit  17 resolved before another way
- 18 label refused
+ 18 label refused         19 journal behind the anchored head
+ 20 files changed meanwhile 21 correction refused
 
 The configuration comes from --config, else $SMRITI_CONFIG, else ./smriti.toml.
 Messages go to standard error; results (and --json) to standard output.";
