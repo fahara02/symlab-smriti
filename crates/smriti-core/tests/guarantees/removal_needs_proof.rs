@@ -30,8 +30,6 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-use std::collections::BTreeMap;
-
 use smriti_core::*;
 use support::index::Index;
 use support::setup::*;
