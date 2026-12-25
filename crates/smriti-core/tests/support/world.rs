@@ -666,9 +666,7 @@ impl World {
             Decision::ApproveRemoval { object, place }
         };
         if let Decision::ApproveRemoval { object, place } = decision {
-            self.witnessing_record
-                .approved
-                .insert((object, place), self.now);
+            self.witnessing_record.approve(object, place);
         }
         self.step(Command::Decide(decision));
     }

@@ -461,17 +461,26 @@ fn check(draft: &SettingsDraft) -> Settings {
 /// What the stores saw of holds and checks, and when a person approved each removal.
 #[derive(Debug, Default)]
 pub struct WitnessRecord {
+    /// A running number for every hold or check seen, so order counts, not the clock: a check
+    /// the archive asks in the very step that takes a hold's answer comes after the hold.
+    order: u64,
     /// Hold and check wishes not yet answered: (is a hold, object, place, asked at, duration).
     asked: BTreeMap<WishId, (bool, ObjectId, PlaceId, u64, u64)>,
-    /// The latest hold granted at each place: (granted at, runs until).
+    /// The latest hold granted at each place: (its order, runs until on the clock).
     pub granted: BTreeMap<(ObjectId, PlaceId), (u64, u64)>,
-    /// When the latest good check of each copy was asked.
+    /// The order in which the latest good check of each copy was asked.
     pub checked: BTreeMap<(ObjectId, PlaceId), u64>,
-    /// When a person approved removing each copy.
+    /// The order of a person's approval of removing each copy.
     pub approved: BTreeMap<(ObjectId, PlaceId), u64>,
 }
 
 impl WitnessRecord {
+    /// Notes a person's approval of removing the copy at `place`, in the running order.
+    pub fn approve(&mut self, object: ObjectId, place: PlaceId) {
+        self.order += 1;
+        let _earlier = self.approved.insert((object, place), self.order);
+    }
+
     /// Notes a hold or check wish as it leaves.
     pub fn asked(&mut self, wish: &Wish, now: u64) {
         let entry = match wish.kind {
@@ -480,7 +489,10 @@ impl WitnessRecord {
                 object,
                 duration,
             } => (true, object, place, now, duration.0),
-            WishKind::Check { place, object } => (false, object, place, now, 0),
+            WishKind::Check { place, object } => {
+                self.order += 1;
+                (false, object, place, self.order, 0)
+            }
             _ => return,
         };
         let _earlier = self.asked.insert(wish.id, entry);
@@ -493,7 +505,10 @@ impl WitnessRecord {
         };
         match answer {
             WishAnswer::Held { .. } if hold => {
-                let _earlier = self.granted.insert((object, place), (now, now + duration));
+                self.order += 1;
+                let _earlier = self
+                    .granted
+                    .insert((object, place), (self.order, now + duration));
             }
             WishAnswer::Hashed(found) if !hold && *found == object => {
                 let _earlier = self.checked.insert((object, place), asked);
