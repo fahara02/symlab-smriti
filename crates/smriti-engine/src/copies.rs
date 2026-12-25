@@ -52,11 +52,7 @@ const NO_KEY: WishAnswer = WishAnswer::Failed(WishFailure::Io);
 /// flush, no-replace rename, folder flush, read back), then its manifest and sidecar when the
 /// bytes are the object's. An existing file is never replaced: the same bytes are already
 /// there, other bytes a mismatch.
-pub fn publish(
-    place: &FolderPlace,
-    manifest: &ObjectManifest,
-    source: &mut dyn Read,
-) -> WishAnswer {
+pub fn publish(place: &dyn Place, manifest: &ObjectManifest, source: &mut dyn Read) -> WishAnswer {
     let Some(key) = content(core_object(manifest.id)) else {
         return NO_KEY;
     };
@@ -80,7 +76,7 @@ pub fn publish(
 
 /// True when the object's bytes have a name at the place (its folder entry was flushed by the
 /// recipe before `publish` answered).
-pub fn named(place: &FolderPlace, object: ObjectId) -> WishAnswer {
+pub fn named(place: &dyn Place, object: ObjectId) -> WishAnswer {
     let Some(key) = content(object) else {
         return NO_KEY;
     };
@@ -91,7 +87,7 @@ pub fn named(place: &FolderPlace, object: ObjectId) -> WishAnswer {
 }
 
 /// Reads the copy whole and hashes it.
-pub fn hash(place: &FolderPlace, object: ObjectId) -> WishAnswer {
+pub fn hash(place: &dyn Place, object: ObjectId) -> WishAnswer {
     let Some(key) = content(object) else {
         return NO_KEY;
     };
@@ -108,7 +104,7 @@ pub fn hash(place: &FolderPlace, object: ObjectId) -> WishAnswer {
 
 /// Moves a damaged copy aside, keeping it: its bytes are copied to `aside/<object>/<wish>`,
 /// then removed from the object's folder, so the place may be written again.
-pub fn set_aside(place: &FolderPlace, object: ObjectId, wish: WishId) -> WishAnswer {
+pub fn set_aside(place: &dyn Place, object: ObjectId, wish: WishId) -> WishAnswer {
     let Some(key) = content(object) else {
         return NO_KEY;
     };
@@ -141,7 +137,7 @@ pub fn set_aside(place: &FolderPlace, object: ObjectId, wish: WishId) -> WishAns
 }
 
 /// Asks the place to hold the copy for `duration` on its own clock.
-pub fn hold(place: &FolderPlace, object: ObjectId, duration: DurationMs, boot: u64) -> WishAnswer {
+pub fn hold(place: &dyn Place, object: ObjectId, duration: DurationMs, boot: u64) -> WishAnswer {
     let Some(key) = content(object) else {
         return NO_KEY;
     };
@@ -157,7 +153,7 @@ pub fn hold(place: &FolderPlace, object: ObjectId, duration: DurationMs, boot: u
 
 /// Removes the copy if the place's clock is still within `remaining` and no hold stands on it,
 /// then the object's small files. `None`: the last moment has passed, refused.
-pub fn remove(place: &FolderPlace, object: ObjectId, remaining: Option<Duration>) -> WishAnswer {
+pub fn remove(place: &dyn Place, object: ObjectId, remaining: Option<Duration>) -> WishAnswer {
     let Some(remaining) = remaining else {
         return WishAnswer::Failed(WishFailure::Refused);
     };
@@ -177,8 +173,12 @@ pub fn remove(place: &FolderPlace, object: ObjectId, remaining: Option<Duration>
     WishAnswer::Removed
 }
 
-/// Removes temporary files of earlier runs; no receipt ever names one.
-pub fn clean(place: &FolderPlace) -> WishAnswer {
+/// Removes temporary files of earlier runs; no receipt ever names one. `None`: the place is not
+/// at hand.
+pub fn clean(place: Option<&FolderPlace>) -> WishAnswer {
+    let Some(place) = place else {
+        return WishAnswer::Failed(WishFailure::Unreachable);
+    };
     match place.sweep_temporary_files() {
         Ok(_count) => WishAnswer::Done,
         Err(error) => WishAnswer::Failed(failure_of(&error)),

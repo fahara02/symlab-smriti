@@ -16,7 +16,7 @@ use smriti_core::{
 use smriti_layout::LayoutError;
 use smriti_layout::adopted::{self, AdoptConfig, ForeignDigestChecker, Found};
 use smriti_layout::native::{self, manifest::ObjectManifest};
-use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError};
+use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, RemovablePlace};
 
 use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
@@ -27,6 +27,7 @@ use crate::index::Index;
 use crate::journal;
 use crate::pickup::{Offer, Pickup};
 use crate::report::{AdoptReport, Report};
+use crate::volume::Volumes;
 
 /// Offers given before the engine carries out what they caused, so that one journal record
 /// carries the facts of many objects.
@@ -36,10 +37,36 @@ const OFFER_BATCH: u64 = 256;
 pub(crate) struct Spot {
     /// How it was configured.
     pub spec: PlaceSpec,
-    /// The folder place.
-    pub folder: FolderPlace,
+    /// The place itself.
+    pub store: Store,
     /// Whether the archive was told it is reachable.
     pub attached: bool,
+}
+
+/// The place a spot stands for.
+pub(crate) enum Store {
+    /// A folder place, open while the engine runs.
+    Folder(FolderPlace),
+    /// A removable volume: open while it is attached, none while it is away.
+    Volume(Option<RemovablePlace>),
+}
+
+impl Spot {
+    /// The place, when it is at hand.
+    pub fn place(&self) -> Option<&dyn Place> {
+        match &self.store {
+            Store::Folder(folder) => Some(folder),
+            Store::Volume(volume) => volume.as_ref().map(|volume| -> &dyn Place { volume }),
+        }
+    }
+
+    /// The folder place, or the folder place under the volume, when it is at hand.
+    pub fn folder(&self) -> Option<&FolderPlace> {
+        match &self.store {
+            Store::Folder(folder) => Some(folder),
+            Store::Volume(volume) => volume.as_ref().map(RemovablePlace::folder),
+        }
+    }
 }
 
 /// A write the core began: where its bytes come from and the manifest its copy will carry.
@@ -81,6 +108,11 @@ impl Core {
     fn now(&mut self) -> TimeMs {
         self.last_ms = self.clock.now_ms().max(self.last_ms.saturating_add(1));
         TimeMs(self.last_ms)
+    }
+
+    /// The host's present moment, in milliseconds, for the ages of removable volumes.
+    pub fn host_now_ms(&self) -> u64 {
+        self.clock.now_ms()
     }
 
     /// Gives the archive one command and takes everything its step caused.
@@ -170,6 +202,8 @@ pub struct Engine {
     pub(crate) epoch: Epoch,
     home: PathBuf,
     offers_since_run: u64,
+    /// What the engine knows of removable volumes.
+    pub(crate) volumes: Volumes,
 }
 
 impl Engine {
@@ -204,6 +238,7 @@ impl Engine {
             epoch,
             home: config.home.clone(),
             offers_since_run: 0,
+            volumes: Volumes::default(),
         };
         engine.start(step)?;
         Ok(engine)
@@ -228,7 +263,13 @@ impl Engine {
         for command in declarations(&self.spots, self.core.archive.places()) {
             self.core.expect_taken(&command, "declaration")?;
         }
-        let places: Vec<PlaceId> = self.spots.iter().map(|spot| spot.spec.id).collect();
+        // A removable volume is attached when the host says it is mounted, never at start.
+        let places: Vec<PlaceId> = self
+            .spots
+            .iter()
+            .filter(|spot| spot.spec.volume.is_none())
+            .map(|spot| spot.spec.id)
+            .collect();
         for place in places {
             self.attach(place)?;
         }
@@ -237,11 +278,7 @@ impl Engine {
 
     /// Sends every record of every place's journal to the archive, in rounds, then the end.
     fn merge_journals(&mut self) -> Result<(), EngineError> {
-        let places: Vec<&dyn Place> = self
-            .spots
-            .iter()
-            .map(|spot| as_place(&spot.folder))
-            .collect();
+        let places: Vec<&dyn Place> = self.spots.iter().filter_map(Spot::place).collect();
         let core = &mut self.core;
         let mut failed: Option<EngineError> = None;
         journal::for_each_round(&places, &mut |round| match core
@@ -415,7 +452,7 @@ impl Engine {
     /// The folder place with id `place`.
     pub fn place(&self, place: PlaceId) -> Option<&FolderPlace> {
         let spot = self.spots.iter().find(|spot| spot.spec.id == place)?;
-        Some(&spot.folder)
+        spot.folder()
     }
 
     /// Runs until idle, then writes the index file in the engine's folder and returns its path.
@@ -447,6 +484,15 @@ fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
         place: spec.id,
         error,
     };
+    if spec.volume.is_some() {
+        let spec = spec.clone();
+        let store = Store::Volume(None);
+        return Ok(Spot {
+            spec,
+            store,
+            attached: false,
+        });
+    }
     fs::create_dir_all(&spec.root).map_err(EngineError::home("create place folder"))?;
     let setup = FolderSetup::new(u64::from(epoch.0));
     let folder = match FolderPlace::open(&spec.root, setup.clone()) {
@@ -466,7 +512,7 @@ fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
     let spec = spec.clone();
     Ok(Spot {
         spec,
-        folder,
+        store: Store::Folder(folder),
         attached: false,
     })
 }

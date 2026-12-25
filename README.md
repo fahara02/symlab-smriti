@@ -60,6 +60,15 @@ place. The index is a cache kept encoded in memory and written to a file on clos
 `rebuild_index` makes it again from the places' journals alone. End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
+Removable volumes, disks carried away and brought back, are places too (`RemovablePlace`): a
+label says which volume and which archive, a manifest lists every file. When the host says a
+volume is mounted, `Engine::attach_volume` recognises it (ours, unknown, another archive's, or
+ours with files missing, extra or changed), checks its copies without writing, and only then
+lets the writes and checks waiting for it run; `detach_volume` makes its copies away, never
+missing. An unknown volume is written only after a person labels it (`label_volume`), and a
+renewal warning comes when a volume reaches four years or its media's declared life. Tests are
+in `crates/smriti-store/tests/removable_volume.rs` and `crates/smriti-engine/tests/removable_volume.rs`.
+
 ## Measured: engine, rebuild, reflink, aarch64
 
 On the build machine (a 2-CPU build container with 3 GB of memory), release builds. Peak

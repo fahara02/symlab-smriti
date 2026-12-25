@@ -1,5 +1,7 @@
 //! Places where copies live. One small interface, [`Place`], with no overwrite in it; a folder
-//! place, [`FolderPlace`]; and a contract suite, [`contract`], that every place must pass.
+//! place, [`FolderPlace`]; a removable-volume place, [`RemovablePlace`], that knows itself by
+//! its label and lists its files in a manifest; and a contract suite, [`contract`], that every
+//! place must pass.
 //!
 //! The types here are plain on purpose (`PlaceId`, `Mono`, `Key`), so they can be joined to the
 //! core's own types later without this crate depending on the core.
@@ -24,6 +26,7 @@ mod hold;
 mod ids;
 mod key;
 mod place;
+mod removable;
 
 pub use digest::{copy_hashing, sha256_bytes, sha256_of};
 pub use error::{CloneRefusal, PlaceError, Refusal, SyncTarget};
@@ -34,4 +37,9 @@ pub use key::{COMPONENT_BYTES_MAX, COMPONENTS_MAX, KEY_BYTES_MAX, Key, KeyProble
 pub use place::{
     Capabilities, Capability, Cloned, CreatedBy, DirectorySync, FsyncCost, Head, HoldStatus,
     HoldTicket, ListEnd, Listed, Place, ReadBack, Receipt, Removed,
+};
+pub use removable::{
+    ArchiveId, Depth, LABEL_FILE, LABEL_HEADER, LabelProblem, MANIFEST_ENTRIES_MAX, MANIFEST_FILE,
+    MANIFEST_HEADER, Manifest, ManifestEntry, ManifestProblem, ReadLog, Recognition,
+    RemovablePlace, VolumeError, VolumeLabel, read_label, read_manifest, recognise,
 };

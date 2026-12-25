@@ -5,7 +5,7 @@ use std::{fmt, io};
 
 use smriti_core::{Answer, DecodeError, InternalFault, PlaceId, SettingsProblem, Stop};
 use smriti_layout::LayoutError;
-use smriti_store::PlaceError;
+use smriti_store::{PlaceError, VolumeError};
 
 /// Why the engine stopped.
 #[derive(Debug)]
@@ -50,6 +50,16 @@ pub enum EngineError {
     Index(DecodeError),
     /// The merge of the journals stopped for a person.
     Stopped(Stop),
+    /// A removable volume's label, manifest or files failed.
+    Volume(VolumeError),
+    /// The id is not one of the engine's removable volumes.
+    NotAVolume(PlaceId),
+    /// A volume of ours, but not one the engine was configured with.
+    VolumeNotConfigured(PlaceId),
+    /// The volume is attached already; detach it first.
+    VolumeAttached(PlaceId),
+    /// Only a volume with no label may be labelled; this one is ours or another archive's.
+    VolumeNotBlank,
 }
 
 impl EngineError {
@@ -74,6 +84,13 @@ impl fmt::Display for EngineError {
             EngineError::Fault(fault) => write!(formatter, "archive fault: {fault:?}"),
             EngineError::Index(error) => write!(formatter, "index record: {error:?}"),
             EngineError::Stopped(stop) => write!(formatter, "merge stopped: {stop:?}"),
+            EngineError::Volume(error) => write!(formatter, "volume: {error}"),
+            EngineError::NotAVolume(place) => write!(formatter, "{place:?} is not a volume"),
+            EngineError::VolumeNotConfigured(place) => {
+                write!(formatter, "volume {place:?} is not configured")
+            }
+            EngineError::VolumeAttached(place) => write!(formatter, "{place:?} is attached"),
+            EngineError::VolumeNotBlank => write!(formatter, "the volume has a label"),
         }
     }
 }
@@ -83,6 +100,12 @@ impl std::error::Error for EngineError {}
 impl From<LayoutError> for EngineError {
     fn from(error: LayoutError) -> Self {
         EngineError::Layout(error)
+    }
+}
+
+impl From<VolumeError> for EngineError {
+    fn from(error: VolumeError) -> Self {
+        EngineError::Volume(error)
     }
 }
 

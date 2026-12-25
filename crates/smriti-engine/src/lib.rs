@@ -14,6 +14,9 @@
 //! - the index is a cache: every record, folded from the facts the core commits, kept encoded
 //!   in memory and written to a file; [`rebuild_index`] makes it again from the places' journals.
 //!
+//! - removable volumes are attached when the host says they are mounted: recognised and checked
+//!   without writing before anything waits on them runs ([`Engine::attach_volume`]).
+//!
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
 
@@ -30,9 +33,10 @@ mod journal;
 mod pickup;
 mod rebuild;
 mod report;
+mod volume;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
-pub use config::{EngineConfig, PlaceSpec};
+pub use config::{EngineConfig, PlaceSpec, RENEWAL_AGE_DEFAULT_MS, VolumeSpec};
 pub use engine::Engine;
 pub use error::EngineError;
 pub use ids::Sha256Chain;
@@ -41,3 +45,4 @@ pub use journal::{JOURNAL_FOLDER, record_key};
 pub use pickup::Offer;
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
+pub use volume::{VolumeAge, VolumeCheck, VolumeEvent};

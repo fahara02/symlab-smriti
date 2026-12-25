@@ -11,7 +11,7 @@ use smriti_layout::native::{self, ObjectState, manifest::ObjectManifest};
 use smriti_store::Place;
 
 use crate::copies;
-use crate::engine::{Engine, Staged, as_place};
+use crate::engine::{Engine, Staged};
 use crate::ids::layout_object;
 use crate::index::{ScanRequest, ScanRule};
 use crate::journal;
@@ -57,6 +57,7 @@ impl Engine {
             | WishKind::ShipJournal { .. }
             | WishKind::CleanTemps { .. } => self.at_place(wish),
         };
+        self.volumes.note_answer(&wish.kind, &answer);
         Some(answer)
     }
 
@@ -115,7 +116,9 @@ impl Engine {
         let Some(spot) = self.spots.get(position) else {
             return UNREACHABLE;
         };
-        let folder = &spot.folder;
+        let Some(folder) = spot.place() else {
+            return UNREACHABLE;
+        };
         match kind {
             WishKind::SyncFolder { object, .. } => copies::named(folder, *object),
             WishKind::ReadBack { object, .. } | WishKind::Check { object, .. } => {
@@ -132,7 +135,7 @@ impl Engine {
                 object, not_after, ..
             } => copies::remove(folder, *object, self.core.remaining(*not_after)),
             WishKind::AppendJournal { bytes, .. } => journal::append(folder, bytes),
-            WishKind::CleanTemps { .. } => copies::clean(folder),
+            WishKind::CleanTemps { .. } => copies::clean(spot.folder()),
             WishKind::WriteTemp { .. }
             | WishKind::SyncFile { .. }
             | WishKind::Publish { .. }
@@ -165,8 +168,11 @@ impl Engine {
 
     /// The manifest of the copy at `from`; made from the index if it cannot be read there.
     fn manifest_at(&self, from: PlaceId, object: ObjectId) -> Option<ObjectManifest> {
+        if self.volumes.doubts(from, object) {
+            return None;
+        }
         let spot = self.spots.get(self.reachable(from)?)?;
-        match native::read_object(&spot.folder, &layout_object(object)) {
+        match native::read_object(spot.place()?, &layout_object(object)) {
             Ok(ObjectState::Committed(manifest)) => Some(manifest),
             Ok(ObjectState::Unfinished | ObjectState::Absent) | Err(_) => {
                 let record = self.core.index.record(object).ok()??;
@@ -183,10 +189,10 @@ impl Engine {
         let Some(mut source) = self.open_source(staged.source, staged.object) else {
             return CANNOT;
         };
-        let Some(spot) = self.spots.get(position) else {
+        let Some(place) = self.spots.get(position).and_then(|spot| spot.place()) else {
             return UNREACHABLE;
         };
-        copies::publish(&spot.folder, &staged.manifest, &mut source)
+        copies::publish(place, &staged.manifest, &mut source)
     }
 
     /// Opens the bytes a write copies: the offered file, or the copy at another place.
@@ -194,9 +200,13 @@ impl Engine {
         match source {
             Source::Incoming => self.core.pickup.open(object),
             Source::Place(from) => {
+                // A copy the volume check doubts is never the source of another copy.
+                if self.volumes.doubts(from, object) {
+                    return None;
+                }
                 let spot = self.spots.get(self.reachable(from)?)?;
                 let key = native::content_key(&layout_object(object)).ok()?;
-                let reader: Box<dyn Read> = spot.folder.get(&key).ok()?;
+                let reader: Box<dyn Read> = spot.place()?.get(&key).ok()?;
                 Some(reader)
             }
         }
@@ -204,7 +214,7 @@ impl Engine {
 
     /// Brings the journal at `position` up to `through` from the other attached places.
     fn ship(&self, position: usize, through: u64) -> WishAnswer {
-        let Some(target) = self.spots.get(position) else {
+        let Some(target) = self.spots.get(position).and_then(|spot| spot.place()) else {
             return UNREACHABLE;
         };
         let sources: Vec<&dyn Place> = self
@@ -212,8 +222,8 @@ impl Engine {
             .iter()
             .enumerate()
             .filter(|(other, spot)| *other != position && spot.attached)
-            .map(|(_, spot)| as_place(&spot.folder))
+            .filter_map(|(_, spot)| spot.place())
             .collect();
-        journal::ship(&sources, &target.folder, through)
+        journal::ship(&sources, target, through)
     }
 }

@@ -33,6 +33,12 @@ const TEMP_FOLDER: &str = "tmp";
 /// The first line of the id file.
 const ID_FILE_HEADER: &str = "smriti-place 1";
 
+/// Fsyncs the folder at `path` where the platform allows it, for the bookkeeping of places
+/// built on a folder place.
+pub(crate) fn sync_folder(path: &Path) -> std::io::Result<crate::place::DirectorySync> {
+    os::sync_directory(path)
+}
+
 /// Bounds of one folder place, set when it is opened.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FolderLimits {

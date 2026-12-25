@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Removable volumes (smriti-store, smriti-engine)
+
+- `RemovablePlace`: a removable volume as a place, with the folder place's create-only recipe,
+  a label (volume id, archive, first-written time, declared media life) and a manifest of every
+  file (size, SHA-256), both versioned with one byte form; it passes the contract suite.
+- `recognise`: a mounted volume read without writing, as `Ours`, `Unknown`, `OtherArchive` or
+  `OursWithDifferences { missing, extra, changed }`.
+- Engine: `PlaceSpec::removable` and `VolumeSpec`; `attach_volume` (recognise, check the copies
+  read-only, then attach and run what waits), `detach_volume` (away, never missing),
+  `label_volume` (a person's decision for a blank volume), `check_renewals`, `volume_age`,
+  `volume_check`, `copy_doubted` and `take_volume_events`.
+
 ### smriti-core 0.1.0 (first code, not released)
 
 - The archive as a pure state machine: `Archive::open(settings, chain_hash, now, epoch)` and

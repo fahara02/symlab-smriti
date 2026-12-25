@@ -69,10 +69,21 @@ container has no `CAP_SYS_ADMIN`), so **the reflink success path is not yet prov
 crate builds and passes clippy (cross-checked for `x86_64-pc-windows-gnu`), with clone refusing
 `NotOnThisPlatform` and no folder fsync; its tests have not run on Windows.
 
+## The removable volume
+
+`RemovablePlace` is a disk carried away and brought back: a folder place underneath (the same
+recipe), plus two files in its bookkeeping folder. `volume-label` (written once) gives the
+volume's id, the archive it belongs to, when it was first written and its media's declared life;
+`volume-manifest` lists every file with its size and SHA-256, one line appended and flushed per
+write or removal. Both are versioned plain text with one byte form. `recognise(root, archive,
+depth)` reads a mounted volume without writing and answers `Ours`, `Unknown`, `OtherArchive` or
+`OursWithDifferences { missing, extra, changed }`. It passes the whole contract suite
+(`tests/removable_volume.rs`). Reed-Solomon parity beside the files is not built.
+
 ## Not built yet
 
-The S3-compatible place (conditional create with `If-None-Match: *`) and the removable-volume
-place. Group commit of fsyncs.
+The S3-compatible place (conditional create with `If-None-Match: *`). Parity on removable
+volumes. Group commit of fsyncs.
 
 ## Dependencies
 
