@@ -45,6 +45,7 @@ reader takes the plan for what is built.
 | A health gate "or a command the host runs" | A trait (`HealthProbe`) only; a host that runs a command wraps it in a probe | The library runs no processes; a trait keeps it deterministic under test |
 | Job state in the journal | In the control log beside the journal (`control.log`), from which the controller is rebuilt; progress can be raised from the index (`reconcile`) | Control decisions are not facts about objects; the core's journal format stays as it is |
 | Place space read with statvfs (unix) and GetDiskFreeSpaceEx (windows) | Through the `fs4` crate (safe API; rustix on unix, windows-sys on windows), no unsafe code of our own; the windows path is type-checked for `x86_64-pc-windows-gnu` only, not run | Keeps `unsafe_code = "deny"` without a deviation; no windows machine was at hand |
+| `Engine::alerts()` and "intake never dies of a full disk" | Alerts live in `smriti-control` (`Control::alerts`, `take_alert_events`); the levels come from the host. The engine does not yet call them, and a nearly full place is not yet skipped by the core's write target choice | Both need changes to `smriti-engine` and the core's write planning, which other work changes in parallel; the alert `IntakeRefused` and the `PlaceFilling`/`PlaceFullSoon` levels are ready for that wiring |
 
 ## Decisions taken in this code
 

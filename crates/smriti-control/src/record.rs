@@ -6,6 +6,7 @@ use smriti_core::{TimeMs, fnv1a};
 
 use crate::class::Class;
 use crate::job::{JobId, JobKind, Progress};
+use crate::settings::{SettingKey, SettingValue, parse_value, value_text};
 
 /// What a pause or a resume applies to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,7 +20,7 @@ pub enum Target {
 }
 
 /// One control decision.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ControlRecord {
     /// A job opened.
     Open {
@@ -51,10 +52,23 @@ pub enum ControlRecord {
     Cancelled(JobId),
     /// A job finished.
     Finished(JobId),
+    /// A setting changed.
+    Set {
+        /// When.
+        at: TimeMs,
+        /// The setting.
+        key: SettingKey,
+        /// Its new value.
+        value: SettingValue,
+        /// Who asked.
+        who: String,
+        /// Why.
+        why: String,
+    },
 }
 
 /// A record with its number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Numbered {
     /// Its number, from 1.
     pub seq: u64,
@@ -130,7 +144,73 @@ fn body(record: &ControlRecord) -> String {
         ControlRecord::Cancel(job) => format!("cancel {}", job.0),
         ControlRecord::Cancelled(job) => format!("cancelled {}", job.0),
         ControlRecord::Finished(job) => format!("finished {}", job.0),
+        ControlRecord::Set {
+            at,
+            key,
+            value,
+            who,
+            why,
+        } => set_text(*at, *key, *value, (who, why)),
     }
+}
+
+/// The body of a setting change.
+fn set_text(at: TimeMs, key: SettingKey, value: SettingValue, (who, why): (&str, &str)) -> String {
+    let (value, who, why) = (value_text(value), escape(who), escape(why));
+    format!("set {} {} {value} {who} {why}", at.0, key.name())
+}
+
+/// Free text as one word: `%`, space, `#` and line ends written as `%XX`.
+fn escape(text: &str) -> String {
+    let mut word = String::new();
+    for character in text.chars() {
+        match character {
+            '%' | ' ' | '#' | '\n' | '\r' | '\t' => {
+                word.push_str(&format!("%{:02X}", u32::from(character)));
+            }
+            other => word.push(other),
+        }
+    }
+    if word.is_empty() {
+        "%".to_owned()
+    } else {
+        word
+    }
+}
+
+/// The free text of a word written by [`escape`].
+fn unescape(word: &str) -> Result<String, RecordError> {
+    if word == "%" {
+        return Ok(String::new());
+    }
+    let mut text = String::new();
+    let mut rest = word;
+    while let Some(at) = rest.find('%') {
+        text.push_str(rest.get(..at).ok_or(RecordError::Field)?);
+        let code = rest
+            .get(at.saturating_add(1)..at.saturating_add(3))
+            .ok_or(RecordError::Field)?;
+        let byte = u32::from_str_radix(code, 16).map_err(|_| RecordError::Field)?;
+        text.push(char::from_u32(byte).ok_or(RecordError::Field)?);
+        rest = rest.get(at.saturating_add(3)..).ok_or(RecordError::Field)?;
+    }
+    text.push_str(rest);
+    Ok(text)
+}
+
+/// A setting change of its five fields.
+fn set_of(fields: &[&str]) -> Result<ControlRecord, RecordError> {
+    let [at, name, value, who, why] = fields else {
+        return Err(RecordError::Count);
+    };
+    let key = SettingKey::from_name(name).ok_or(RecordError::Field)?;
+    Ok(ControlRecord::Set {
+        at: TimeMs(number(at)?),
+        key,
+        value: parse_value(key, value).map_err(|_| RecordError::Field)?,
+        who: unescape(who)?,
+        why: unescape(why)?,
+    })
 }
 
 /// The line of a numbered record, with its newline.
@@ -188,6 +268,7 @@ fn record_of(tag: &str, fields: &[&str]) -> Result<ControlRecord, RecordError> {
         ("cancel", [job]) => Ok(ControlRecord::Cancel(JobId(number(job)?))),
         ("cancelled", [job]) => Ok(ControlRecord::Cancelled(JobId(number(job)?))),
         ("finished", [job]) => Ok(ControlRecord::Finished(JobId(number(job)?))),
+        ("set", fields) => set_of(fields),
         ("open" | "pause" | "resume" | "cancel" | "cancelled" | "finished", _) => {
             Err(RecordError::Count)
         }
@@ -228,6 +309,7 @@ mod tests {
 
     // covers: REQ-CONTROL-009
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn every_record_reads_back_and_a_torn_line_is_seen() {
         let records = [
             ControlRecord::Open {
@@ -255,6 +337,13 @@ mod tests {
             ControlRecord::Cancelled(JobId(3)),
             ControlRecord::Finished(JobId(4)),
         ];
+        let records = records.into_iter().chain([ControlRecord::Set {
+            at: TimeMs(9),
+            key: crate::settings::SettingKey::OffsetMinutes,
+            value: crate::settings::SettingValue::Number(-60),
+            who: "a person".to_owned(),
+            why: "100% #right\nnow".to_owned(),
+        }]);
         for (seq, record) in (1..).zip(records) {
             let numbered = Numbered { seq, record };
             let line = encode(&numbered);

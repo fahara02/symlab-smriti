@@ -89,7 +89,11 @@ struct Series {
     latest: Option<(TimeMs, Space)>,
     ring: VecDeque<Sample>,
     last_error: Option<LastError>,
+    error_times: VecDeque<TimeMs>,
 }
+
+/// Moments of failures kept per place, for "N errors in a window".
+const ERROR_TIMES_MAX: usize = 64;
 
 /// The telemetry of every place.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,6 +209,21 @@ impl Telemetry {
         })
     }
 
+    /// Failures of a place at or after `since`, counting at most the last 64.
+    #[must_use]
+    pub fn errors_since(&self, place: PlaceId, since: TimeMs) -> u64 {
+        let Some(series) = self.places.get(&place) else {
+            return 0;
+        };
+        let count = series.error_times.iter().filter(|at| **at >= since).count();
+        u64::try_from(count).unwrap_or(u64::MAX)
+    }
+
+    /// The places followed, by id.
+    pub fn places(&self) -> impl Iterator<Item = PlaceId> + '_ {
+        self.places.keys().copied()
+    }
+
     /// What the telemetry shows of every place, by place id.
     #[must_use]
     pub fn reports(&self, now: TimeMs) -> Vec<PlaceReport> {
@@ -234,6 +253,10 @@ fn keep_sample(series: &mut Series, sample: Sample, (spacing, ring_max): (Durati
 
 /// Notes a failure as the last error.
 fn note(series: &mut Series, at: TimeMs, fault: PlaceFault) {
+    while series.error_times.len() >= ERROR_TIMES_MAX {
+        let _oldest = series.error_times.pop_front();
+    }
+    series.error_times.push_back(at);
     let before = series.last_error.map_or(0, |error| error.in_a_row);
     series.last_error = Some(LastError {
         at,

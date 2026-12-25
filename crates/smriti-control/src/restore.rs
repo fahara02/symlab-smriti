@@ -38,7 +38,7 @@ impl Control {
             return Err(LogProblem::Gap { expected, found });
         }
         self.seq = numbered.seq;
-        match numbered.record {
+        match numbered.record.clone() {
             ControlRecord::Open {
                 job,
                 kind,
@@ -66,6 +66,9 @@ impl Control {
             ControlRecord::Cancel(job) => self.replay_state(job, JobState::Cancelling),
             ControlRecord::Cancelled(job) => self.replay_state(job, JobState::Cancelled),
             ControlRecord::Finished(job) => self.replay_state(job, JobState::Finished),
+            ControlRecord::Set { at, key, value, .. } => self
+                .apply_setting(at, key, value)
+                .map_err(LogProblem::Setting),
         }
     }
 

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use smriti_core::{PlaceId, TimeMs};
 
+use crate::alerts::Alerts;
 use crate::bucket::Bucket;
 use crate::class::{Class, ClassSet};
 use crate::config::ControlConfig;
@@ -143,6 +144,7 @@ pub struct Control {
     pub(crate) waited_turns: [u64; 5],
     pub(crate) waited_ms: [u64; 5],
     pub(crate) now: TimeMs,
+    pub(crate) alerts: Alerts,
 }
 
 impl Control {
@@ -174,6 +176,7 @@ impl Control {
             waited_turns: [0; 5],
             waited_ms: [0; 5],
             now,
+            alerts: Alerts::new(config.alerts.keys_max),
             config,
         })
     }

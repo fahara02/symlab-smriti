@@ -209,3 +209,18 @@ Tests are the unit tests of `crates/smriti-control/src/telemetry` and
 | REQ-TELEMETRY-002 | Growth per day is a straight line fitted by least squares, in integers, to the used bytes of the samples inside a stated window back from the present; the forecast "full in N days" is the available space over that growth, rounded down, given with the growth and its window; a place that does not grow is not forecast to fill; too few samples or no reading give a typed "no forecast". | `a_steady_growth_is_fitted_and_forecast_with_its_window`; `steady_growth_gives_a_full_in_forecast_with_its_window` |
 | REQ-TELEMETRY-003 | Samples are kept in a bounded ring per place, at most one per stated spacing, the oldest dropped first; the latest reading is always shown; the table of places is bounded and refuses a place beyond it with a typed error. | `the_ring_and_the_place_table_are_bounded` |
 | REQ-TELEMETRY-004 | The last error of each place is kept, typed (a space reading or a wish failure the engine reports), with when it came and how many failures in a row led to it; a good reading ends the run and keeps the last error shown. | `the_last_error_of_a_place_is_typed_and_counted` |
+
+## Run-time settings and alerts (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/settings.rs` and
+`crates/smriti-control/tests/alerts.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SETTING-001 | Every threshold, budget, cap, window, share and interval of the controller and its alerts is a named setting with a documented default inside a validated range; every name and default reads back from its text. | `every_setting_has_a_name_a_default_in_range_and_reads_back` |
+| REQ-SETTING-002 | A setting changes at run time by a command with who and why; it is checked first (out of range, wrong kind, a clear threshold beyond its raise, the burst of a cap that is off, settings that do not fit together are typed refusals that change nothing) and takes effect at the next call: a narrowed window holds the queued tickets of a running job at once, a lowered alert threshold raises at once. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-SETTING-003 | A setting change is a record of the control log with its moment, who and why; the controller rebuilt from the log has the same settings and the same effect. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-ALERT-001 | Alerts are typed events of a closed set of kinds (a copy waiting, a place away, checks overdue, objects below target, a place filling, a place full soon, repeated errors, intake refused for space), each raised once when its level passes the raise threshold and cleared once after the level stayed calm for the quiet time; the open alerts can be listed. | `archive_alerts_raise_once_and_clear_once_after_the_quiet_time` |
+| REQ-ALERT-002 | Hysteresis: a level that wavers between the clear and the raise thresholds, or drops below the clear threshold for less than the quiet time, raises once and clears once. | `a_level_wavering_near_the_threshold_does_not_flap` |
+| REQ-ALERT-003 | Place alerts take their levels from the telemetry (used share, the full-in forecast, errors within the stated window) and the time away the host states. | `place_alerts_come_from_the_telemetry_and_the_time_away` |
+| REQ-ALERT-004 | A host-supplied sink hears every event, in order, as the event buffer has it; the default sink keeps nothing. | `a_sink_hears_every_event_in_order` |

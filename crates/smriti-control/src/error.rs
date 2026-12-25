@@ -59,6 +59,8 @@ pub enum ControlError {
     NotRunning,
     /// A setting that does not fit.
     Config(ConfigProblem),
+    /// A setting change that does not fit.
+    Setting(crate::settings::SettingProblem),
     /// The control log does not read back: a record number skipped or a record that cannot be.
     Log(LogProblem),
 }
@@ -77,6 +79,8 @@ pub enum LogProblem {
     UnknownJob(JobId),
     /// A job opened twice.
     Reopened(JobId),
+    /// A setting change that does not fit.
+    Setting(crate::settings::SettingProblem),
     /// A line that is not a record, followed by good lines: not a torn tail but damage.
     Damaged {
         /// The line, from 1.
@@ -100,6 +104,7 @@ impl fmt::Display for ControlError {
             ControlError::NotRunning => write!(formatter, "ticket not running"),
             ControlError::Config(problem) => write!(formatter, "settings: {problem:?}"),
             ControlError::Log(problem) => write!(formatter, "control log: {problem:?}"),
+            ControlError::Setting(problem) => write!(formatter, "setting: {problem:?}"),
         }
     }
 }

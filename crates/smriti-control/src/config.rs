@@ -7,6 +7,7 @@ use smriti_core::PlaceId;
 use crate::bucket::Cap;
 use crate::class::Class;
 use crate::error::ConfigProblem;
+use crate::settings::AlertSettings;
 use crate::window::{LocalOffset, Scope, WindowRule};
 
 /// The settings of a controller.
@@ -30,6 +31,8 @@ pub struct ControlConfig {
     pub offset: LocalOffset,
     /// A progress record is written after this many items of a job, at least 1.
     pub checkpoint_items: u64,
+    /// The thresholds of the alerts.
+    pub alerts: AlertSettings,
 }
 
 impl Default for ControlConfig {
@@ -44,6 +47,7 @@ impl Default for ControlConfig {
             windows: Vec::new(),
             offset: LocalOffset::default(),
             checkpoint_items: 256,
+            alerts: AlertSettings::default(),
         }
     }
 }

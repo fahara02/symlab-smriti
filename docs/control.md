@@ -178,3 +178,70 @@ FolderSpace::new(folder: impl Into<PathBuf>) -> FolderSpace          // implemen
 The host samples each place at its own pace (the daemon: every few minutes) and reports wish
 failures from the engine's step failures. A folder place uses `FolderSpace`; an object store or a
 removable volume implements `SpaceProbe`.
+
+## Settings at run time
+
+Every threshold, budget, cap, window, share and interval is a named setting (`SettingKey`),
+with a documented default and a validated range (`SettingKey::info`, `SettingKey::all`). A
+change is a command with who and why; it is checked, recorded in the control log with its
+moment (`<seq> set <at> <name> <value> <who> <why>`, free text escaped as `%XX`), takes effect at
+the next call, and replays to the same state.
+
+```rust
+Control::get(&self, key: SettingKey) -> SettingValue
+Control::set(&mut self, now: TimeMs, change: Change) -> Result<(), ControlError>   // ControlError::Setting(SettingProblem)
+SettingKey::from_name(name: &str) -> Option<SettingKey>      // smriti config get/set <name>
+SettingKey::all() -> Vec<SettingKey>;  SettingKey::info(self) -> SettingInfo { key, name, default, min, max }
+parse_value(key: SettingKey, text: &str) -> Result<SettingValue, SettingProblem>
+value_text(value: SettingValue) -> String
+// Change { key, value: SettingValue::Number(i64) | SettingValue::Window(Option<DayWindow>), who, why }
+// SettingProblem = UnknownName | WrongKind | OutOfRange { key, min, max } | BadText | CapOff
+//                | ClearBeyondRaise(key) | Config(ConfigProblem)
+```
+
+| Name | Default | Range |
+|---|---|---|
+| `share.new`, `share.person`, `share.repair`, `share.check`, `share.sync` | 4, 2, 2, 1, 1 | 1–16 |
+| `queue_slots` | 8,192 | 1–1,000,000 |
+| `jobs_max` | 64 | 1–100,000 |
+| `ticket_bytes_max` | 64 GiB | 1 B–1 TiB |
+| `checkpoint_items` | 256 | 1–1,000,000 |
+| `cap.bytes_per_second` | 0 (no cap) | 0–10¹² |
+| `cap.burst_bytes` | 1 MiB | 1–10¹² (needs a cap) |
+| `offset_minutes` | 0 | −1,439–1,439 |
+| `window.<class>` | `none` (always open) | `HH:MM-HH:MM` |
+| `alert.copy_wait_ms`, `alert.place_away_ms` | 24 h | 1 min–30 days |
+| `alert.check_overdue_copies`, `alert.below_target_objects`, `alert.intake_refusals` | 1 | 1–10⁹ |
+| `alert.fill_percent_raise` / `alert.fill_percent_clear` | 80 / 75 | 1–100 / 0–99, clear ≤ raise |
+| `alert.full_in_days_raise` / `alert.full_in_days_clear` | 14 / 21 | 0–3,650, clear ≥ raise |
+| `alert.errors_raise` within `alert.error_window_ms` | 5 within 1 h | 1–64; 1 s–30 days |
+| `alert.quiet_ms` | 10 min | 0–1 day |
+| `alert.keys_max` | 256 | 1–65,536 |
+
+Place caps and place windows are set in `ControlConfig` at start; run-time keys for them are
+not built yet.
+
+## Alerts
+
+`smriti_control::alerts`: typed events, raised once and cleared once. Each kind watches a
+level against a raise threshold and a clear threshold on its calm side; it clears only after
+the level stayed calm for `alert.quiet_ms`, so a level wavering near the threshold does not
+flap.
+
+```rust
+Control::watch_archive(&mut self, now: TimeMs, levels: &ArchiveLevels)
+Control::watch_place(&mut self, now: TimeMs, place: PlaceId, levels: &PlaceLevels)
+Control::place_levels(&self, telemetry: &Telemetry, (now, place): (TimeMs, PlaceId), away_ms: u64) -> PlaceLevels
+Control::oldest_wait_ms(&self, now: TimeMs) -> u64
+Control::alerts(&self) -> Vec<Alert>                     // the open alerts
+Control::take_alert_events(&mut self) -> Vec<AlertEvent> // AlertEvent::Raised(Alert) | Cleared { alert, at }
+Control::set_alert_sink(&mut self, sink: Box<dyn AlertSink>)   // trait AlertSink { fn deliver(&mut self, &AlertEvent) }; default NoSink
+// AlertKind = CopyWaiting | PlaceAway | CheckOverdue | BelowTarget | PlaceFilling | PlaceFullSoon
+//           | RepeatedErrors | IntakeRefused;  Subject = Archive | Place(PlaceId)
+// ArchiveLevels { oldest_wait_ms, overdue_checks, below_target, intake_refused }
+// PlaceLevels { away_ms, used_percent: Option<u64>, full_in_days: Option<u64>, errors_in_window }
+```
+
+The host brings the archive's levels (from the engine's report and index) and each place's
+time away; `place_levels` reads the rest from the telemetry. The daemon calls the watch
+methods after each step and forwards `take_alert_events` to its event stream.
