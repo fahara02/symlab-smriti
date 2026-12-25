@@ -27,6 +27,8 @@ impl Engine {
     pub(crate) fn carry_out(&mut self, wish: &Wish) -> Option<WishAnswer> {
         let answer = match &wish.kind {
             WishKind::ReadJournals | WishKind::Forget { .. } => return None,
+            // No sync edge is attached to the engine yet: a comparison or a pull fails.
+            WishKind::Compare { .. } | WishKind::Pull { .. } => CANNOT,
             WishKind::Scan {
                 order,
                 after,
@@ -106,7 +108,9 @@ impl Engine {
             | WishKind::ReadJournals
             | WishKind::Scan { .. }
             | WishKind::Fetch { .. }
-            | WishKind::Forget { .. } => self.at_folder(position, wish.id, &wish.kind),
+            | WishKind::Forget { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => self.at_folder(position, wish.id, &wish.kind),
         }
     }
 
@@ -140,7 +144,9 @@ impl Engine {
             | WishKind::ReadJournals
             | WishKind::Scan { .. }
             | WishKind::Fetch { .. }
-            | WishKind::Forget { .. } => CANNOT,
+            | WishKind::Forget { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => CANNOT,
         }
     }
 

@@ -5,6 +5,7 @@
 pub mod answers;
 pub mod checking;
 pub mod commands;
+pub mod comparing;
 pub mod deadlines;
 pub mod intake;
 pub mod invariants;

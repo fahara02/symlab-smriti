@@ -149,7 +149,9 @@ impl Core {
                 let _dropped = self.staged.remove(&gone);
             }
             WishKind::ReadJournals => {}
-            WishKind::WriteTemp { .. }
+            WishKind::Compare { .. }
+            | WishKind::Pull { .. }
+            | WishKind::WriteTemp { .. }
             | WishKind::SyncFile { .. }
             | WishKind::Publish { .. }
             | WishKind::SyncFolder { .. }

@@ -173,6 +173,34 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
 
+## Sync between engines (smriti-sync, and the core's compare wish)
+
+Tests are in `crates/smriti-sync/tests/` (`comparison.rs`, `transfer.rs`, `simulation.rs`,
+`core_loop.rs`, `nothing_throws.rs`), the crate's unit tests, and
+`crates/smriti-core/tests/compare.rs`. The promises are in [guarantees.md](guarantees.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-SYNC-001 | An element's walk through the coded cells starts at cell 0 and thins out as about `1 / (1 + i / 2)`, computed in integers only, so both engines place it alike on every machine; a cell holding one element alone is pure and gives it up, a mixture never. |
+| REQ-SYNC-002 | An element is the object id and the 8-byte compared state; it reads back as written, and a state byte that names no presence is refused. |
+| REQ-SYNC-003 | A comparison that ends `Decoded` names exactly the symmetric difference of the two snapshots, each pair with the side that holds it, whatever the line drops, repeats, delays, reorders or cuts; one that cannot decode ends `TooManyDifferences` and names nothing. |
+| REQ-SYNC-004 | The cells on the line grow with the difference, not with the archive: at most 2 d + 8 cells peeled and 3 d + 16 cells sent for d differences, at a million objects as at a thousand. |
+| REQ-SYNC-005 | The asker holds at most its budget of cells and elements for a part; a difference larger than the budget splits the id space in halves, each compared alone, so the heap stays bounded whatever the difference and the archive. |
+| REQ-SYNC-006 | A comparison is pinned to both snapshots: when either set changes it starts again under a new session, and frames of the old one are ignored; two sets are never mixed. |
+| REQ-SYNC-007 | An object is cut into power-of-two pieces, at most `pieces_max` of them; every piece proves against the root of a BLAKE3 tree bound to the object id, its size and its piece size, and a changed piece or proof does not. |
+| REQ-SYNC-008 | No byte is taken unverified: a piece is written only after its proof against the root, in order; an object is accepted only when the SHA-256 of all its bytes is its id; a header whose piece size is not the agreed one is refused. |
+| REQ-SYNC-009 | The same bytes are never sent twice: an object the asker holds is never pulled, a verified piece is never asked again, and the sender answers a request number once (a window of 128 numbers); a repeated or stale request is not served. |
+| REQ-SYNC-010 | A transfer resumes after a cut from what it verified: a cut costs at most the pieces in flight, never a start from the first piece. |
+| REQ-SYNC-011 | A difference is read as: to pull (held there, unknown here), missing there, lacking here or there (known on both, verified on one only), manifests that differ (for a person, never moved). |
+| REQ-SYNC-012 | In the seeded simulation of a slow line with cuts, two engines with overlapping archives sync both ways and converge: only manifests that differ remain, no byte was written unverified, the asker stayed within its budget, and the piece bytes sent exceed the bytes needed only by pieces asked again after a loss or a bad proof. |
+| REQ-SYNC-013 | Random, cut or damaged bytes give typed errors from the frame decoder; random frames make no state machine panic. |
+| REQ-SYNC-014 | A real archive's compare wish is answered from its own index (`compare_entry`) over a line with faults; exactly the objects only the other engine holds are pulled, each once, and accepted by the usual safe write. |
+| REQ-SYNC-015 | Every way a sync can stop is a variant of the closed enum `SyncStop` (a cut, a bad frame, a changed snapshot, too many differences, a bad piece, too many bad pieces, a peer that disagrees, a damaged whole, an object no longer held, manifests that differ), each with its path forward: retry, resume from a piece, give up, or ask a person; nothing panics and no error is a string. |
+| REQ-SYNC-016 | The same two archives and the same line script give the same frames, the same transfers and the same result, byte for byte: the seeded simulation runs each seed twice and compares a digest of every frame sent and both final sets. |
+| REQ-SYNC-020 | The core runs one comparison at a time: `Command::Compare` wishes a page of at most `COMPARE_PAGE_MAX` objects; each object is pulled; the next page is asked only when every pull of the page is answered; the end is a `Compared` event with the tally, complete or not; a page given up at its deadline ends the comparison incomplete. |
+| REQ-SYNC-021 | A page over its limit, or not in id order after the last page, is refused as malformed and nothing of it is pulled. |
+| REQ-SYNC-022 | The compared pair shows the manifest (size, origin, foreign digests) and presence (held, lacking, retired); withdrawal and holds are the engine's own and are not compared. |
+
 ## The engine (smriti-engine)
 
 Tests are in `crates/smriti-engine/tests/end_to_end.rs` and `large.rs`; they run on real folder
@@ -243,6 +271,7 @@ Samba folder and its CIFS mount).
 | REQ-LOCK-006 | The lock is confirmed (ours, not stale by the share's clock, renewed) before every switch of a view; a lock never taken, lost or gone stale is refused with a typed error and nothing is switched. | `a_lock_gone_stale_or_lost_is_refused_at_confirmation`; `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
 | REQ-LOCK-007 | On one Samba folder used from its own disk and through a CIFS mount (vers=3.0) at once, two holders at once means exactly one wins, and a killed holder is taken over from either side while a live one renewing is not. | `two_holders_from_both_sides_at_once_exactly_one_wins`; `a_killed_holder_is_taken_over_from_either_side` |
 | REQ-ENGINE-008 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
+| REQ-PLACEATTR-001 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
 | REQ-LABEL-003 | Through the engine, labels are set at the offer and changed later; a change the fold would skip is refused with its typed problem; the labels are rebuilt from the files with the index, and `label_history` reads every change back from the journals, in order. | `labels_are_kept_and_queries_group_and_simulate_by_them` (`tests/queries.rs`) |
 | REQ-QUERY-001 | `status_by_label` gives counts and bytes by value of a key (objects without it first) and protection (protected, below target, at risk, lost), in that order; it keeps at most `groups_max` groups and fails with `TooManyGroups` beyond; the same index gives the same rows. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 | REQ-QUERY-002 | `lost_if` gives, in id order, the objects that would keep fewer valid copies than a bound if every place under a site, device or volume were lost (a disk of a group stands for its whole device); an undeclared node is `UnknownNode`. | `labels_are_kept_and_queries_group_and_simulate_by_them` |

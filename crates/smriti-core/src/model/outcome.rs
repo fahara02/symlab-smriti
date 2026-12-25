@@ -61,6 +61,8 @@ pub enum Refused {
     WrongAnswer,
     /// A correction that does not fit its own limits.
     Correction(CorrectionProblem),
+    /// A comparison with another engine runs already; one runs at a time.
+    Comparing,
     /// Labels that do not keep their limits.
     Label(LabelProblem),
 }

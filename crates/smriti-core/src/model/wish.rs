@@ -3,6 +3,7 @@
 
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{DurationMs, Epoch, RecordNo, TimeMs, WishId};
+use crate::model::compare::PeerId;
 
 /// Where the bytes of a write come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +154,26 @@ pub enum WishKind {
         /// The wish.
         wish: WishId,
     },
+    /// Compare this archive's index with another engine's, as (object id, state) pairs
+    /// (`compare_entry`), and answer with `Compared`: the objects the other engine holds that
+    /// this one does not know, in id order after `after`, at most `limit`, and the tally of the
+    /// whole difference.
+    Compare {
+        /// The other engine.
+        peer: PeerId,
+        /// Only objects after this id.
+        after: Option<ObjectId>,
+        /// The most objects to name.
+        limit: u32,
+    },
+    /// Bring an object from another engine to the pick-up place, verified piece by piece and
+    /// whole by its SHA-256, and offer it with `Command::Accept`. Answered `Done` once offered.
+    Pull {
+        /// The other engine.
+        peer: PeerId,
+        /// The object.
+        object: ObjectId,
+    },
 }
 
 /// A wish with its id and the moment it is given up.
@@ -186,7 +207,9 @@ impl WishKind {
             WishKind::ReadJournals
             | WishKind::Scan { .. }
             | WishKind::Fetch { .. }
-            | WishKind::Forget { .. } => None,
+            | WishKind::Forget { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => None,
         }
     }
 }

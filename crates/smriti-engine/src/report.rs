@@ -57,7 +57,9 @@ impl Report {
                 self.stop = Some(*stop);
                 return;
             }
-            EventKind::Opened { .. } | EventKind::Resumed { .. } => return,
+            EventKind::Opened { .. } | EventKind::Resumed { .. } | EventKind::Compared { .. } => {
+                return;
+            }
         };
         *count = count.saturating_add(1);
     }

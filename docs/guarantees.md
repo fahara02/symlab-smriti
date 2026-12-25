@@ -75,6 +75,25 @@ Promises beyond the core's sixteen, each with its attack tests and a deliberate 
 | A view never silently copies | A refused reflink is a typed stop; copies only with a person's permission, counted apart | `views.rs`; `reflink_views.rs` on XFS with reflink |
 | People see a whole view | New tree, lock confirmed, link renamed over `current`; any error removes the new tree | `views.rs` |
 | One engine at a time changes a shared view | No-replace create, renewal, takeover judged by the share's clock, confirmation before every switch | `crates/smriti-views/tests/lock.rs`; `share_two_sided.rs` on Samba and CIFS |
+## Guarantees of smriti-sync
+
+What the comparison and the transfer between two engines promise, and where each is attacked.
+Tests are under `crates/smriti-sync/tests/`; the seeded simulation of a slow line with cuts
+(`simulation.rs`) checks all of them after every seed. Each was broken once on purpose (see
+[deliberate-breaks.md](deliberate-breaks.md)).
+
+| # | Guarantee | How it is kept | Attack file |
+|---|---|---|---|
+| S1 | The difference is found exactly, or not at all | Rateless IBLT over (id, state) pairs; a cell is pure only with a count of one and its element's keyed 64-bit check; decoded only when every cell taken is empty (every element lies in cell 0); a comparison that cannot decode names nothing | `comparison.rs` |
+| S2 | The cost follows the difference, not the archive | Wants start at 4 cells and grow by half of what was taken; both sets are read in passes, never sent | `comparison.rs`, `simulation.rs` |
+| S3 | Bounded memory | At most `cells_max` cells and elements per part; past it the id space splits in halves, compared one at a time; the teller keeps one block | `comparison.rs`, `simulation.rs` |
+| S4 | Never two sets mixed | Pinned to both snapshot digests; a change starts again under a new session key, so stale frames are ignored | `comparison.rs` |
+| S5 | No byte taken unverified | Each piece proves against a BLAKE3 tree root bound to the id, size and piece size before it is written; the whole object must hash (SHA-256) to its id; the sender checks its own reads against its tree | `transfer.rs`, `simulation.rs` |
+| S6 | Never the same bytes twice | Only objects the asker does not hold are pulled; verified pieces are never asked again; the sender serves each request number once | `transfer.rs`, `core_loop.rs` |
+| S7 | Resumable after a cut | The receiver keeps every verified piece across a cut and asks only for the rest | `transfer.rs` |
+| S8 | Nothing throws | Every frame carries a BLAKE3 tag; decoding is checked, never indexed; random and well-tagged garbage frames reach every state machine; every stop is a `SyncStop` with its path forward | `nothing_throws.rs` |
+| S9 | Deterministic | No clock, randomness or hash map in the crate; the same sets and frames give the same frames back | `simulation.rs` (`the_same_seed_gives_the_same_bytes`) |
+
 ## Media, offline marks and groups of disks
 
 A place declares, beside its site, device and volume, the kind of medium it keeps copies on

@@ -2,6 +2,7 @@
 
 use crate::base::ids::ObjectId;
 use crate::base::units::DurationMs;
+use crate::model::compare::CompareTally;
 use crate::model::object::ObjectRecord;
 
 /// Why a wish failed.
@@ -55,6 +56,16 @@ pub enum WishAnswer {
     },
     /// The index's record of an object; none when it has none.
     Fetched(Option<ObjectRecord>),
+    /// A page of a comparison: objects the other engine holds that this one does not know, in
+    /// id order.
+    Compared {
+        /// The objects, at most the wish's limit.
+        missing_here: Vec<ObjectId>,
+        /// True when no page follows.
+        end: bool,
+        /// The tally of the whole difference.
+        tally: CompareTally,
+    },
     /// The wish failed.
     Failed(WishFailure),
 }
