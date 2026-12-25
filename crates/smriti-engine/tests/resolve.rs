@@ -594,6 +594,9 @@ fn random_damage_ends_in_a_clean_merge_after_the_recommended_choices() {
                 }
                 Err(error) => panic!("seed {seed}: {error}"),
             }
+            // Opening may have repaired a damaged tail by writing the lost facts again (no
+            // sound reading of it exists anywhere): list again before a person chooses.
+            let listed = conflicts(&config).unwrap();
             let Some(next) = listed.first() else {
                 break;
             };
