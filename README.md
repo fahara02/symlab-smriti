@@ -4,7 +4,9 @@ Smriti ("what is remembered") is an archive engine that keeps files safe for dec
 that each fail: a server folder, a small box, an object store, a disk in a drawer. This repository
 holds the first code: `smriti-core`, the engine's decisions as a pure state machine, with its attack
 tests and a seeded simulator. The places themselves (`smriti-store`) and how files lie on them
-(`smriti-layout`) are in their own crates. The plan is in [DESIGN.md](DESIGN.md), the sources
+(`smriti-layout`) are in their own crates, and `smriti-engine` runs the core against real folder
+places: it carries out the core's wishes with the store and the layout and feeds the answers back.
+The plan is in [DESIGN.md](DESIGN.md), the sources
 behind it in [RESEARCH.md](RESEARCH.md).
 
 Not certified; no claim of compliance with any standard.
@@ -46,6 +48,43 @@ All numbers from the build machine (2 CPUs, a container), release builds unless 
 The design table estimated 2.8 MB for the core's tables. The measured worst case is 15.8 MB,
 because a window entry is counted with room for 64 copies and four foreign digests; the heap
 actually used in the million-object run was 1.3 MB.
+
+## The engine
+
+`smriti-engine` opens folder places (making a folder a place if needed), merges their journals
+into the archive, declares and attaches the places, and then carries out every wish one at a
+time in the calling thread: writes by the folder place's create-only recipe with the native
+layout's manifest and sidecar after the bytes, checks by hash, damaged copies kept aside, holds
+and removals on each place's own clock, the journal as one create-only file per record at every
+place. The index is a cache kept encoded in memory and written to a file on close;
+`rebuild_index` makes it again from the places' journals alone. End-to-end tests on real folders
+are in `crates/smriti-engine/tests/end_to_end.rs`.
+
+## Measured: engine, rebuild, reflink, aarch64
+
+On the build machine (a 2-CPU build container with 3 GB of memory), release builds. Peak
+memory is the child process's own (`VmHWM`, and `/usr/bin/time -v` for the rebuild).
+
+| What | Result |
+|---|---|
+| 10,000 invented files adopted at two places (two copies each) | 339 s; peak 7,376 KiB; 120,416 commands, 110,404 wishes, 200 journal records, no failures |
+| Index of those 10,000 objects rebuilt from the places' journals | 82 ms; peak 6,164 KiB (`time -v`); same 1,717,063 bytes as the index before |
+| 100,000 invented files (269,704,050 bytes in 4,838 groups) adopted at one place | 1,227 s; peak 28,720 KiB; 701,184 commands, 601,177 wishes, 1,174 journal records, no failures |
+| Index of those 100,000 objects rebuilt from the place's journal, after the index file was deleted | 0.61 s; peak 27,080 KiB (`time -v`; 27,376 KiB by `VmHWM`); the same 14,870,055 bytes as the index before |
+| Reflink | On an XFS file system made with `reflink=1` (a loop-mounted image in the container): the probe finds reflink, a clone of 1 MiB succeeds with the same bytes, and changing the clone leaves the original unchanged (`tests/reflink.rs`). Btrfs was not tried for clones |
+| aarch64 | `cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu` passes. Not linked and not run on aarch64: no aarch64 machine was at hand |
+
+The 100,000-file run used one place, not two, because the places' file system had to fit in
+the container's memory (see below); the 10,000-file run used two. The rebuild holds the whole
+index in memory, encoded, so its peak grows with the archive: about 270 bytes of memory per
+object here (a paged index file is not built yet). The tree itself lay on the build machine's
+disk and was only read.
+
+The places in these runs lie on Btrfs in a loop-mounted image held in memory (tmpfs): every
+fsync is a real one for Btrfs, but its medium is memory, so the times are those of the engine
+and the file system, not of a disk. On an image on the build machine's disk, the probe's
+4 KiB write and fsync took 2.7 to 9.5 ms (median 5.8 ms), which would make a fill many times
+slower. The rebuild only reads.
 
 ## Building
 
