@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use smriti_core::{
-    DomainDeclaration, DomainId, DomainLevel, DurationMs, PartsPerBillion, PlaceDeclaration,
-    PlaceId, SettingsDraft,
+    DomainDeclaration, DomainId, DomainLevel, DurationMs, MediaKind, PartsPerBillion,
+    PlaceAttributes, PlaceDeclaration, PlaceId, SettingsDraft,
 };
 
 /// A month of 30 days, the default longest time between two checks of a copy.
@@ -29,6 +29,10 @@ pub struct PlaceSpec {
     pub offline_only: bool,
     /// The longest time between two checks of a copy there.
     pub check_age_ms: u64,
+    /// The kind of medium the place keeps its copies on; unknown counts as no kind.
+    pub media: MediaKind,
+    /// Whether the place is kept offline: a copy there is the offline copy of 3-2-1.
+    pub offline: bool,
 }
 
 impl PlaceSpec {
@@ -41,6 +45,25 @@ impl PlaceSpec {
             can_hold: true,
             offline_only: false,
             check_age_ms: CHECK_AGE_DEFAULT_MS,
+            media: MediaKind::Unknown,
+            offline: false,
+        }
+    }
+
+    /// The same place with its medium and offline mark declared.
+    #[must_use]
+    pub fn with_media(mut self, media: MediaKind, offline: bool) -> PlaceSpec {
+        self.media = media;
+        self.offline = offline;
+        self
+    }
+
+    /// The declaration of the place's medium and offline mark.
+    pub fn place_attributes(&self) -> PlaceAttributes {
+        PlaceAttributes {
+            place: self.id,
+            media: self.media,
+            offline: self.offline,
         }
     }
 

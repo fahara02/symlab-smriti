@@ -269,6 +269,120 @@ fn the_loss_risk_steers_nothing_whatever_the_rates() {
     );
 }
 
+/// Device 0 (places 1 and 2) and device 1 (place 3) of site 0 declared as one striped set.
+fn striped_site_0() -> DeviceGroup {
+    DeviceGroup {
+        device: device_id(0),
+        arrangement: Arrangement::Striped,
+        disks: vec![device_id(1)],
+    }
+}
+
+// covers: REQ-COUNT-004
+#[test]
+fn disks_of_one_striped_set_count_as_one_device() {
+    let mut table = table(&four_places());
+    let record = verified_at(&[1, 3, 4], 10);
+    let now = TimeMs(20);
+    assert_eq!(valid_count(&record, &table, DomainLevel::Device, now), 3);
+    table.apply(&Fact::DevicesGrouped(striped_site_0()));
+    assert_eq!(valid_count(&record, &table, DomainLevel::Device, now), 2);
+    assert_eq!(valid_count(&record, &table, DomainLevel::Volume, now), 3);
+    assert_eq!(valid_count(&record, &table, DomainLevel::Site, now), 2);
+    assert_eq!(
+        table.node_at(place(3), DomainLevel::Device),
+        Some(device_id(0))
+    );
+    assert_eq!(table.node_at(place(3), DomainLevel::Site), Some(site_id(0)));
+    // The count never exceeds the distinct devices once disks are grouped.
+    let all = verified_at(&[1, 2, 3, 4], 10);
+    assert_eq!(valid_count(&all, &table, DomainLevel::Device, now), 2);
+}
+
+// covers: REQ-COUNT-004
+#[test]
+fn repair_never_puts_a_second_copy_on_one_striped_set() {
+    let mut cfg = Config::calm(6, four_places(), 4);
+    cfg.groups = vec![striped_site_0()];
+    let mut world = World::new(cfg);
+    world.start();
+    for n in 1..=4 {
+        world.offer(n);
+    }
+    world.run_until(10 * DAY_MS);
+    for n in 1..=4 {
+        let record = &world.index.objects[&object(n)];
+        let on_set = [1, 2, 3]
+            .into_iter()
+            .filter(|p| matches!(record.copy_at(place(*p)), Some(CopyState::Verified { .. })))
+            .count();
+        let count = valid_count(
+            record,
+            &world.index.places,
+            DomainLevel::Device,
+            world.host_now(),
+        );
+        assert_eq!(count, 2, "{record:?}");
+        assert_eq!(
+            on_set, 1,
+            "two copies on one striped set for {n}: {record:?}"
+        );
+    }
+    world.final_checks();
+}
+
+// covers: REQ-COUNT-004
+#[test]
+fn groups_that_do_not_fit_the_tree_are_refused() {
+    let mut spots = four_places();
+    spots.push(Spot {
+        place: place(5),
+        site: 1,
+        device: 3,
+        volume: 4,
+        can_hold: true,
+        offline_only: false,
+        check_age_ms: 30 * DAY_MS,
+    });
+    let mut bench = Bench::new(&small_settings(1), &spots);
+    let group = |device: u32, disks: &[u32]| {
+        Command::GroupDevices(DeviceGroup {
+            device: DomainId(device),
+            arrangement: Arrangement::Mirrored,
+            disks: disks.iter().map(|disk| DomainId(*disk)).collect(),
+        })
+    };
+    let refused = |problem| Answer::Refused(Refused::Declaration(problem));
+    let wrong = refused(DeclarationProblem::WrongParent);
+    // A disk at another site, a volume as a disk, a volume as the device, the device itself.
+    assert_eq!(bench.step(group(200, &[202])).answer, wrong);
+    assert_eq!(bench.step(group(200, &[300])).answer, wrong);
+    assert_eq!(bench.step(group(300, &[201])).answer, wrong);
+    assert_eq!(bench.step(group(200, &[200])).answer, wrong);
+    // No disk, disks out of order.
+    let out_of_range = refused(DeclarationProblem::OutOfRange);
+    assert_eq!(bench.step(group(202, &[])).answer, out_of_range);
+    assert_eq!(bench.step(group(202, &[203, 203])).answer, out_of_range);
+    // A disk joins once; a group's device is no disk, and a disk heads no group.
+    assert_eq!(bench.step(group(202, &[203])).answer, Answer::Taken);
+    assert_eq!(
+        bench.step(group(202, &[203])).answer,
+        refused(DeclarationProblem::AlreadyDeclared)
+    );
+    assert_eq!(bench.step(group(203, &[202])).answer, wrong);
+    assert_eq!(
+        bench
+            .archive
+            .places()
+            .node_at(place(5), DomainLevel::Device),
+        Some(DomainId(202))
+    );
+}
+
+// Deliberate break (groups): in crates/smriti-core/src/model/places.rs, `node_at` ignores the
+//   groups: "Some(self.members.get(&disk).map_or(disk, |m| m.device))" becomes "Some(disk)".
+// Result recorded in docs/deliberate-breaks.md.
+
 // Deliberate break: in crates/smriti-core/src/ledger/count.rs, count folders:
 //   in `valid_nodes`, ".filter_map(|copy| table.node_at(copy.place, level))" becomes
 //   ".filter_map(|copy| table.node_at(copy.place, DomainLevel::Volume))".

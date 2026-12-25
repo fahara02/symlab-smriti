@@ -400,7 +400,8 @@ impl Worker {
             | EngineError::Home { .. }
             | EngineError::Fault(_)
             | EngineError::Index(_)
-            | EngineError::Resolve(_) => {
+            | EngineError::Resolve(_)
+            | EngineError::Labels(_) => {
                 self.engine = None;
                 ApiError::new(Code::Internal, message)
             }
