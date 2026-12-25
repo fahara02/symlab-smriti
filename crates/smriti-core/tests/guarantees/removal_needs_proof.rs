@@ -30,6 +30,8 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+use std::collections::BTreeMap;
+
 use smriti_core::*;
 use support::index::Index;
 use support::setup::*;
@@ -616,4 +618,88 @@ fn a_hold_taken_again_needs_a_fresh_check_before_the_removal() {
         }
     }
     panic!("the removal never came back");
+}
+
+// covers: REQ-REMOVE-009
+#[test]
+fn a_hold_that_ran_out_needs_a_fresh_check_before_the_removal() {
+    let mut bench = three_copies(five_places());
+    approve(&mut bench, 1);
+    // The first witness is held and checked; then every other place goes away, so the removal
+    // waits for its other witness while the first one's hold runs out. No restart, only time.
+    let mut first = None;
+    for _ in 0..400 {
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        let answer = bench.good_answer(&wish);
+        match answer {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+        if let WishKind::Check { place, .. } = wish.kind {
+            first = Some(place);
+            break;
+        }
+    }
+    let first = first.expect("a witness is checked");
+    let away: Vec<PlaceId> = (2..=5).map(place).filter(|other| *other != first).collect();
+    for other in &away {
+        let _away = bench.step(Command::Place(PlaceChange::Away { place: *other }));
+    }
+    let end = bench.now + bench.draft.hold_ms + 1;
+    while bench.now < end {
+        let _tick = bench.tick_at(bench.now + 10_000);
+        run_except(&mut bench, 400, is_remove);
+    }
+    for other in &away {
+        let _back = bench.attach(*other);
+    }
+    // The first witness, held again, must be checked again after that hold, before the Remove.
+    let mut held_again = false;
+    let mut checked_again = false;
+    for _ in 0..400 {
+        let Some(wish) = bench.pending.first().cloned() else {
+            let _tick = bench.tick_at(bench.now + 3_600_000);
+            continue;
+        };
+        match wish.kind {
+            WishKind::Hold { place, .. } if place == first => {
+                held_again = true;
+                checked_again = false;
+            }
+            WishKind::Check { place, .. } if place == first && held_again => {
+                checked_again = true;
+            }
+            WishKind::Remove { .. } => {
+                assert!(
+                    held_again,
+                    "the removal waited for a fresh hold at {first:?}"
+                );
+                assert!(
+                    checked_again,
+                    "witness {first:?} was not checked again after its hold ran out"
+                );
+                return;
+            }
+            _ => {}
+        }
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+    }
+    panic!(
+        "the removal never came back: first {first:?}, failures {:?}, events {:?}",
+        &bench.failures[bench.failures.len().saturating_sub(6)..],
+        &bench.events[bench.events.len().saturating_sub(6)..]
+    );
 }
