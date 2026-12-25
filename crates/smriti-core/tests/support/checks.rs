@@ -216,7 +216,8 @@ impl World {
         for (witness, removal) in live.witnesses.iter().filter(|(_, at)| *at == place) {
             assert!(
                 kept.witnesses.contains(&(*witness, *removal)),
-                "seed {seed}: Remove of {object:?} at {place:?} before witness {witness:?} is durable"
+                "seed {seed}: Remove of {object:?} at {place:?} before witness {witness:?} \
+                 is durable"
             );
         }
         for copy in live.copies.iter().filter(|copy| copy.place != place) {
@@ -314,9 +315,9 @@ impl World {
                 running
                     .iter()
                     .any(|&granted| checked.is_some_and(|asked| asked > granted)),
-                "seed {seed}: Remove of {object:?} at {place:?} rests on witness {witness:?}, whose \
-                 running holds {running:?} were none checked after they began (last check asked \
-                 at {checked:?})"
+                "seed {seed}: Remove of {object:?} at {place:?} rests on witness {witness:?}, \
+                 whose running holds {running:?} were none checked after they began (last \
+                 check asked at {checked:?})"
             );
         }
     }

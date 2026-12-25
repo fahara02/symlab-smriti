@@ -25,12 +25,13 @@ fn ids_in(text: &str, prefix: &str, read: fn(&str) -> Option<String>) -> Vec<Str
 /// The requirement id at the start of `text`, if there is one.
 fn read_requirement_id(text: &str) -> Option<String> {
     let after_prefix = text.strip_prefix("REQ-")?;
-    let area_length = after_prefix
-        .find(|character: char| !character.is_ascii_uppercase())
-        .unwrap_or(after_prefix.len());
-    if area_length == 0 {
+    // An area is a capital letter, then capitals or digits (`ABC`, `S3`).
+    if !after_prefix.starts_with(|character: char| character.is_ascii_uppercase()) {
         return None;
     }
+    let area_length = after_prefix
+        .find(|character: char| !(character.is_ascii_uppercase() || character.is_ascii_digit()))
+        .unwrap_or(after_prefix.len());
     let area = after_prefix.get(..area_length)?;
     let number = three_digits(after_prefix.get(area_length..)?.strip_prefix('-')?)?;
     Some(format!("REQ-{area}-{number}"))

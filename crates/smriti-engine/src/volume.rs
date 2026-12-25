@@ -125,8 +125,8 @@ impl Volumes {
         self.events.push_back(event);
     }
 
-    /// True when the copy of `object` at `place` was found damaged, missing or unreadable by the volume
-    /// check and no read has found it whole since.
+    /// True when the copy of `object` at `place` was found damaged, missing or unreadable by
+    /// the volume check and no read has found it whole since.
     pub fn doubts(&self, place: PlaceId, object: ObjectId) -> bool {
         self.doubted.contains(&(place, object))
     }

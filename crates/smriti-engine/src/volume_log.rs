@@ -351,7 +351,9 @@ impl Engine {
         self.volumes
             .log
             .iter()
-            .filter(|entry| matches!(&entry.change, VolumeChange::Custody(change) if change.volume() == volume))
+            .filter(|entry| {
+                matches!(&entry.change, VolumeChange::Custody(change) if change.volume() == volume)
+            })
             .cloned()
             .collect()
     }

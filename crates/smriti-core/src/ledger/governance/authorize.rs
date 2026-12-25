@@ -217,8 +217,9 @@ fn leave(
     Ok((vec![place], Vec::new()))
 }
 
-/// The copies elsewhere leaving needs, counted at reachable places only: distinct other devices (the rule's number, never below
-/// the floor), the floor's other sites, one offline, and the policy still met.
+/// The copies elsewhere leaving needs, counted at reachable places only: distinct other
+/// devices (the rule's number, never below the floor), the floor's other sites, one offline,
+/// and the policy still met.
 fn elsewhere(
     record: &ObjectRecord,
     estate: &Estate<'_>,
