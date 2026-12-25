@@ -21,12 +21,23 @@ mod status;
 
 use std::process::ExitCode;
 
-use args::{Args, Command, USAGE};
+use args::{Args, Command};
 use out::{CliError, EXIT_OK};
 
 /// Reads the command line, runs the command, and exits with its code.
 fn main() -> ExitCode {
-    let result = args::parse(std::env::args().skip(1)).and_then(run);
+    let args = match args::parse(std::env::args_os()) {
+        Ok(args) => args,
+        Err(error) => {
+            // Help and version are printed here with exit code 0, usage errors with 2.
+            let code = u8::try_from(error.exit_code()).unwrap_or(2);
+            if error.print().is_err() {
+                return ExitCode::from(2);
+            }
+            return ExitCode::from(code);
+        }
+    };
+    let result = run(args);
     match result {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
@@ -40,12 +51,8 @@ fn main() -> ExitCode {
 fn run(args: Args) -> Result<u8, CliError> {
     let load = || config::load(&args.config);
     match &args.command {
-        Command::Help => {
-            out::line(USAGE);
-            Ok(EXIT_OK)
-        }
-        Command::Version => {
-            out::line(&format!("smriti {}", env!("CARGO_PKG_VERSION")));
+        Command::Completions(shell) => {
+            args::completions(*shell);
             Ok(EXIT_OK)
         }
         Command::Init(path) => example::init(path),

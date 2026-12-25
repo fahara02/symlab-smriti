@@ -15,6 +15,11 @@ publish.workspace = true
 name = "smriti"
 path = "src/main.rs"
 
+# The short name: the same program.
+[[bin]]
+name = "smr"
+path = "src/main.rs"
+
 [dependencies]
 smriti-core = { path = "../smriti-core", version = "1.0.0" }
 smriti-store = { path = "../smriti-store", version = "1.0.0" }
@@ -25,6 +30,10 @@ serde = { version = "1", features = ["derive"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }
 # The --json output for scripts. MIT OR Apache-2.0.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+# The command line as established tools read it: help on every command, suggestions, `--`,
+# colour only on a terminal, usage errors with exit 2; and shell completions. MIT OR Apache-2.0.
+clap = { version = "4", default-features = false, features = ["std", "derive", "env", "help", "usage", "error-context", "suggestions", "color", "wrap_help"] }
+clap_complete = "4"
 # SIGTERM and Ctrl-C stop the daemon cleanly, without unsafe code of our own. MIT OR Apache-2.0.
 ctrlc = { version = "3", features = ["termination"] }
 

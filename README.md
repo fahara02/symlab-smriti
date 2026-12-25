@@ -64,8 +64,9 @@ each object checked whole by SHA-256. Release builds on the build machine.
 | Simulation, 24 seeds, slow line that drops (to 15 %), repeats, damages, forges pieces and cuts | Both ways, 23,554 differences in all: converged every seed, 0 bytes written unverified; comparison 3,329,624 bytes (141 per difference); piece bytes 61,410,295 sent for 51,942,874 needed (1.18, the rest pieces asked again after losses and forged pieces); comparison heap peak 1,306,502 bytes |
 ## Use it
 
-`smriti` is one program (a static binary of about 2.3 MB on Linux x86-64) driven by one TOML
-file. The session below ran on the build machine, with an invented tree of 12 files in
+`smriti` (short name `smr`) is one program driven by one TOML file. Every command has
+`--help` (`smr help resolve`, `smr check --help`), `smr completions bash|zsh|fish|powershell`
+prints a completion script, and the exit codes are listed in `smr --help`. The session below ran on the build machine, with an invented tree of 12 files in
 `tree/<source>/<group>/`, each with a JSON manifest beside it. The output is copied unchanged;
 `[exit n]` is the exit code. After `verify`, `SMRITI_CONFIG=smriti.toml` was set, so later
 commands name no file. The places, sites and devices are those of the example that

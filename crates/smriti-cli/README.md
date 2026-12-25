@@ -4,6 +4,12 @@ The `smriti` program: one binary that adopts a tree, adds files, checks copies, 
 records a person's approval of a removal, rebuilds the index from the places' files, and runs as
 the daemon. It drives `smriti-engine`; every decision is the core's.
 
+It answers to `smriti` and to its short name `smr`. It reads its command line as established
+tools do: `-h`/`--help` on every command and `smr help <command>`, `-V`/`--version`, a
+suggestion for a mistyped command, `--` to end the options, colour only on a terminal and never
+with `NO_COLOR` (`--color auto|always|never`), usage errors with exit code 2, and
+`smr completions <shell>` for bash, zsh, fish, elvish and PowerShell.
+
 Built static for Linux (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) and for
 Windows. A worked example with real output is in the repository's README, under "Use it".
 

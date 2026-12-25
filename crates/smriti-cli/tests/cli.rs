@@ -547,3 +547,39 @@ fn a_gap_is_listed_shown_refused_a_wrong_choice_and_restored_from_an_old_disk() 
     assert_eq!(code(&smriti(&config, &["rebuild-index"])), 0);
     fs::remove_dir_all(&work).unwrap();
 }
+
+// covers: REQ-CLI-014
+#[test]
+fn the_short_name_help_version_and_completions_behave_as_established_tools_do() {
+    let run = |program: &str, words: &[&str]| {
+        Command::new(program)
+            .args(words)
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap()
+    };
+    let short = env!("CARGO_BIN_EXE_smr");
+    let long = env!("CARGO_BIN_EXE_smriti");
+    let help = run(short, &["--help"]);
+    assert_eq!(code(&help), 0);
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("Usage: smr"), "{text}");
+    assert!(text.contains("Exit codes"), "{text}");
+    assert!(!text.contains('\u{1b}'), "no colour with NO_COLOR");
+    let sub = run(long, &["resolve", "--help"]);
+    assert_eq!(code(&sub), 0);
+    assert!(String::from_utf8_lossy(&sub.stdout).contains("--restore-from"));
+    assert_eq!(code(&run(long, &["help", "check"])), 0);
+    let version = run(short, &["--version"]);
+    assert_eq!(code(&version), 0);
+    assert!(String::from_utf8_lossy(&version.stdout).contains(env!("CARGO_PKG_VERSION")));
+    let typo = run(long, &["statsu"]);
+    assert_eq!(code(&typo), 2);
+    assert!(
+        String::from_utf8_lossy(&typo.stderr).contains("status"),
+        "a suggestion"
+    );
+    let bash = run(short, &["completions", "bash"]);
+    assert_eq!(code(&bash), 0);
+    assert!(String::from_utf8_lossy(&bash.stdout).contains("smr"));
+}
