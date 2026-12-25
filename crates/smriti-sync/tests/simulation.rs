@@ -97,6 +97,7 @@ struct Outcome {
     sent: u64,
     line: u64,
     asked_again: u64,
+    trace: [u8; 32],
 }
 
 /// One seed: B compares with A and pulls what it lacks, then A with B; then they must agree.
@@ -187,6 +188,15 @@ fn run(seed: u64) -> Outcome {
         sent: into_b.piece_bytes_sent + into_a.piece_bytes_sent,
         line: into_b.bytes_on_line + into_a.bytes_on_line,
         asked_again: into_b.asked_again + into_a.asked_again,
+        trace: {
+            let mut all = blake3::Hasher::new();
+            for part in [report.trace, into_b.trace, report_a.trace, into_a.trace] {
+                all.update(&part);
+            }
+            all.update(&a.snapshot());
+            all.update(&b.snapshot());
+            *all.finalize().as_bytes()
+        },
     }
 }
 
@@ -284,5 +294,19 @@ fn a_million_objects_compare_in_bounded_memory() {
             start.elapsed().as_secs_f64(),
             d = d
         );
+    }
+}
+
+// covers: REQ-SYNC-016
+#[test]
+fn the_same_seed_gives_the_same_bytes() {
+    for seed in [3_u64, 4, 9] {
+        let first = run(seed);
+        let second = run(seed);
+        assert_eq!(
+            first.trace, second.trace,
+            "seed {seed}: every frame, every result"
+        );
+        println!("seed {seed}: trace {:02x?}", &first.trace[..8]);
     }
 }

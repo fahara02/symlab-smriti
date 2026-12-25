@@ -11,6 +11,7 @@ use sha2::{Digest as _, Sha256};
 use smriti_core::ObjectId;
 
 use crate::replay::ReplayWindow;
+use crate::stop::SyncStop;
 use crate::tree::{Shape, Tree, leaf, root, top_from_proof};
 use crate::wire::{Ask, Frame, Header, PIECE_BYTES_MAX, Piece};
 
@@ -263,6 +264,8 @@ pub enum Effect {
         /// The bytes.
         bytes: Vec<u8>,
     },
+    /// A piece failed its proof and will be asked again (`SyncStop::BadPiece`).
+    Stop(SyncStop),
     /// The transfer ended.
     End(Verdict),
 }
@@ -435,7 +438,9 @@ impl Puller {
             if fetch.bad > self.config.bad_pieces_max {
                 return self.end(Verdict::Rejected(Rejection::BadPieces));
             }
-            return Vec::new();
+            let object = self.object;
+            let verified = fetch.written;
+            return vec![Effect::Stop(SyncStop::BadPiece { object, verified })];
         }
         let taken = u64::try_from(piece.bytes.len()).unwrap_or(u64::MAX);
         self.stats.bytes_taken = self.stats.bytes_taken.saturating_add(taken);

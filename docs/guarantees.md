@@ -61,4 +61,5 @@ Tests are under `crates/smriti-sync/tests/`; the seeded simulation of a slow lin
 | S5 | No byte taken unverified | Each piece proves against a BLAKE3 tree root bound to the id, size and piece size before it is written; the whole object must hash (SHA-256) to its id; the sender checks its own reads against its tree | `transfer.rs`, `simulation.rs` |
 | S6 | Never the same bytes twice | Only objects the asker does not hold are pulled; verified pieces are never asked again; the sender serves each request number once | `transfer.rs`, `core_loop.rs` |
 | S7 | Resumable after a cut | The receiver keeps every verified piece across a cut and asks only for the rest | `transfer.rs` |
-| S8 | Nothing throws | Every frame carries a BLAKE3 tag; decoding is checked, never indexed; random frames reach every state machine | `nothing_throws.rs` |
+| S8 | Nothing throws | Every frame carries a BLAKE3 tag; decoding is checked, never indexed; random and well-tagged garbage frames reach every state machine; every stop is a `SyncStop` with its path forward | `nothing_throws.rs` |
+| S9 | Deterministic | No clock, randomness or hash map in the crate; the same sets and frames give the same frames back | `simulation.rs` (`the_same_seed_gives_the_same_bytes`) |

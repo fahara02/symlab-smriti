@@ -322,6 +322,8 @@ pub struct Line {
     pub damaged: u64,
     pub forged: u64,
     pub cut: u64,
+    /// Every frame sent, in order: the same seed must give the same bytes.
+    log: blake3::Hasher,
 }
 
 impl Line {
@@ -339,6 +341,7 @@ impl Line {
             damaged: 0,
             forged: 0,
             cut: 0,
+            log: blake3::Hasher::new(),
         }
     }
 
@@ -348,6 +351,8 @@ impl Line {
 
     pub fn send(&mut self, now: u64, frame: &Frame) {
         let mut bytes = encode(frame);
+        self.log.update(&now.to_le_bytes());
+        self.log.update(&bytes);
         self.bytes += bytes.len() as u64;
         self.frames += 1;
         let start = now.max(self.busy_until);
@@ -402,6 +407,11 @@ impl Line {
             .collect()
     }
 
+    /// The digest of every frame sent and when.
+    pub fn trace(&self) -> [u8; 32] {
+        *self.log.finalize().as_bytes()
+    }
+
     pub fn is_idle(&self) -> bool {
         self.queue.is_empty()
     }
@@ -415,6 +425,7 @@ pub struct CompareReport {
     pub bytes_ab: u64,
     pub bytes_ba: u64,
     pub elapsed_ms: u64,
+    pub trace: [u8; 32],
 }
 
 pub const TICK_MS: u64 = 5;
@@ -456,6 +467,7 @@ pub fn compare_over(
         bytes_ab: ab.bytes,
         bytes_ba: ba.bytes,
         elapsed_ms: now,
+        trace: *blake3::hash(&[ab.trace(), ba.trace()].concat()).as_bytes(),
     };
     (asker, report)
 }
@@ -476,6 +488,7 @@ pub struct TransferReport {
     pub elapsed_ms: u64,
     /// Bytes written by verified pieces that differ from the object's true bytes.
     pub unverified_bytes_written: u64,
+    pub trace: [u8; 32],
 }
 
 /// Pulls `objects` from `from` into `into` over two lines, at most `parallel` at once; an
@@ -547,6 +560,7 @@ pub fn pull_over(
     report.replays_refused = stats.replays_refused;
     report.bytes_on_line = out.bytes + back.bytes;
     report.elapsed_ms = now;
+    report.trace = *blake3::hash(&[out.trace(), back.trace()].concat()).as_bytes();
     report
 }
 

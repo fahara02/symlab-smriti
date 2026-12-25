@@ -13,6 +13,10 @@
 //!   root before a byte is taken, written in order, and the whole checked by SHA-256 against
 //!   the object id. A cut costs the pieces in flight only; a verified piece is never asked
 //!   again and a repeated request is never answered twice.
+//! - **Stops** are typed: every way a sync can stop is a `SyncStop`, with its `PathForward`
+//!   (retry, resume from a piece, give up, ask a person). Nothing panics; no error is a string.
+//! - **Deterministic**: no clock, no randomness, no hash map; the same two sets and the same
+//!   frames give the same frames back, byte for byte.
 //!
 //! ```
 //! use smriti_sync::*;
@@ -53,6 +57,7 @@ mod element;
 mod mapping;
 mod peel;
 mod replay;
+mod stop;
 mod transfer;
 mod tree;
 mod wire;
@@ -68,6 +73,7 @@ pub use element::{
 pub use mapping::Walk;
 pub use peel::{Found, Peeler};
 pub use replay::ReplayWindow;
+pub use stop::{PathForward, SyncStop};
 pub use transfer::{
     Effect, ObjectSource, PullStats, Puller, Rejection, Server, ServerStats, TransferConfig,
     Verdict,
