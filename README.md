@@ -159,6 +159,15 @@ writer, defer, restore from another place) and records who decided, why and when
 their choices and a worked example are in [docs/conflicts.md](docs/conflicts.md). End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
+## The control API
+
+`smriti-api` is how a host program in another language drives the daemon: HTTP/1.1 and JSON
+on a unix socket (loopback TCP where there is none), a bearer token read from a file the
+operator made, an idempotency key on every command, jobs with per-file results, and an event
+stream a host follows from a stored cursor across restarts of either side. The wire contract,
+with what 1.0.0 builds and what is reserved, is [docs/control-api.md](docs/control-api.md); a
+small Go client is in [docs/control-api-go-client.md](docs/control-api-go-client.md).
+
 Places also declare their medium and whether they are kept offline, and several disks can be
 declared one device; the engine gives the 3-2-1 picture of each object and of the archive.
 Objects carry opaque labels, and queries count by label and protection, list the objects a lost
