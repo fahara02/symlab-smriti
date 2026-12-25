@@ -273,9 +273,13 @@ impl World {
     /// hold still runs, was checked by a check asked after that hold was granted. Judged from
     /// the wishes and answers the stores saw, never from the archive's own state.
     pub fn check_witnesses_checked_after_their_holds(&mut self, object: ObjectId, place: PlaceId) {
-        let Some(&since) = self.witnessing_record.approved.get(&(object, place)) else {
+        let record = &mut self.witnessing_record;
+        record.order += 1;
+        let before = record.last_remove.insert(object, record.order).unwrap_or(0);
+        let Some(&approved) = self.witnessing_record.approved.get(&(object, place)) else {
             return;
         };
+        let since = approved.max(before);
         // A hold counts for this removal only before the next approval of the same object: a
         // later removal's holds are its own (an overlap is skipped, never judged wrongly).
         let until_next = self
@@ -495,6 +499,9 @@ pub struct WitnessRecord {
     pub checked: BTreeMap<(ObjectId, PlaceId), u64>,
     /// The order of a person's approval of removing each copy.
     pub approved: BTreeMap<(ObjectId, PlaceId), u64>,
+    /// The order of the latest Remove wish of each object: a hold granted before it belonged
+    /// to that removal, not to a later one.
+    pub last_remove: BTreeMap<ObjectId, u64>,
 }
 
 impl WitnessRecord {
