@@ -1,5 +1,6 @@
 //! The seeded simulator: decades of places failing, run in minutes, every guarantee checked
-//! after every step. `SMRITI_SEEDS` sets how many seeds (default 100), `SMRITI_SEED` runs one
+//! after every step. `SMRITI_SEEDS` sets how many seeds (default 100) from `SMRITI_FIRST`
+//! (default 0), `SMRITI_SEED` runs one
 //! alone, `SMRITI_TRACE=1` prints its commands and steps. A failure names its seed.
 #![allow(
     clippy::unwrap_used,
@@ -34,7 +35,11 @@ fn seeds() -> Vec<u64> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(100);
-    (0..count).collect()
+    let first: u64 = std::env::var("SMRITI_FIRST")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    (first..first + count).collect()
 }
 
 fn run(seed: u64) -> Outcome {

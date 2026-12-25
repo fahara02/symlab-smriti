@@ -32,3 +32,17 @@ reader takes the plan for what is built.
 | Wishes "list a place", "clone into a view", "compare with another engine" | Not built | They belong to the store, views and sync, later in the order of work |
 | A collection may set a stricter removal rule | One rule per archive, held to at least the default by the settings check | Collections are not modelled yet |
 | A place with a fresh error is untrusted until a clean full check | Not built | The error history is not kept yet |
+| Core tables about 2.8 MB | 15.8 MB at most with default settings, by `size_of`; 1.3 MB of heap used in a run of a million objects | A window entry is counted with room for every place (64) and four foreign digests, not eight places; still within the edges' 32 MB share of the 64 MB aim |
+| A failing simulator run shrinks to the shortest run | Not built: a failure prints its seed and `SMRITI_TRACE=1` prints the run | Shrinking needs a recorded run that can be cut; left for later |
+| Records merged by (record number, place id) | By (record number, writer), the writer being the engine's id; the number is a logical clock | Several places hold copies of one engine's records; the writer is what orders them |
+
+## Decisions taken in this code
+
+- **The chain hash is an injected trait (`ChainHash`), not a wish.** The core checks the chain of
+  many records in one step while it merges journals, and seals each record it commits. A wish and
+  an answer per record would split one merge or commit over many steps and make them non-atomic;
+  a pure function passed in keeps every step whole. The core holds no implementation: the host
+  passes SHA-256, the tests a stand-in. This is the one trait of the core.
+- **The simulator is test support of `smriti-core`, not a crate** (see the first row above).
+- **A record is committed when `journal_copies_min` attached places (default 2) hold it**, fewer
+  when fewer are attached; places that missed records are shipped them later.
