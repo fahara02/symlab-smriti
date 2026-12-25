@@ -55,6 +55,9 @@ pub struct Medium {
     pub misdirected_writes: u64,
     pub full: u64,
     pub io_errors: u64,
+    /// A field too narrow for one kind of object: every object larger than this many bytes is
+    /// cut short when written, while the place answers that all went well (0: off).
+    pub narrow_bytes: u64,
 }
 
 #[derive(Clone, Debug)]

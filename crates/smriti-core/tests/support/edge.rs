@@ -3,7 +3,7 @@
 
 use smriti_core::*;
 
-use super::setup::garbage;
+use super::setup::{cut_short, garbage, size_of_object};
 use super::store::{File, Temp};
 use super::world::{World, header_key};
 
@@ -136,6 +136,9 @@ impl World {
         };
         if self.rng.chance(medium.torn_writes) {
             content = garbage(self.rng.next());
+        }
+        if medium.narrow_bytes > 0 && size_of_object(object) > medium.narrow_bytes {
+            content = cut_short(object);
         }
         if self.rng.chance(medium.misdirected_writes) {
             content = garbage(self.rng.next());

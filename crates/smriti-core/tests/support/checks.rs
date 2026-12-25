@@ -232,9 +232,11 @@ impl World {
         let archive = self.archive.as_ref().expect("open at the end");
         assert!(archive.is_running(), "seed {seed}: not running at the end");
         for object in &self.offered {
+            let log = self.object_log.get(object).cloned().unwrap_or_default();
             assert!(
                 self.accepted.contains(object),
-                "seed {seed}: {object:?} never accepted"
+                "seed {seed}: {object:?} never accepted:\n{}",
+                log.join("\n")
             );
         }
         for object in self.accepted.clone() {

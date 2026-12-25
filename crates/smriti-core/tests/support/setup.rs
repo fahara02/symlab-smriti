@@ -29,6 +29,18 @@ pub fn object(n: u64) -> ObjectId {
     ObjectId(bytes)
 }
 
+/// The size of invented object `n`, as `incoming` offers it.
+pub fn size_of_object(object: ObjectId) -> u64 {
+    1_000 + u64::from_le_bytes(object.0[..8].try_into().unwrap())
+}
+
+/// What a place whose field is too narrow keeps of an object: a cut-short file.
+pub fn cut_short(object: ObjectId) -> ObjectId {
+    let mut bytes = object.0;
+    bytes[31] = 0xC7;
+    ObjectId(bytes)
+}
+
 /// Bytes that are not object `n`: what a damaged copy of it holds.
 pub fn garbage(n: u64) -> ObjectId {
     let mut bytes = [0xEE_u8; 32];

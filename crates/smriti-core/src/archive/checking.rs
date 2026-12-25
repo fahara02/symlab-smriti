@@ -83,6 +83,9 @@ pub fn start_set_aside(st: &mut Stepper<'_>, entry: &mut Entry, place: PlaceId) 
 /// A setting aside was answered.
 pub fn on_set_aside(st: &mut Stepper<'_>, entry: &mut Entry, place: PlaceId, answer: &WishAnswer) {
     if *answer == WishAnswer::Done {
+        if entry.incoming.is_some() {
+            return;
+        }
         let object = entry.record.object;
         st.fact_for(entry, Fact::SetAside { object, place });
     } else {

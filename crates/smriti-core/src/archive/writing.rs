@@ -167,15 +167,16 @@ fn bad_copy(st: &mut Stepper<'_>, entry: &mut Entry, job: WriteJob, outcome: Che
 }
 
 /// A file of the object's name is there with other bytes than the temporary file. Either may be
-/// the wrong one (a torn write mismatches a sound original too), so the file there is checked;
-/// only a check that finds it damaged lets it be moved aside. An offered object tries another
-/// place.
+/// the wrong one (a torn write mismatches a sound original too), so for an accepted object the
+/// file there is checked, and only a check that finds it damaged lets it be moved aside. For an
+/// offered object the index has no copy: the file is left over from an earlier attempt, and is
+/// moved aside, kept, so the name can be written.
 fn mismatch(st: &mut Stepper<'_>, entry: &mut Entry, job: WriteJob) {
-    if entry.incoming.is_some() {
-        return give_up(st, entry, job.place);
-    }
     if entry.attempts >= st.settings.values().write_attempts_max {
         return give_up(st, entry, job.place);
+    }
+    if entry.incoming.is_some() {
+        return checking::start_set_aside(st, entry, job.place);
     }
     checking::start_check(st, entry, job.place, CheckPurpose::Routine);
 }

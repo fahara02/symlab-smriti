@@ -108,10 +108,11 @@ pub enum FaultKind {
     CoreCrash,
     ClockJump,
     OldDisk,
+    NarrowField,
 }
 
 impl FaultKind {
-    pub const ALL: [FaultKind; 10] = [
+    pub const ALL: [FaultKind; 11] = [
         FaultKind::Corruption,
         FaultKind::HandRemoval,
         FaultKind::LatentError,
@@ -122,6 +123,7 @@ impl FaultKind {
         FaultKind::CoreCrash,
         FaultKind::ClockJump,
         FaultKind::OldDisk,
+        FaultKind::NarrowField,
     ];
 
     pub fn days(self, swarm: &Swarm) -> u64 {
@@ -136,6 +138,7 @@ impl FaultKind {
             FaultKind::CoreCrash => swarm.core_crash_days,
             FaultKind::ClockJump => swarm.clock_jump_days,
             FaultKind::OldDisk => swarm.old_disk_days,
+            FaultKind::NarrowField => swarm.narrow_field_days,
         }
     }
 
@@ -151,6 +154,7 @@ impl FaultKind {
             FaultKind::CoreCrash => "engine crash",
             FaultKind::ClockJump => "clock jump",
             FaultKind::OldDisk => "old disk restored",
+            FaultKind::NarrowField => "one kind silently cut short",
         }
     }
 }
@@ -219,6 +223,8 @@ pub struct World {
     /// Crash the engine right after this step (attack tests).
     pub crash_at: Option<u64>,
     pub next_rebuild_check: u64,
+    /// The last things that happened to each object, for failure reports.
+    pub object_log: BTreeMap<ObjectId, Vec<String>>,
 }
 
 impl World {
@@ -237,6 +243,7 @@ impl World {
                 misdirected_writes: swarm.misdirected_writes,
                 full: swarm.full,
                 io_errors: swarm.io_errors,
+                narrow_bytes: 0,
             };
         }
         let host_offset = rng.below(1 << 44);
@@ -268,6 +275,7 @@ impl World {
             wish_counts: BTreeMap::new(),
             crash_at: None,
             next_rebuild_check: 0,
+            object_log: BTreeMap::new(),
         }
     }
 
@@ -544,6 +552,9 @@ impl World {
 
     /// One command into the archive, at the host's moment (now and then an old one).
     pub fn step(&mut self, command: Command) -> Step {
+        if let Command::Accept(offer) = &command {
+            self.note(offer.object, "offered".to_owned());
+        }
         let mut at = self.host_now();
         if self.rng.chance(self.cfg.swarm.stale_moment) {
             at = TimeMs(at.0.saturating_sub(self.rng.below(DAY_MS)));
@@ -595,7 +606,25 @@ impl World {
         }
     }
 
+    /// Keeps a line about `object`, the last 30 only.
+    pub fn note(&mut self, object: ObjectId, line: String) {
+        let lines = self.object_log.entry(object).or_default();
+        lines.push(format!("{} {line}", self.now));
+        if lines.len() > 30 {
+            lines.remove(0);
+        }
+    }
+
     fn note_event(&mut self, kind: &EventKind) {
+        let about = match kind {
+            EventKind::Receipt { object, .. }
+            | EventKind::AlreadyAccepted { object }
+            | EventKind::NotAccepted { object } => Some(*object),
+            _ => None,
+        };
+        if let Some(object) = about {
+            self.note(object, format!("{kind:?}"));
+        }
         match kind {
             EventKind::Receipt { object, first, .. } => {
                 if *first {
@@ -629,6 +658,10 @@ impl World {
 
     fn schedule_wish(&mut self, wish: Wish) {
         let epoch = self.epoch;
+        if let Some(object) = wish_object(&wish.kind) {
+            let kind = format!("{:?}", wish.kind);
+            self.note(object, kind.chars().take(80).collect());
+        }
         let name = format!("{:?}", wish.kind);
         let name = name.split([' ', '{', '(']).next().unwrap_or("").to_owned();
         *self.wish_counts.entry(name).or_insert(0) += 1;
@@ -783,6 +816,22 @@ impl World {
                 .any(|store| !store.lost && store.intact(*object));
             assert!(kept, "seed {}: {object:?} lost after {what}", self.cfg.seed);
         }
+    }
+}
+
+/// The object a wish is about, if one.
+fn wish_object(kind: &WishKind) -> Option<ObjectId> {
+    match kind {
+        WishKind::WriteTemp { object, .. }
+        | WishKind::Publish { object, .. }
+        | WishKind::SyncFolder { object, .. }
+        | WishKind::ReadBack { object, .. }
+        | WishKind::Check { object, .. }
+        | WishKind::SetAside { object, .. }
+        | WishKind::Hold { object, .. }
+        | WishKind::Remove { object, .. }
+        | WishKind::Fetch { object } => Some(*object),
+        _ => None,
     }
 }
 

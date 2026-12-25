@@ -19,6 +19,7 @@ pub struct Swarm {
     pub clock_jump_days: u64,
     pub old_disk_days: u64,
     pub person_days: u64,
+    pub narrow_field_days: u64,
     /// Thousandths of stores whose flushes lie.
     pub lying_stores: u64,
     pub flush_fails: u64,
@@ -55,6 +56,7 @@ impl Swarm {
         let clock_jump_days = days(90);
         let old_disk_days = days(200);
         let person_days = days(20);
+        let narrow_field_days = days(200);
         let mut rate = |usual: u64| {
             if rng.chance(333) {
                 0
@@ -74,6 +76,7 @@ impl Swarm {
             clock_jump_days,
             old_disk_days,
             person_days,
+            narrow_field_days,
             lying_stores: rate(150),
             flush_fails: rate(20),
             torn_writes: rate(20),

@@ -11,12 +11,14 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-LOSS-002 | A copy's state changes only by a fact, and a fact about a copy wins only over an older one: a missing copy is revived only by a check that began later. |
 | REQ-LOSS-003 | A place that does not answer, or is away, gives no outcome: its copies are never marked missing; only a place that answered "not found" makes a copy missing. |
 | REQ-LOSS-004 | A removed copy is a permanent tombstone: no later read revives it. |
+| REQ-LOSS-005 | A copy that a place cut short after it was counted (one kind of object silently refused) is found by the routine check, recorded as damaged and never counted again; the object is repaired elsewhere. |
 
 ## 2 Accepted means durable
 | Id | Requirement |
 |---|---|
 | REQ-DURABLE-001 | The receipt of a copy is given only after: temporary file written, flushed, published without replacing, folder flushed, read back with the right hash, and the journal record holding its facts committed. |
 | REQ-DURABLE-002 | A failed flush makes the content unknown: the write starts again from its source with a new temporary file, never retried on the same file. |
+| REQ-DURABLE-004 | A place that answers success but silently cuts short every object of one kind gives no receipt and no counted copy for that kind: the read-back's hash finds it before the receipt. |
 | REQ-DURABLE-003 | An object is accepted (its first receipt marked `first`) only when its first copy is durable; an object no place could take is reported as not accepted. |
 
 ## 3 The original is never replaced

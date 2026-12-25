@@ -166,7 +166,111 @@ fn a_crash_after_any_step_of_a_run_leaves_no_receipt_without_durable_bytes() {
     println!("crash runs: {steps} steps");
 }
 
+/// Copies the index counts at `place` for objects above `limit` bytes.
+fn counted_above(world: &World, place: PlaceId, limit: u64) -> Vec<ObjectId> {
+    world
+        .index
+        .objects
+        .values()
+        .filter(|record| size_of_object(record.object) > limit)
+        .filter(|record| {
+            record.copies.iter().any(|copy| {
+                copy.place == place && is_fresh(copy, &world.index.places, world.host_now())
+            })
+        })
+        .map(|record| record.object)
+        .collect()
+}
+
+// covers: REQ-DURABLE-004
+#[test]
+fn a_place_that_silently_cuts_one_kind_short_gives_no_receipt_and_no_counted_copy() {
+    let mut world = World::new(Config::calm(21, five_places(), 8));
+    world.stores[0].medium.narrow_bytes = 1_004;
+    world.start();
+    for n in 1..=8 {
+        world.offer(n);
+    }
+    world.run_until(60 * DAY_MS);
+    let place_one = place(1);
+    assert!(
+        counted_above(&world, place_one, 1_004).is_empty(),
+        "a cut-short copy is counted"
+    );
+    for n in 5..=8 {
+        let cut = world.stores[0]
+            .files
+            .get(&object(n))
+            .map(|file| file.content);
+        assert!(cut.is_none_or(|content| content != object(n)));
+        let record = &world.index.objects[&object(n)];
+        let count = valid_count(
+            record,
+            &world.index.places,
+            DomainLevel::Device,
+            world.host_now(),
+        );
+        assert_eq!(
+            count, 3,
+            "object {n} is kept on three other devices: {record:?}"
+        );
+    }
+    let small_here = (1..=4)
+        .filter(|n| world.stores[0].intact(object(*n)))
+        .count();
+    assert!(
+        small_here > 0,
+        "the place still takes the objects its field can hold"
+    );
+    world.final_checks();
+}
+
+// covers: REQ-LOSS-005
+#[test]
+fn copies_cut_short_after_they_were_counted_are_found_by_the_scrub_and_repaired_elsewhere() {
+    let mut world = World::new(Config::calm(22, five_places(), 8));
+    world.start();
+    for n in 1..=8 {
+        world.offer(n);
+    }
+    world.run_until(5 * DAY_MS);
+    let place_two = place(2);
+    let held_before: Vec<u64> = (5..=8)
+        .filter(|n| world.stores[1].intact(object(*n)))
+        .collect();
+    assert!(
+        !held_before.is_empty(),
+        "the place held objects of the kind before"
+    );
+    support::faults::narrow(&mut world.stores[1], 1_004);
+    world.run_until(150 * DAY_MS);
+    assert!(
+        counted_above(&world, place_two, 1_004).is_empty(),
+        "a cut-short copy still counts"
+    );
+    for n in held_before {
+        let state = world.index.objects[&object(n)].copy_at(place_two);
+        assert!(
+            !matches!(state, Some(CopyState::Verified { .. })),
+            "object {n} at the narrow place: {state:?}"
+        );
+        let record = &world.index.objects[&object(n)];
+        let count = valid_count(
+            record,
+            &world.index.places,
+            DomainLevel::Device,
+            world.host_now(),
+        );
+        assert_eq!(count, 3, "object {n} repaired elsewhere: {record:?}");
+    }
+    world.final_checks();
+}
+
 // Deliberate break: in crates/smriti-core/src/archive/writing.rs, give the receipt when the
 // file is published: in `on_answer`, for `Next::Wish(WriteStage::SyncFolder, ..)` also
 // `st.emit(EventKind::Receipt { object, place: job.place, first: true })`.
 // Result recorded in docs/deliberate-breaks.md.
+//
+// Second deliberate break, for the narrow-field fault: trust the place's answer and skip the
+// read-back: "(WriteStage::SyncFolder, WishAnswer::Done) => {" leads to "Next::Stored" instead of
+// the `ReadBack` wish. Result recorded in docs/deliberate-breaks.md.

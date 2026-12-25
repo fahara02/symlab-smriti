@@ -36,6 +36,7 @@ impl World {
                 true
             }
             FaultKind::OldDisk => self.old_disk(),
+            FaultKind::NarrowField => self.narrow_field(),
         };
         if applied {
             *self.faults.entry(kind.name()).or_insert(0) += 1;
@@ -252,6 +253,39 @@ impl World {
         self.stores = after;
         self.tell_attached(index);
         true
+    }
+}
+
+impl World {
+    /// A place starts to cut short every object above a hidden size, answering success all the
+    /// same; files of that kind it held are cut short too (a migration through the narrow
+    /// field), if the atlas allows. Sticky until the calm end.
+    fn narrow_field(&mut self) -> bool {
+        let Some(index) = self.pick_store(|store| !store.lost && store.medium.narrow_bytes == 0)
+        else {
+            return false;
+        };
+        if self.store_busy(index) {
+            return false;
+        }
+        let limit = 1_000 + self.rng.between(1, self.cfg.objects.max(1));
+        let mut after = self.stores.clone();
+        narrow(&mut after[index], limit);
+        if !self.atlas_allows(&after) {
+            return false;
+        }
+        self.stores = after;
+        true
+    }
+}
+
+/// Makes `store` cut short every object above `limit` bytes, and cuts short those it holds.
+pub fn narrow(store: &mut Store, limit: u64) {
+    store.medium.narrow_bytes = limit;
+    for (object, file) in &mut store.files {
+        if super::setup::size_of_object(*object) > limit && file.content == *object {
+            file.content = super::setup::cut_short(*object);
+        }
     }
 }
 
