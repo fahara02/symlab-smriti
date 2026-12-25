@@ -1,0 +1,86 @@
+//! What an engine is opened with: its home folder, the core's settings, and its places.
+
+use std::path::PathBuf;
+
+use smriti_core::{
+    DomainDeclaration, DomainId, DomainLevel, DurationMs, PartsPerBillion, PlaceDeclaration,
+    PlaceId, SettingsDraft,
+};
+
+/// A month of 30 days, the default longest time between two checks of a copy.
+const CHECK_AGE_DEFAULT_MS: u64 = 2_592_000_000;
+/// Default yearly rates, in parts per billion: shown in the loss-risk number, steering nothing.
+const SHOCK_PPB_YEAR: u64 = 1_000_000;
+const FAILURE_PPB_YEAR: u64 = 20_000_000;
+const DAMAGE_PPB_YEAR: u64 = 5_000_000;
+
+/// One folder place and where it sits in the tree of what fails together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaceSpec {
+    /// The folder. Made a place with `id` if it is not one yet.
+    pub root: PathBuf,
+    /// The UUID written on the place.
+    pub id: PlaceId,
+    /// Its site, device and volume nodes, as a person declared them.
+    pub nodes: (DomainId, DomainId, DomainId),
+    /// Whether the place grants holds (a folder place does while the engine runs).
+    pub can_hold: bool,
+    /// Whether removal from it is never automatic.
+    pub offline_only: bool,
+    /// The longest time between two checks of a copy there.
+    pub check_age_ms: u64,
+}
+
+impl PlaceSpec {
+    /// A place that holds, is not offline-only, and wants a check every 30 days.
+    pub fn new(root: PathBuf, id: PlaceId, nodes: (DomainId, DomainId, DomainId)) -> PlaceSpec {
+        PlaceSpec {
+            root,
+            id,
+            nodes,
+            can_hold: true,
+            offline_only: false,
+            check_age_ms: CHECK_AGE_DEFAULT_MS,
+        }
+    }
+
+    /// The declarations of its site, device and volume, parents first.
+    pub fn domain_declarations(&self) -> [DomainDeclaration; 3] {
+        let (site, device, volume) = self.nodes;
+        let node = |node, level, parent| DomainDeclaration {
+            node,
+            level,
+            parent,
+            shock_ppb_year: PartsPerBillion(SHOCK_PPB_YEAR),
+        };
+        [
+            node(site, DomainLevel::Site, None),
+            node(device, DomainLevel::Device, Some(site)),
+            node(volume, DomainLevel::Volume, Some(device)),
+        ]
+    }
+
+    /// The declaration of the place itself.
+    pub fn place_declaration(&self) -> PlaceDeclaration {
+        PlaceDeclaration {
+            place: self.id,
+            volume: self.nodes.2,
+            can_hold: self.can_hold,
+            offline_only: self.offline_only,
+            check_age_max: DurationMs(self.check_age_ms),
+            failure_ppb_year: PartsPerBillion(FAILURE_PPB_YEAR),
+            damage_ppb_year: PartsPerBillion(DAMAGE_PPB_YEAR),
+        }
+    }
+}
+
+/// What an engine is opened with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineConfig {
+    /// The engine's own folder: the run counter and the index file.
+    pub home: PathBuf,
+    /// The core's settings; `writer` is the engine's own UUID.
+    pub settings: SettingsDraft,
+    /// The places, each opened (or made) at start.
+    pub places: Vec<PlaceSpec>,
+}

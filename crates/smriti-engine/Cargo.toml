@@ -1,0 +1,18 @@
+[package]
+name = "smriti-engine"
+description = "Runs smriti-core against real places: carries out its wishes with folder places and the native layout, keeps the index, and rebuilds the index from the places' files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+smriti-core = { path = "../smriti-core", version = "0.1.0" }
+smriti-store = { path = "../smriti-store", version = "0.1.0" }
+smriti-layout = { path = "../smriti-layout", version = "0.1.0" }
+
+[lints]
+workspace = true

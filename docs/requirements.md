@@ -141,6 +141,7 @@ Tests are in `crates/smriti-store/tests/folder_contract.rs`; the contract checks
 | REQ-STORE-010 | A probe measures reflink, no-replace rename, folder fsync, cache-drop advice and the cost of fsync (min, median, max of timed 4 KiB writes), and cleans up after itself. | `the_probe_measures_the_folder` |
 | REQ-STORE-011 | Memory of a listing is bounded: a folder with more entries than the configured bound is refused with a typed error, never read whole. | `a_folder_larger_than_the_bound_is_refused` |
 | REQ-STORE-012 | A place is known by the UUID written on it, not by its path: it opens after being moved; a folder that is already a place cannot be made one again; a folder without the id is not a place. | `a_place_is_known_by_its_id_not_its_path` |
+| REQ-STORE-013 | On a file system that shares extents, the probe finds reflink, a clone succeeds with the same bytes, and changing the clone leaves the original unchanged. | `a_clone_succeeds_and_shares_on_a_reflink_file_system` (`tests/reflink.rs`, ignored; run with `SMRITI_REFLINK_DIR` on such a file system) |
 
 ## Layouts (smriti-layout)
 
@@ -161,3 +162,18 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-011 | The adopted listing is rebuilt from the files alone and is the same bytes on every run and on every copy of the same tree. | `the_listing_is_the_same_on_every_run_and_every_copy`; `adopt_2000_files_under_the_memory_cap` |
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
+
+## The engine (smriti-engine)
+
+Tests are in `crates/smriti-engine/tests/end_to_end.rs` and `large.rs`; they run on real folder
+places on the build machine.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-ENGINE-001 | The engine carries out every wish of the core against folder places with the native layout and feeds each answer back: every adopted object gets a copy at every place that counts, recorded verified, whose bytes hash to its id, with its manifest and sidecar beside it. | `an_invented_tree_is_kept_at_three_places_and_read_back` |
+| REQ-ENGINE-002 | Adopting a tree through the engine never writes into the tree; a file whose manifest states another whole-file or sender hash is held back, not offered. | `an_invented_tree_is_kept_at_three_places_and_read_back` |
+| REQ-ENGINE-003 | A copy at a folder place is removed (bytes and record) only after a person's approval, with held, checked witnesses on two other devices, one at another site; without them the copy stays, and an approval left waiting is carried out once the witnesses are back. | `a_copy_is_removed_only_with_approval_and_proof` |
+| REQ-ENGINE-004 | A damaged copy found by a routine check is moved aside, its bytes kept, and written again from a verified copy; a missing copy is written again. | `damaged_and_missing_copies_are_found_by_checks_and_repaired` |
+| REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
+| REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
+| REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |

@@ -96,6 +96,19 @@ pub fn put_object(
 ) -> Result<ObjectReceipt, LayoutError> {
     let folder = object_folder(&manifest.id);
     put_content(place, &folder, manifest, source)?;
+    let new = put_manifest(place, manifest)?;
+    Ok(ObjectReceipt {
+        id: manifest.id,
+        folder,
+        already_there: !new,
+    })
+}
+
+/// Writes the declaration, the manifest and, last, the sidecar of an object whose bytes are
+/// already durable at the place: the object's commit point. Safe to repeat; true when the
+/// sidecar is new. A manifest with other facts is a mismatch, never replaced.
+pub fn put_manifest(place: &dyn Place, manifest: &ObjectManifest) -> Result<bool, LayoutError> {
+    let folder = object_folder(&manifest.id);
     let declaration = format!("{}\n", spec::OBJECT_DECLARATION);
     let declaration_key = key(&format!("{folder}/0={}", spec::OBJECT_DECLARATION))?;
     let _new = put_or_same(place, &declaration_key, declaration.as_bytes())?;
@@ -107,12 +120,23 @@ pub fn put_object(
     )?;
     let sidecar = sidecar_text(text.as_bytes());
     let sidecar_key = key(&format!("{folder}/{SIDECAR_FILE}"))?;
-    let new = put_or_same(place, &sidecar_key, sidecar.as_bytes())?;
-    Ok(ObjectReceipt {
-        id: manifest.id,
-        folder,
-        already_there: !new,
-    })
+    put_or_same(place, &sidecar_key, sidecar.as_bytes())
+}
+
+/// The key of object `id`'s bytes.
+pub fn content_key(id: &ObjectId) -> Result<Key, LayoutError> {
+    key(&format!("{}/{CONTENT_FILE}", object_folder(id)))
+}
+
+/// Every key of object `id`'s folder: its bytes, declaration, manifest and sidecar.
+pub fn object_keys(id: &ObjectId) -> Result<[Key; 4], LayoutError> {
+    let folder = object_folder(id);
+    Ok([
+        key(&format!("{folder}/{CONTENT_FILE}"))?,
+        key(&format!("{folder}/0={}", spec::OBJECT_DECLARATION))?,
+        key(&format!("{folder}/{MANIFEST_FILE}"))?,
+        key(&format!("{folder}/{SIDECAR_FILE}"))?,
+    ])
 }
 
 /// Reads object `id`'s manifest and checks it against its sidecar.
