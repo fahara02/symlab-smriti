@@ -95,7 +95,10 @@ pub fn is_work_fact(fact: &Fact) -> bool {
         | Fact::Withdrawn { .. }
         | Fact::Held { .. }
         | Fact::Released { .. }
-        | Fact::RemovalApproved { .. } => false,
+        | Fact::RemovalApproved { .. }
+        | Fact::PlaceDescribed(_)
+        | Fact::DevicesGrouped(_)
+        | Fact::Labelled(_) => false,
     }
 }
 

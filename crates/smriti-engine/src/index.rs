@@ -107,6 +107,11 @@ impl Index {
         self.objects.is_empty()
     }
 
+    /// Every object's record, in id order, decoded one at a time.
+    pub fn records(&self) -> impl Iterator<Item = Result<ObjectRecord, DecodeError>> + '_ {
+        self.objects.values().map(|stored| decode_record(stored))
+    }
+
     /// The ids of every object, in order.
     pub fn objects(&self) -> impl Iterator<Item = ObjectId> + '_ {
         self.objects.keys().copied()

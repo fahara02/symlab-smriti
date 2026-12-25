@@ -30,6 +30,7 @@ mod journal;
 mod pickup;
 mod rebuild;
 mod report;
+mod status;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
@@ -41,3 +42,4 @@ pub use journal::{JOURNAL_FOLDER, record_key};
 pub use pickup::Offer;
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
+pub use status::ThreeTwoOneTotals;
