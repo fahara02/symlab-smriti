@@ -60,6 +60,10 @@ pub enum EngineError {
     VolumeAttached(PlaceId),
     /// Only a volume with no label may be labelled; this one is ours or another archive's.
     VolumeNotBlank,
+    /// A change of the volume settings or custody was refused.
+    VolumeSetting(crate::volume_settings::SettingProblem),
+    /// A record of the volume log could not be read at any place.
+    VolumeLogUnreadable(smriti_store::Key),
 }
 
 impl EngineError {
@@ -91,6 +95,10 @@ impl fmt::Display for EngineError {
             }
             EngineError::VolumeAttached(place) => write!(formatter, "{place:?} is attached"),
             EngineError::VolumeNotBlank => write!(formatter, "the volume has a label"),
+            EngineError::VolumeSetting(problem) => write!(formatter, "volume setting: {problem:?}"),
+            EngineError::VolumeLogUnreadable(key) => {
+                write!(formatter, "volume log {key} unreadable")
+            }
         }
     }
 }

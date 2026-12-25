@@ -14,33 +14,21 @@ const CHECK_AGE_DEFAULT_MS: u64 = 2_592_000_000;
 const SHOCK_PPB_YEAR: u64 = 1_000_000;
 const FAILURE_PPB_YEAR: u64 = 20_000_000;
 const DAMAGE_PPB_YEAR: u64 = 5_000_000;
-/// Four years of 365.25 days: the default age at which a removable volume should be copied to
-/// a fresh disk.
-pub const RENEWAL_AGE_DEFAULT_MS: u64 = 126_230_400_000;
-
-/// What makes a place a removable volume: a disk carried away and brought back.
+/// What makes a place a removable volume: a disk carried away and brought back. Its renewal age,
+/// media life and the rest are the engine's volume settings (`VolumeSettings`), changed at run
+/// time by recorded changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VolumeSpec {
     /// The archive the engine keeps; written on every volume it labels, and the archive a
     /// mounted volume must name to be recognised as ours. The same for every volume of one
     /// engine.
     pub archive: ArchiveId,
-    /// How long the media is declared to last, in days, written on the label when the volume
-    /// is first labelled; none when nobody declared it.
-    pub media_life_days: Option<u32>,
-    /// The age (from the label's first-written time) past which a renewal warning is given, so
-    /// a person copies the volume to a fresh disk. Default four years.
-    pub renewal_age_ms: u64,
 }
 
 impl VolumeSpec {
-    /// A volume of `archive` with no declared media life and the default renewal age.
+    /// A volume of `archive`.
     pub fn new(archive: ArchiveId) -> VolumeSpec {
-        VolumeSpec {
-            archive,
-            media_life_days: None,
-            renewal_age_ms: RENEWAL_AGE_DEFAULT_MS,
-        }
+        VolumeSpec { archive }
     }
 }
 

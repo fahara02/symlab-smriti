@@ -124,7 +124,11 @@ impl Core {
     }
 
     /// Gives a command the archive must take.
-    fn expect_taken(&mut self, command: &Command, what: &'static str) -> Result<(), EngineError> {
+    pub(crate) fn expect_taken(
+        &mut self,
+        command: &Command,
+        what: &'static str,
+    ) -> Result<(), EngineError> {
         match self.step(command)? {
             Answer::Taken | Answer::AlreadyHad => Ok(()),
             answer @ (Answer::Refused(_) | Answer::Fault(_)) => {
@@ -240,6 +244,7 @@ impl Engine {
             offers_since_run: 0,
             volumes: Volumes::default(),
         };
+        engine.replay_volume_log()?;
         engine.start(step)?;
         Ok(engine)
     }
@@ -519,7 +524,7 @@ fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
 
 /// The declarations the place table lacks: every domain node once, parents first, and every
 /// place.
-fn declarations(spots: &[Spot], table: &PlaceTable) -> Vec<Command> {
+pub(crate) fn declarations(spots: &[Spot], table: &PlaceTable) -> Vec<Command> {
     let mut seen = BTreeSet::new();
     let mut commands = Vec::new();
     for spot in spots {

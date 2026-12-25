@@ -24,15 +24,16 @@ use std::path::Path;
 use smriti_core::{Answer, Command, CopyState, ObjectId, PlaceId, WishAnswer, WishKind};
 use smriti_layout::native;
 use smriti_store::{
-    ArchiveId, Depth, FolderSetup, Key, Manifest, Recognition, RemovablePlace, VolumeLabel,
-    read_label, recognise,
+    ArchiveId, DefaultRecogniser, FolderSetup, Key, Manifest, Recogniser, Recognition,
+    RemovablePlace, VolumeLabel, read_label_in,
 };
 
-use crate::config::VolumeSpec;
 use crate::copies;
+use crate::custody::CustodyBook;
 use crate::engine::{Engine, Store};
 use crate::error::EngineError;
 use crate::ids::{layout_object, store_place};
+use crate::volume_settings::{CheckOnAttach, VolumeLogEntry, VolumeSettings};
 
 /// Most volume events kept until they are taken; older ones are dropped and counted.
 const EVENTS_MAX: usize = 1_024;
@@ -83,11 +84,30 @@ pub enum VolumeEvent {
     Detached(PlaceId),
     /// The volume has reached the age at which it should be copied to a fresh disk.
     RenewalDue(VolumeAge),
+    /// The volume has been checked out longer than the check-out alert allows.
+    CheckedOutTooLong {
+        /// The volume.
+        volume: PlaceId,
+        /// How long it has been out, in milliseconds.
+        away_ms: u64,
+    },
 }
 
 /// What the engine knows of its removable volumes.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) struct Volumes {
+    /// The named settings, as the volume log left them.
+    pub settings: VolumeSettings,
+    /// Every recorded change, in order.
+    pub log: Vec<VolumeLogEntry>,
+    /// The next record number.
+    pub next_number: u64,
+    /// Custody, folded from the log.
+    pub custody: CustodyBook,
+    /// Check-outs already reported as too long: (volume, when checked out).
+    pub overdue_reported: BTreeSet<(PlaceId, u64)>,
+    /// The host's recogniser; none for the default.
+    pub recogniser: Option<Box<dyn Recogniser>>,
     events: VecDeque<VolumeEvent>,
     dropped: u64,
     labels: BTreeMap<PlaceId, VolumeLabel>,
@@ -97,7 +117,7 @@ pub(crate) struct Volumes {
 }
 
 impl Volumes {
-    fn push(&mut self, event: VolumeEvent) {
+    pub(crate) fn push(&mut self, event: VolumeEvent) {
         if self.events.len() >= EVENTS_MAX {
             let _oldest = self.events.pop_front();
             self.dropped = self.dropped.saturating_add(1);
@@ -133,13 +153,13 @@ impl Volumes {
     }
 }
 
-/// The age of the volume with `label` at `now_ms`, against `spec`.
-fn age_of(label: &VolumeLabel, spec: &VolumeSpec, now_ms: u64) -> VolumeAge {
+/// The age of the volume with `label` at `now_ms`, against the renewal age.
+fn age_of(label: &VolumeLabel, renewal_age_ms: u64, now_ms: u64) -> VolumeAge {
     let age_ms = now_ms.saturating_sub(label.first_written_ms);
     let life_ms = label
         .media_life_days
         .map(|days| u64::from(days).saturating_mul(DAY_MS));
-    let limit_ms = life_ms.map_or(spec.renewal_age_ms, |life| life.min(spec.renewal_age_ms));
+    let limit_ms = life_ms.map_or(renewal_age_ms, |life| life.min(renewal_age_ms));
     VolumeAge {
         volume: PlaceId(label.volume.0),
         first_written_ms: label.first_written_ms,
@@ -234,12 +254,12 @@ impl Engine {
     /// [`EngineError::Volume`] when its label, manifest or files cannot be read.
     pub fn attach_volume(&mut self, path: &Path) -> Result<Recognition, EngineError> {
         let Some(archive) = self.archive_of_volumes() else {
-            return match read_label(path)? {
+            return match read_label_in(path, &self.volumes.settings.folder)? {
                 None => Ok(Recognition::Unknown),
                 Some(label) => Err(EngineError::VolumeNotConfigured(PlaceId(label.volume.0))),
             };
         };
-        let recognition = recognise(path, archive, Depth::Hashes)?;
+        let recognition = self.recognise_mounted(path, archive)?;
         self.volumes
             .push(VolumeEvent::Recognised(recognition.clone()));
         let Some(label) = recognition.label().filter(|_| recognition.is_ours()) else {
@@ -250,29 +270,51 @@ impl Engine {
         if self.spots.get(position).is_some_and(|spot| spot.attached) {
             return Err(EngineError::VolumeAttached(volume));
         }
-        let place = RemovablePlace::open(path, FolderSetup::new(u64::from(self.epoch.0)))?;
-        let check = self.check_volume(volume, &place, &recognition)?;
-        self.volumes.record(check);
+        let setup = FolderSetup::new(u64::from(self.epoch.0));
+        let place = RemovablePlace::open_in(path, &self.volumes.settings.folder, setup)?;
+        let check_on_attach = self.volumes.settings.check_on_attach;
+        if check_on_attach != CheckOnAttach::Nothing {
+            let check = self.check_volume(volume, &place, &recognition)?;
+            self.volumes.record(check);
+        }
         let _known = self.volumes.labels.insert(volume, label);
         if let Some(spot) = self.spots.get_mut(position) {
             spot.store = Store::Volume(Some(place));
         }
         self.attach(volume)?;
         self.volumes.push(VolumeEvent::Attached(volume));
-        // Every copy there falls due for the archive's own check now: what it finds damaged or
-        // missing is recorded by the archive, not by this check alone.
-        match self.core.step(&Command::CheckPlace(volume))? {
-            Answer::Taken | Answer::AlreadyHad => {}
-            answer @ (Answer::Refused(_) | Answer::Fault(_)) => {
-                return Err(EngineError::Refused {
-                    what: "check place",
-                    answer,
-                });
-            }
+        if check_on_attach == CheckOnAttach::EngineAndArchive {
+            self.ask_archive_check(volume)?;
         }
         let _due = self.check_renewals();
         self.run_until_idle()?;
         Ok(recognition)
+    }
+
+    /// Recognises the volume at `path` with the host's recogniser, or the default one.
+    fn recognise_mounted(
+        &self,
+        path: &Path,
+        archive: ArchiveId,
+    ) -> Result<Recognition, EngineError> {
+        let settings = &self.volumes.settings;
+        let recogniser: &dyn Recogniser = match &self.volumes.recogniser {
+            Some(host) => host.as_ref(),
+            None => &DefaultRecogniser,
+        };
+        Ok(recogniser.recognise(path, &settings.folder, (archive, settings.depth))?)
+    }
+
+    /// Asks the archive to check every copy at `volume` now: what it finds damaged or missing
+    /// is recorded by the archive, not by the engine's own check alone.
+    fn ask_archive_check(&mut self, volume: PlaceId) -> Result<(), EngineError> {
+        match self.core.step(&Command::CheckPlace(volume))? {
+            Answer::Taken | Answer::AlreadyHad => Ok(()),
+            answer @ (Answer::Refused(_) | Answer::Fault(_)) => Err(EngineError::Refused {
+                what: "check place",
+                answer,
+            }),
+        }
     }
 
     /// The host says the volume `volume` is gone. The archive is told it is away: its copies
@@ -299,17 +341,18 @@ impl Engine {
         let position = self.volume_position(volume, EngineError::NotAVolume)?;
         let spec = self.spots.get(position).and_then(|spot| spot.spec.volume);
         let spec = spec.ok_or(EngineError::NotAVolume(volume))?;
-        if read_label(path)?.is_some() {
+        let folder = self.volumes.settings.folder.clone();
+        if read_label_in(path, &folder)?.is_some() {
             return Err(EngineError::VolumeNotBlank);
         }
         let label = VolumeLabel {
             volume: store_place(volume),
             archive: spec.archive,
             first_written_ms: self.core.host_now_ms(),
-            media_life_days: spec.media_life_days,
+            media_life_days: self.volumes.settings.media_life_days,
         };
         let setup = FolderSetup::new(u64::from(self.epoch.0));
-        let place = RemovablePlace::create(path, label, setup)?;
+        let place = RemovablePlace::create_in(path, &folder, label, setup)?;
         native::init(&place)?;
         drop(place);
         self.attach_volume(path)
@@ -363,7 +406,8 @@ impl Engine {
     fn volume_age_at(&self, label: &VolumeLabel, now_ms: u64) -> Option<VolumeAge> {
         let volume = PlaceId(label.volume.0);
         let spot = self.spots.iter().find(|spot| spot.spec.id == volume)?;
-        Some(age_of(label, spot.spec.volume.as_ref()?, now_ms))
+        let _volume = spot.spec.volume.as_ref()?;
+        Some(age_of(label, self.volumes.settings.renewal_age_ms, now_ms))
     }
 
     /// The archive id the engine's volumes name; none when no volume is configured.
@@ -432,18 +476,17 @@ mod tests {
     // covers: REQ-VOLUME-010
     #[test]
     fn the_limit_is_the_renewal_age_or_a_shorter_declared_life() {
-        let spec = VolumeSpec::new(ArchiveId([5; 16]));
-        let four_years = spec.renewal_age_ms;
-        let undeclared = age_of(&label(None), &spec, 1_000 + four_years - 1);
+        let four_years = crate::volume_settings::RENEWAL_AGE_DEFAULT_MS;
+        let undeclared = age_of(&label(None), four_years, 1_000 + four_years - 1);
         assert_eq!(
             (undeclared.limit_ms, undeclared.renewal_due),
             (four_years, false)
         );
-        let short = age_of(&label(Some(365)), &spec, 1_000 + 365 * DAY_MS);
+        let short = age_of(&label(Some(365)), four_years, 1_000 + 365 * DAY_MS);
         assert_eq!((short.limit_ms, short.renewal_due), (365 * DAY_MS, true));
-        let long = age_of(&label(Some(36_500)), &spec, 1_000 + four_years);
+        let long = age_of(&label(Some(36_500)), four_years, 1_000 + four_years);
         assert_eq!((long.limit_ms, long.renewal_due), (four_years, true));
-        let before = age_of(&label(None), &spec, 0);
+        let before = age_of(&label(None), four_years, 0);
         assert_eq!(before.age_ms, 0, "a label from the future is of age zero");
     }
 }

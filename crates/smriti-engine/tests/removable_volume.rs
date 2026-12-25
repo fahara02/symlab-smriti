@@ -129,6 +129,7 @@ fn a_volume_is_attached_detached_to_away_and_attached_again() {
             VolumeEvent::Attached(_) => "attached",
             VolumeEvent::Detached(_) => "detached",
             VolumeEvent::RenewalDue(_) => "renewal",
+            VolumeEvent::CheckedOutTooLong { .. } => "checked out too long",
         })
         .collect();
     assert_eq!(kinds, ["recognised", "checked", "attached"]);

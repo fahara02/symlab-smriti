@@ -6,9 +6,10 @@ use std::ops::ControlFlow;
 use std::path::Path;
 
 use super::error::VolumeError;
+use super::folder_name::VolumeFolder;
 use super::label::{ArchiveId, VolumeLabel};
 use super::manifest::Manifest;
-use super::{hash_file, read_label, read_manifest, walk_files};
+use super::{hash_file, read_label_in, read_manifest_in, walk_files};
 use crate::error::PlaceError;
 use crate::folder::{FolderPlace, FolderSetup};
 use crate::key::Key;
@@ -90,7 +91,46 @@ pub fn recognise(
     archive: ArchiveId,
     depth: Depth,
 ) -> Result<Recognition, VolumeError> {
-    let Some(label) = read_label(root)? else {
+    recognise_in(root, &VolumeFolder::default(), archive, depth)
+}
+
+/// How a host recognises a mounted volume. The default, [`DefaultRecogniser`], reads the label
+/// and compares the files with the manifest; a host may wrap it to add checks of its own (a
+/// label it refuses, a serial number it expects), but must not write to the volume.
+pub trait Recogniser: Send + Sync {
+    /// Recognises the volume at `root`, its label and manifest in `name`, for an archive, comparing
+    /// at a depth.
+    fn recognise(
+        &self,
+        root: &Path,
+        name: &VolumeFolder,
+        for_archive: (ArchiveId, Depth),
+    ) -> Result<Recognition, VolumeError>;
+}
+
+/// The recogniser shipped: [`recognise_in`].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct DefaultRecogniser;
+
+impl Recogniser for DefaultRecogniser {
+    fn recognise(
+        &self,
+        root: &Path,
+        name: &VolumeFolder,
+        (archive, depth): (ArchiveId, Depth),
+    ) -> Result<Recognition, VolumeError> {
+        recognise_in(root, name, archive, depth)
+    }
+}
+
+/// As [`recognise`], with the label and manifest in `name` at the root.
+pub fn recognise_in(
+    root: &Path,
+    name: &VolumeFolder,
+    archive: ArchiveId,
+    depth: Depth,
+) -> Result<Recognition, VolumeError> {
+    let Some(label) = read_label_in(root, name)? else {
         return Ok(Recognition::Unknown);
     };
     if label.archive != archive {
@@ -102,7 +142,7 @@ pub fn recognise(
         let label = label.volume;
         return Err(VolumeError::LabelDisagrees { label, place });
     }
-    let manifest = read_manifest(root)?;
+    let manifest = read_manifest_in(root, name)?;
     let found = compare(&folder, &manifest, depth)?;
     if found.missing.is_empty() && found.extra.is_empty() && found.changed.is_empty() {
         return Ok(Recognition::Ours { label });

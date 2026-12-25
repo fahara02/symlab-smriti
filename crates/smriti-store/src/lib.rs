@@ -43,3 +43,7 @@ pub use removable::{
     MANIFEST_HEADER, Manifest, ManifestEntry, ManifestProblem, ReadLog, Recognition,
     RemovablePlace, VolumeError, VolumeLabel, read_label, read_manifest, recognise,
 };
+pub use removable::{
+    DefaultRecogniser, FolderNameProblem, Recogniser, VolumeFolder, read_label_in,
+    read_manifest_in, recognise_in,
+};

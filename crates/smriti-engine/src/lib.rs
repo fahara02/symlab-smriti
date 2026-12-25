@@ -24,6 +24,7 @@ mod carry;
 mod clock;
 mod config;
 mod copies;
+mod custody;
 mod engine;
 mod error;
 mod home;
@@ -34,9 +35,12 @@ mod pickup;
 mod rebuild;
 mod report;
 mod volume;
+mod volume_log;
+mod volume_settings;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
-pub use config::{EngineConfig, PlaceSpec, RENEWAL_AGE_DEFAULT_MS, VolumeSpec};
+pub use config::{EngineConfig, PlaceSpec, VolumeSpec};
+pub use custody::{CheckedOut, Custody, CustodyChange};
 pub use engine::Engine;
 pub use error::EngineError;
 pub use ids::Sha256Chain;
@@ -46,3 +50,9 @@ pub use pickup::Offer;
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
 pub use volume::{VolumeAge, VolumeCheck, VolumeEvent};
+pub use volume_log::{CheckIn, CheckOut, Reason, VOLUME_LOG_FOLDER};
+pub use volume_settings::{
+    CHECKOUT_ALERT_DEFAULT_MS, CheckOnAttach, MEDIA_LIFE_DAYS_MAX, RENEWAL_AGE_DEFAULT_MS,
+    RENEWAL_AGE_MAX_MS, RENEWAL_AGE_MIN_MS, SettingProblem, VolumeChange, VolumeLogEntry,
+    VolumeRegistration, VolumeSettings,
+};

@@ -13,6 +13,7 @@
 
 mod book;
 mod error;
+mod folder_name;
 mod label;
 mod manifest;
 mod recognise;
@@ -25,14 +26,15 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 pub use error::VolumeError;
+pub use folder_name::{FolderNameProblem, VolumeFolder};
 pub use label::{ArchiveId, LABEL_HEADER, LabelProblem, VolumeLabel};
 pub use manifest::{MANIFEST_HEADER, Manifest, ManifestEntry, ManifestProblem, ReadLog};
-pub use recognise::{Depth, Recognition, recognise};
+pub use recognise::{DefaultRecogniser, Depth, Recogniser, Recognition, recognise, recognise_in};
 
 use self::book::Book;
 use crate::digest::sha256_of;
 use crate::error::PlaceError;
-use crate::folder::{BOOKKEEPING_FOLDER, FolderPlace, FolderSetup, sync_folder};
+use crate::folder::{FolderPlace, FolderSetup, sync_folder};
 use crate::ids::{Mono, PlaceId};
 use crate::key::{Key, Prefix};
 use crate::place::{
@@ -64,11 +66,25 @@ impl RemovablePlace {
         label: VolumeLabel,
         setup: FolderSetup,
     ) -> Result<RemovablePlace, VolumeError> {
-        if bookkeeping(root).join(LABEL_FILE).exists() {
+        RemovablePlace::create_in(root, &VolumeFolder::default(), label, setup)
+    }
+
+    /// As [`RemovablePlace::create`], with the label and manifest in `name` at the root.
+    pub fn create_in(
+        root: &Path,
+        name: &VolumeFolder,
+        label: VolumeLabel,
+        setup: FolderSetup,
+    ) -> Result<RemovablePlace, VolumeError> {
+        let folder_path = bookkeeping(root, name);
+        if folder_path.join(LABEL_FILE).exists() {
             return Err(VolumeError::LabelExists);
         }
         let folder = FolderPlace::create(root, label.volume, setup)?;
-        let folder_path = bookkeeping(root);
+        if !name.is_default() {
+            std::fs::create_dir(&folder_path).map_err(VolumeError::io("create volume folder"))?;
+            let _synced = sync_folder(root).map_err(VolumeError::io("sync volume root"))?;
+        }
         write_new(&folder_path.join(LABEL_FILE), &label.encode())?;
         let empty = Manifest::default().encode();
         write_new(&folder_path.join(MANIFEST_FILE), &empty)?;
@@ -85,14 +101,24 @@ impl RemovablePlace {
     /// Opens the volume at `root`, knowing it by its label. A folder without a label is
     /// refused with [`VolumeError::NoLabel`] and nothing is written to it.
     pub fn open(root: &Path, setup: FolderSetup) -> Result<RemovablePlace, VolumeError> {
-        let label = read_label(root)?.ok_or(VolumeError::NoLabel)?;
+        RemovablePlace::open_in(root, &VolumeFolder::default(), setup)
+    }
+
+    /// As [`RemovablePlace::open`], with the label and manifest in `name` at the root.
+    pub fn open_in(
+        root: &Path,
+        name: &VolumeFolder,
+        setup: FolderSetup,
+    ) -> Result<RemovablePlace, VolumeError> {
+        let label = read_label_in(root, name)?.ok_or(VolumeError::NoLabel)?;
         let folder = FolderPlace::open(root, setup)?;
         if folder.id() != label.volume {
             let place = folder.id();
             let label = label.volume;
             return Err(VolumeError::LabelDisagrees { label, place });
         }
-        let book = Book::open(&bookkeeping(root).join(MANIFEST_FILE), MANIFEST_ENTRIES_MAX)?;
+        let manifest = bookkeeping(root, name).join(MANIFEST_FILE);
+        let book = Book::open(&manifest, MANIFEST_ENTRIES_MAX)?;
         Ok(RemovablePlace {
             folder,
             label,
@@ -147,7 +173,12 @@ impl RemovablePlace {
 
 /// The label of the volume at `root`, read without writing; none when it has no label file.
 pub fn read_label(root: &Path) -> Result<Option<VolumeLabel>, VolumeError> {
-    let path = bookkeeping(root).join(LABEL_FILE);
+    read_label_in(root, &VolumeFolder::default())
+}
+
+/// As [`read_label`], with the label in `name` at the root.
+pub fn read_label_in(root: &Path, name: &VolumeFolder) -> Result<Option<VolumeLabel>, VolumeError> {
+    let path = bookkeeping(root, name).join(LABEL_FILE);
     let file = match File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -168,13 +199,21 @@ pub fn read_label(root: &Path) -> Result<Option<VolumeLabel>, VolumeError> {
 
 /// The manifest of the volume at `root`, read without writing.
 pub fn read_manifest(root: &Path) -> Result<Manifest, VolumeError> {
-    book::read_log(&bookkeeping(root).join(MANIFEST_FILE), MANIFEST_ENTRIES_MAX)
-        .map(|read| read.manifest)
+    read_manifest_in(root, &VolumeFolder::default())
 }
 
-/// The bookkeeping folder of the volume at `root`.
-fn bookkeeping(root: &Path) -> PathBuf {
-    root.join(BOOKKEEPING_FOLDER)
+/// As [`read_manifest`], with the manifest in `name` at the root.
+pub fn read_manifest_in(root: &Path, name: &VolumeFolder) -> Result<Manifest, VolumeError> {
+    book::read_log(
+        &bookkeeping(root, name).join(MANIFEST_FILE),
+        MANIFEST_ENTRIES_MAX,
+    )
+    .map(|read| read.manifest)
+}
+
+/// The folder of the label and manifest of the volume at `root`.
+fn bookkeeping(root: &Path, name: &VolumeFolder) -> PathBuf {
+    root.join(name.as_str())
 }
 
 /// Writes `bytes` to a new file at `path` and flushes it; never replaces a file.
