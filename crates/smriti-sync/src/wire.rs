@@ -155,6 +155,15 @@ pub fn encode(frame: &Frame) -> Vec<u8> {
     bytes
 }
 
+/// A body with its tag: the bytes a peer would send. The tag guards against damage on the line,
+/// not against a hostile peer, who can tag anything; so every body is parsed with care.
+#[must_use]
+pub fn seal(body: &[u8]) -> Vec<u8> {
+    let mut bytes = body.to_vec();
+    bytes.extend_from_slice(&tag_of(body));
+    bytes
+}
+
 /// The frame of `bytes`, checked against its tag and its limits.
 ///
 /// # Errors

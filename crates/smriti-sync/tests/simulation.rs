@@ -212,7 +212,15 @@ fn two_engines_converge_over_a_slow_line_with_cuts() {
                 "seed {seed:>3}: d {:>5}, cells {:>5}, compare bytes {:>7}, ",
                 "compare heap peak {:>8}, pieces {:>9}/{:>9} needed, line {:>9}, asked again {}"
             ),
-            o.d, o.cells, o.compare_bytes, o.compare_peak, o.sent, o.needed, o.line, o.asked_again
+            o.d,
+            o.cells,
+            o.compare_bytes,
+            o.compare_peak,
+            o.sent,
+            o.needed,
+            o.line,
+            o.asked_again,
+            seed = seed
         );
     }
     println!(
@@ -273,7 +281,8 @@ fn a_million_objects_compare_in_bounded_memory() {
             (report.bytes_ab + report.bytes_ba) as f64 / d as f64,
             heap,
             report.teller.passes,
-            start.elapsed().as_secs_f64()
+            start.elapsed().as_secs_f64(),
+            d = d
         );
     }
 }

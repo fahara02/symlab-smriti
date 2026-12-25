@@ -102,7 +102,12 @@ fn the_cells_on_the_line_follow_the_difference_not_the_archive() {
                 "N {common:>7} d {d:>5}: cells to decode {taken:.2}/d, ",
                 "cells sent {sent:.2}/d, {bytes:.0} bytes/d, wants {}"
             ),
-            report.stats.wants
+            report.stats.wants,
+            common = common,
+            d = d,
+            taken = taken,
+            sent = sent,
+            bytes = bytes
         );
         // About 1.35 to 1.75 cells per difference decode it (the paper's bound), and the wants
         // overshoot by at most half; small differences pay the first want of 4 cells.
@@ -260,9 +265,9 @@ fn an_element_with_any_state_round_trips_through_a_cell() {
 // docs/deliberate-breaks.md):
 // - `cell.rs`: a cell is pure on its count alone, the check is not compared. Caught by
 //   `every_difference_from_none_to_thousands_is_found_exactly` and the lossy-line test.
-// - `compare.rs`: wants do not grow (every want is `first_block` cells). Caught by
-//   `the_cells_on_the_line_follow_the_difference_not_the_archive` (wants) — see the doc.
-// - `compare.rs`: no split when the budget is used; the peeler grows. Caught by
+// - `compare.rs`: every want is `block_max` cells, whatever the difference. Caught by
+//   `the_cells_on_the_line_follow_the_difference_not_the_archive`.
+// - `compare.rs`: the budget of a part is unlimited, so it never splits. Caught by
 //   `a_difference_larger_than_the_budget_splits_and_never_holds_more_than_the_budget`.
 // - `compare.rs`: a changed snapshot is ignored. Caught by
 //   `a_set_that_changes_during_the_comparison_starts_it_again_and_never_mixes`.

@@ -98,6 +98,15 @@ fn random_and_damaged_bytes_give_typed_errors_from_the_decoder() {
         }
         let cut = rng.below(encoded.len() as u64) as usize;
         assert!(decode(&encoded[..cut]).is_err());
+        // A hostile peer tags whatever it likes: cut and random bodies with a valid tag.
+        let body = &encoded[..encoded.len() - 8];
+        let _ = decode(&seal(&body[..rng.below(body.len() as u64) as usize]));
+        let _ = decode(&seal(&bytes));
+        let mut kind = bytes.clone();
+        if let Some(first) = kind.first_mut() {
+            *first = 1 + (*first % 7);
+        }
+        let _ = decode(&seal(&kind));
         let at = rng.below(encoded.len() as u64) as usize;
         encoded[at] ^= 1 << (rng.next() % 8);
         assert!(decode(&encoded).is_err());

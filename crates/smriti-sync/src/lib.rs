@@ -75,5 +75,5 @@ pub use transfer::{
 pub use tree::{Digest, Shape, Tree, leaf, node, root, top_from_proof};
 pub use wire::{
     Ask, FRAME_CELLS_MAX, Frame, Header, PIECE_BYTES_MAX, PROOF_MAX, Piece, Symbols, Want,
-    WireError, decode, encode,
+    WireError, decode, encode, seal,
 };

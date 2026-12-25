@@ -432,7 +432,7 @@ pub fn compare_over(
     let mut ba = Line::new(faults, seed ^ 0xba);
     let mut now = 0;
     while asker.end().is_none() {
-        assert!(now < 50_000_000, "comparison did not end (seed {seed})");
+        assert!(now < 20_000_000, "comparison did not end (seed {seed})");
         if let Some(want) = asker.poll(now, b) {
             ab.send(now, &Frame::Want(want));
         }
@@ -499,7 +499,7 @@ pub fn pull_over(
         report.needed_bytes += from.objects.get(object).map_or(0, |o| u64::from(o.size));
     }
     while !waiting.is_empty() || !active.is_empty() {
-        assert!(now < 200_000_000, "transfers did not end (seed {seed})");
+        assert!(now < 20_000_000, "transfers did not end (seed {seed})");
         while active.len() < parallel {
             let Some((object, tried)) = waiting.pop() else {
                 break;
