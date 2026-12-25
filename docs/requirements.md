@@ -175,6 +175,86 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
 
+## Sync between engines (smriti-sync, and the core's compare wish)
+
+Tests are in `crates/smriti-sync/tests/` (`comparison.rs`, `transfer.rs`, `simulation.rs`,
+`core_loop.rs`, `nothing_throws.rs`), the crate's unit tests, and
+`crates/smriti-core/tests/compare.rs`. The promises are in [guarantees.md](guarantees.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-SYNC-001 | An element's walk through the coded cells starts at cell 0 and thins out as about `1 / (1 + i / 2)`, computed in integers only, so both engines place it alike on every machine; a cell holding one element alone is pure and gives it up, a mixture never. |
+| REQ-SYNC-002 | An element is the object id and the 8-byte compared state; it reads back as written, and a state byte that names no presence is refused. |
+| REQ-SYNC-003 | A comparison that ends `Decoded` names exactly the symmetric difference of the two snapshots, each pair with the side that holds it, whatever the line drops, repeats, delays, reorders or cuts; one that cannot decode ends `TooManyDifferences` and names nothing. |
+| REQ-SYNC-004 | The cells on the line grow with the difference, not with the archive: at most 2 d + 8 cells peeled and 3 d + 16 cells sent for d differences, at a million objects as at a thousand. |
+| REQ-SYNC-005 | The asker holds at most its budget of cells and elements for a part; a difference larger than the budget splits the id space in halves, each compared alone, so the heap stays bounded whatever the difference and the archive. |
+| REQ-SYNC-006 | A comparison is pinned to both snapshots: when either set changes it starts again under a new session, and frames of the old one are ignored; two sets are never mixed. |
+| REQ-SYNC-007 | An object is cut into power-of-two pieces, at most `pieces_max` of them; every piece proves against the root of a BLAKE3 tree bound to the object id, its size and its piece size, and a changed piece or proof does not. |
+| REQ-SYNC-008 | No byte is taken unverified: a piece is written only after its proof against the root, in order; an object is accepted only when the SHA-256 of all its bytes is its id; a header whose piece size is not the agreed one is refused. |
+| REQ-SYNC-009 | The same bytes are never sent twice: an object the asker holds is never pulled, a verified piece is never asked again, and the sender answers a request number once (a window of 128 numbers); a repeated or stale request is not served. |
+| REQ-SYNC-010 | A transfer resumes after a cut from what it verified: a cut costs at most the pieces in flight, never a start from the first piece. |
+| REQ-SYNC-011 | A difference is read as: to pull (held there, unknown here), missing there, lacking here or there (known on both, verified on one only), manifests that differ (for a person, never moved). |
+| REQ-SYNC-012 | In the seeded simulation of a slow line with cuts, two engines with overlapping archives sync both ways and converge: only manifests that differ remain, no byte was written unverified, the asker stayed within its budget, and the piece bytes sent exceed the bytes needed only by pieces asked again after a loss or a bad proof. |
+| REQ-SYNC-013 | Random, cut or damaged bytes give typed errors from the frame decoder; random frames make no state machine panic. |
+| REQ-SYNC-014 | A real archive's compare wish is answered from its own index (`compare_entry`) over a line with faults; exactly the objects only the other engine holds are pulled, each once, and accepted by the usual safe write. |
+| REQ-SYNC-015 | Every way a sync can stop is a variant of the closed enum `SyncStop` (a cut, a bad frame, a changed snapshot, too many differences, a bad piece, too many bad pieces, a peer that disagrees, a damaged whole, an object no longer held, manifests that differ), each with its path forward: retry, resume from a piece, give up, or ask a person; nothing panics and no error is a string. |
+| REQ-SYNC-016 | The same two archives and the same line script give the same frames, the same transfers and the same result, byte for byte: the seeded simulation runs each seed twice and compares a digest of every frame sent and both final sets. |
+| REQ-SYNC-020 | The core runs one comparison at a time: `Command::Compare` wishes a page of at most `COMPARE_PAGE_MAX` objects; each object is pulled; the next page is asked only when every pull of the page is answered; the end is a `Compared` event with the tally, complete or not; a page given up at its deadline ends the comparison incomplete. |
+| REQ-SYNC-021 | A page over its limit, or not in id order after the last page, is refused as malformed and nothing of it is pulled. |
+| REQ-SYNC-022 | The compared pair shows the manifest (size, origin, foreign digests) and presence (held, lacking, retired); withdrawal and holds are the engine's own and are not compared. |
+## The folder place on CIFS (smriti-store)
+
+Tests are in `crates/smriti-store/tests/cifs_semantics.rs` (and `folder_contract.rs` pointed at
+the mount), run by `scripts/cifs-test.sh` in a privileged container; the measured result is in
+[cifs.md](cifs.md).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CIFS-001 | On a CIFS mount (SMB 3.0) the folder place's contract is measured check by check and reported as holding or not; create-only and the read-back must hold. | `the_folder_contract_on_a_cifs_mount` |
+| REQ-CIFS-002 | One folder used at once through its local path and through the mount stays one place: the same id, bytes written by one view read whole by the other, an existing name never replaced from either view, racing creates with exactly one winner, and equal listings. Holds do not cross instances: measured and reported, with the workaround in cifs.md. | `the_same_folder_through_its_local_path_and_the_mount_at_once` |
+
+## The S3-compatible place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/s3_contract.rs` and
+`crates/smriti-layout/tests/native_s3.rs`; they run against a local MinIO server started by
+`scripts/s3-test.sh`, with a plain bucket and a bucket with object lock. Unit tests of the
+signing, dates, XML and HTTP framing are in `crates/smriti-store/src/remote/`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-S3-001 | A bucket (or a folder of one) is a place known by the UUID written in its bookkeeping object; it cannot be made a place twice; a folder without the id is not a place. Opening refuses a store that does not refuse a second create (`RemoteFault::NoConditionalCreate`). | `the_s3_place_passes_the_whole_contract`; `a_place_is_known_by_its_id_and_cannot_be_made_twice` |
+| REQ-S3-002 | `put_new` follows the recipe: spool written, hashed and fsynced â†’ `PUT` with `If-None-Match: *` (412 is `Exists`, with the existing bytes compared) â†’ `HEAD` confirms the size â†’ a fresh `GET` reads back and compares the SHA-256; the receipt comes after the last step. A crash after any step, and a failed spool fsync or confirmation, behave as at a folder: the whole contract passes. | `the_s3_place_passes_the_whole_contract` (all eight contract checks) |
+| REQ-S3-003 | A listing pages through each level (`delimiter=/`), holds at most one level's names per depth, and visits keys in component-wise byte order, not the store's whole-name order; a level larger than the bound is refused. | `the_listing_is_in_component_order_not_the_stores_byte_order`; contract `listing` |
+| REQ-S3-004 | Holds are durations in the instance's table, on its monotonic clock; with `StoreLock::LegalHold` the store also holds the object, and this instance lifts only its own legal hold after its hold ended; with `StoreLock::Retention` the store keeps it until the hold's end plus a margin. Removal deletes the exact version; a store-side lock refuses it with `Refusal::LockedAtStore`, also after a restart, until the lock passes. | `the_s3_place_with_legal_holds_passes_the_whole_contract`; `a_retention_lock_refuses_removal_even_after_a_restart_until_it_passes`; `a_legal_hold_of_another_instance_refuses_removal` |
+| REQ-S3-005 | A probe measures, with a typed answer, whether the store refuses a second create, whether the bucket has object lock and whether it keeps versions; the place's capabilities report no reflink, rename, folder fsync or cache advice, and time small conditional creates. | `the_probe_tells_what_each_bucket_can_do` |
+| REQ-S3-006 | Every request is signed with AWS SigV4, written in the crate (the documented example signature is reproduced); a wrong secret is a typed `RemoteFault::Status { status: 403, .. }`; `https://` is a typed `SchemeNotSupported`. | `the_documented_get_object_example`; `a_wrong_secret_is_a_typed_refusal`; `bad_endpoints_are_refused` |
+| REQ-S3-007 | The native layout's keys are the object names verbatim under the place's root: an object laid out on the store sits at its OCFL path, deterministic from its SHA-256, and reads back committed. | `ocfl_paths_are_the_object_names_in_the_bucket` |
+
+## Sealing: encryption per place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/sealed_contract.rs` (folder) and `s3_contract.rs`
+(S3), and the format's unit tests in `crates/smriti-store/src/seal/stream.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SEAL-001 | Sealing is off unless a place is wrapped in `SealedPlace`; a sealed folder place and a sealed S3 place each pass the whole contract. | `the_sealed_folder_passes_the_whole_contract`; `the_sealed_s3_place_passes_the_whole_contract` |
+| REQ-SEAL-002 | Each object is sealed on its own by XChaCha20-Poly1305 in 64 KiB chunks (STREAM: nonce prefix, chunk number, last flag; the header as associated data). The identity stays the SHA-256 of the plain bytes: receipts, `head` and listings give plain sizes and hashes; the read-back opens the sealed object and compares the plain hash; the place holds no plain bytes. | `the_identity_is_the_plain_hash_and_the_place_holds_only_sealed_bytes`; `round_trips_at_chunk_edges` |
+| REQ-SEAL-003 | The key comes from a host-given file that must not lie inside the place: a key file inside it, reached through `..` or through a link from outside, is refused with `SealFault::KeyOnSamePlace`; a malformed file with `KeyMalformed`. | `a_key_file_inside_the_place_is_refused`; `key_text_is_read_strictly` |
+| REQ-SEAL-004 | A changed byte, a cut at a chunk boundary, or a wrong key is refused by type (`Tampered`, `WrongKey`, `NotSealed`), never returned as plain bytes. | `damage_and_a_wrong_key_are_refused_by_type`; `changes_cuts_and_wrong_keys_are_refused` |
+
+## The read-only external place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/external_place.rs`, against a small HTTP server run
+inside the test, and the schedule's unit test in `crates/smriti-store/src/external/check.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-EXT-001 | An external place is never written, held or removed by Smriti: `put_new`, `hold`, `hold_status` and `remove` are refused with `Refusal::ReadOnly` before anything is sent, a clone with `NotByThisPlace`; it carries the failure domain a person declared for it. | `every_write_hold_and_removal_is_refused_and_never_sent` |
+| REQ-EXT-002 | Objects are found by a URL template (`{base}`, `{key}`, `{name}`), read by `GET` and sized by `HEAD`; a 404 is `NotFound`; only `GET` and `HEAD` are ever sent. | `objects_are_read_and_sized_through_the_template` |
+| REQ-EXT-003 | A check compares the expected SHA-256 with a digest header (hexadecimal under a configured name, or RFC 9530 `Repr-Digest`) from `HEAD`, or hashes a full `GET`; it answers `Matches`/`Differs` with what it rests on, `Missing`, or `NoDigestHeader`, never a guess. | `checks_use_the_digest_header_or_hash_the_whole_object` |
+| REQ-EXT-004 | A listing is read from a configured listing address (lines `<key> <size>`), bounded, and visited in component-wise byte order under a prefix; without an address it is refused with `Refusal::NotOffered`. | `the_listing_is_in_component_order_or_refused_when_not_offered` |
+| REQ-EXT-005 | Checks follow a schedule on the checker's monotonic clock: an object is due when never checked or `every` has passed; the first check and every `full_every`-th are full `GET`s, the others use the digest header. | `the_schedule_is_deterministic` |
+
 ## The engine (smriti-engine)
 
 Tests are in `crates/smriti-engine/tests/end_to_end.rs` and `large.rs`; they run on real folder
@@ -188,19 +268,177 @@ places on the build machine.
 | REQ-ENGINE-004 | A damaged copy found by a routine check is moved aside, its bytes kept, and written again from a verified copy; a missing copy is written again. | `damaged_and_missing_copies_are_found_by_checks_and_repaired` |
 | REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
+| REQ-DRILL-001 | A drill takes its objects by a deterministic seeded sample (the lowest SHA-256 of seed and id, memory bounded by the sample) or by a chosen list; the same seed over the same archive gives the same objects in the same order. | `a_seeded_drill_proves_every_place_restorable_and_verifies_offline`; `the_same_seed_gives_the_same_sample_whatever_the_order` |
+| REQ-DRILL-002 | Each object is restored from each place (the engine's places and any other given, sealed or external) into a scratch folder, its SHA-256 verified, and the scratch file removed; a place is "proved restorable" only when every drawn object came back whole from it. | `a_seeded_drill_proves_every_place_restorable_and_verifies_offline`; `damage_loss_and_an_unknown_object_are_typed_results_and_a_sealed_place_is_proved` |
+| REQ-DRILL-003 | The drill record (selection, start and end, the journal's head, objects, places, one result per object and place, verdicts) is signed with ed25519 by a key from a host-given file and kept create-only at every place of the engine under `drills/`, beside the journal. | `a_seeded_drill_proves_every_place_restorable_and_verifies_offline` |
+| REQ-DRILL-004 | Failures are typed results, never a stop: `Missing`, `Damaged`, or `Failed` with `Unreachable`, `Refused`, `Sealing`, `Io` or `Scratch`; such a place is `NotProved`. | `damage_loss_and_an_unknown_object_are_typed_results_and_a_sealed_place_is_proved` |
+| REQ-DRILL-005 | `verify_drill` checks a record offline with nothing but its bytes and the public key: a changed byte is `BadSignature`, another key `WrongSigner`, verdicts that claim more than the results show `VerdictsDisagree`, other bytes `NotARecord` or `Malformed`. | `a_changed_or_falsely_signed_record_does_not_verify` |
+| REQ-DRILL-006 | A rebuild drill (`Engine::rebuild_drill(places, empty_home, key)`) makes the index again from any places alone (a folder, a volume attached at another path, an object store) into an empty home, times the journal merge, the index build and the verification, compares the result with the live index's bytes, and keeps a signed record (phases, times, objects, bytes, the journal's head, matched or not) beside the journal; a home that is not empty is refused. | `a_rebuild_drill_makes_the_index_again_from_the_places_alone_into_an_empty_home` |
 | REQ-ENGINE-008 | Every disagreement of the journals is listed for a person, in words: what kind, which record, the records around it, and every place's reading side by side with its moment and facts. A preview shows what a choice would do without writing. Resolving by a named choice carries it out in the journal files (every byte kept) and records who decided, why and when at every place; the engine then opens with the same index (or, after a new writer, takes the objects again). A wrong id or a choice that does not fit is a typed error naming what is allowed; the same decision twice does nothing again; a deferred conflict leaves the rest working under a new writer. | `two_places_edited_differently_are_listed_previewed_resolved_and_reopened`; `keeping_both_gives_the_other_readings_corrections_again`; `deferring_keeps_the_rest_working_until_decided`; `a_gap_is_resolved_from_an_old_disk_or_by_a_new_writer` |
 | REQ-ENGINE-009 | The kinds of disagreement are a closed list; every stop of the core's merge maps to kinds without a wildcard; every kind has choices and a recommended one; random damage and edits at random places always end, after the recommended choices, in a clean merge with every guarantee. | `every_kind_has_a_way_forward_and_every_stop_has_kinds`; `random_damage_ends_in_a_clean_merge_after_the_recommended_choices` |
 | REQ-ENGINE-010 | The same journals at the same places give the same conflicts, in the same order, with the same ids; the same resolution writes the same bytes. | `the_same_journals_give_the_same_conflicts_ids_and_bytes` |
 | REQ-ENGINE-011 | The engine's index keeps its memory bounded whatever the archive's size: records wait in a table in memory up to a byte budget, then merge into a sorted run of pages on disk, read through a page cache with a byte budget; its canonical bytes, records and scan answers are the same whatever the budgets; at 100,000 and 1,000,000 objects its peak resident memory stays under 64 MB. | `a_paged_index_gives_the_same_bytes_records_and_scans_as_one_in_memory`; `the_index_of_100k_and_1m_objects_stays_under_64_mb` (ignored by default; run with `--ignored` on the build box) |
 | REQ-ENGINE-012 | A page of the index torn or changed on disk is found by its hash when read and never trusted: a lookup reports it, never a wrong record, and no canonical bytes come from a torn index. | `a_torn_page_is_found_and_never_trusted` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
+
+## Corrections (smriti-core, smriti-engine)
+
+Tests are in `crates/smriti-engine/tests/corrections.rs`; corrections are also in the
+simulator's mix (`crates/smriti-core/tests/simulation.rs`).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CORR-001 | A correction says that object B supersedes object A; the link is kept both ways: A's record names B (`superseded_by`), B's record names A (`supersedes`). | `a_correction_retires_links_both_ways_and_keeps_every_copy` |
+| REQ-CORR-002 | A retired object is only hidden from views: every copy stays, recorded as before, with its bytes at every place; the correction gives no wish and removes nothing. | `a_correction_retires_links_both_ways_and_keeps_every_copy` |
+| REQ-CORR-003 | A correction is one journal fact with who decided and why; it holds after the index is rebuilt from the files and after a reopen. | `a_correction_retires_links_both_ways_and_keeps_every_copy`; `the_journal_record_names_who_and_why` |
+| REQ-CORR-004 | Corrections the index does not allow (an unknown object, a retired object again, a retired successor, a full successor) are refused by the engine with a typed `CorrectionRefusal`; corrections over their own limits (the same object, nobody named, no reason, too long) are refused by the core with `Refused::Correction`. | `corrections_the_index_or_the_core_does_not_allow_are_refused_typed` |
+| REQ-CORR-005 | Corrections in the seeded simulator's mix keep every guarantee, and every link is kept both ways. | `seeded_worlds_keep_every_guarantee` |
+
+## The anchored journal head (smriti-engine)
+
+Tests are in `crates/smriti-engine/tests/head_anchor.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-HEAD-001 | An anchored engine writes the newest record's number, writer and hash to a head file at a path the host chose, outside the places, after every commit (replaced whole); a journal whose newest record is the anchored one opens. | `the_head_follows_every_commit_and_a_matching_journal_opens` |
+| REQ-HEAD-002 | Before anything is written, a journal that ends before the anchored record, lacks it below newer records, or exists without a readable head file is refused with a typed `HeadSituation`. | `a_journal_behind_the_head_is_refused_and_a_person_chooses`; `a_missing_anchored_record_below_newer_ones_is_refused`; `a_missing_or_unreadable_head_with_a_journal_is_refused` |
+| REQ-HEAD-003 | A record of the anchored number and writer with another hash (another chain under the same names) is refused as `DifferentChain`. | `another_chain_under_the_same_names_is_refused` |
+| REQ-HEAD-004 | A journal that holds the anchored record and newer ones (a crash between a commit and the head's write) opens, and the head catches up. | `a_journal_ahead_of_the_head_opens_and_the_head_catches_up` |
+| REQ-HEAD-005 | Each situation has a closed list of choices; a choice outside it is refused, a choice about a situation the files no longer show is refused, `AcceptJournal` re-anchors the head at the journal's newest record, and the others change nothing. | `a_journal_behind_the_head_is_refused_and_a_person_chooses` |
+
+## Views and the share lock (smriti-views)
+
+Tests are in `crates/smriti-views/tests/views.rs`, `lock.rs`, `reflink_views.rs` (ignored; run
+with `SMRITI_REFLINK_DIR` on a reflink file system) and `share_two_sided.rs` (ignored; run with a
+Samba folder and its CIFS mount).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-VIEW-001 | A view is a folder tree of the current objects verified at one place, each at the path its naming rule gives (by default the first original name). | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn` |
+| REQ-VIEW-002 | Objects retired by a correction and withdrawn objects are never shown; they are counted in the report. | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn`; `a_view_of_reflinks_hides_the_retired_and_never_changes_the_original` |
+| REQ-VIEW-003 | Copies at the place that the journal does not account for (their accept or correction record missing) are counted and reported with examples, never shown. | `copies_the_journal_does_not_account_for_are_counted_and_never_shown` |
+| REQ-VIEW-004 | A reflink the file system refuses stops the build with a typed `ReflinkRefused` (object, reason, system code); nothing is copied, the new tree is removed, nothing is switched. | `a_refused_reflink_stops_typed_and_nothing_is_copied` |
+| REQ-VIEW-005 | A full copy stands in for a refused reflink only when a person allowed copying (`CopyAllowed`), only for refusals of the file system itself, and is counted apart from clones. | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn` |
+| REQ-VIEW-006 | A place with no journal record but any sign of one (the head file, a journal folder, object folders, objects in the index) stops with `JournalMissing` and the signs; a place with no sign gives an empty view. | `a_place_with_signs_of_a_journal_but_no_record_stops_journal_missing` |
+| REQ-VIEW-007 | Names are safe (relative, no empty, `.` or `..` part, no control character, bounded) and unique (a taken name gets the id as a suffix; an unusable one lies under `_unnamed/` by id); labels name folders by the rule's keys. | `unsafe_and_taken_names_are_made_safe_and_unique`; `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-VIEW-008 | A rebuild fills a new tree and switches it in by renaming a link over `current`; on any error the new tree is removed and `current` is unchanged; after a switch the old tree is removed. | `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-VIEW-009 | On a file system that shares extents, every object shown is a reflink (no copy), and changing a file in the view leaves the original unchanged. | `a_view_of_reflinks_hides_the_retired_and_never_changes_the_original` |
+| REQ-LOCK-001 | The lock is created with a no-replace create, holding host, run, renewal count and the holder's moment; another holder gets `HeldByOther { host, age }`; the same run finds it its own; owner names are one plain word. | `the_lock_is_created_once_and_names_its_holder` |
+| REQ-LOCK-002 | The lock is renewed on its period (default 10 s); a local clock that went back renews at once. | `renewal_rewrites_the_lock_on_its_period` |
+| REQ-LOCK-003 | A lock not renewed for `stale_after` (default 60 s) is taken over (`TakenOverStale { previous }`), including one torn by a power cut; the holder it was taken from finds it lost. | `a_lock_left_by_a_power_cut_is_taken_over_when_stale`; `engines_racing_to_take_over_a_stale_lock_never_both_win` |
+| REQ-LOCK-004 | Engines racing for a free lock, or to take over a stale one, never both win. | `two_engines_racing_for_a_free_lock_never_both_hold_it`; `engines_racing_to_take_over_a_stale_lock_never_both_win` |
+| REQ-LOCK-005 | Staleness is judged by the share's clock alone (the lock file's modification time against a probe file's on the same share): hosts whose clocks are hours apart neither take over a fresh lock nor fail to take over a stale one. | `clocks_of_hosts_hours_apart_never_decide_staleness` |
+| REQ-LOCK-006 | The lock is confirmed (ours, not stale by the share's clock, renewed) before every switch of a view; a lock never taken, lost or gone stale is refused with a typed error and nothing is switched. | `a_lock_gone_stale_or_lost_is_refused_at_confirmation`; `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-LOCK-007 | On one Samba folder used from its own disk and through a CIFS mount (vers=3.0) at once, two holders at once means exactly one wins, and a killed holder is taken over from either side while a live one renewing is not. | `two_holders_from_both_sides_at_once_exactly_one_wins`; `a_killed_holder_is_taken_over_from_either_side` |
 | REQ-PLACEATTR-001 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
+
+## Process control (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src` and the files
+`crates/smriti-control/tests/control.rs` and `restart.rs`. Every test runs on a manual clock:
+the controller reads no clock, every call brings the engine's moment.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CONTROL-001 | A job (adopt, fetch-back, repair sweep, sync, check sweep) has an id, progress (items done, failed and in all; bytes done and in all) and an ETA from the rate measured over the time it ran; time paused by a person does not count; a paused job shows its ETA stopped and an ended job shows it over. | `the_eta_follows_the_measured_rate`; `a_pause_stops_new_tickets_and_resume_continues_where_it_stood` |
+| REQ-CONTROL-002 | A pause of a job, a class or everything keeps every ticket of it from starting; a ticket already running finishes and counts; resume continues from where it stood; with only paused work queued the controller waits for a command, never for a moment. | `a_pause_stops_new_tickets_and_resume_continues_where_it_stood`; `a_restart_keeps_pauses_and_a_host_recount_raises_progress` |
+| REQ-CONTROL-003 | Cancel hands the job's queued tickets back to the host, lets no ticket of it start again and refuses new ones; running tickets finish and count; the job is cancelled once none runs; nothing is left half done (guarantee 9). | `cancel_hands_back_queued_tickets_and_lets_running_ones_finish`; `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` |
+| REQ-CONTROL-004 | Each class shows its wait bound: turns (`ceil(slots / share) × cycle length`), and with a cap the most a turn waits for it and the bound in milliseconds; the longest wait seen; and why the class is held now, if it is. | `the_starvation_bound_holds_with_the_cap_on` |
+| REQ-CONTROL-005 | The classes map onto the core's scheduler classes in order (new work, a person's request, repair, routine check), with sync last; one cycle of shares serves them, a share of 0 is refused, and under a stream of new work with the cap on no ticket waits longer than its class's bound (guarantee 8). | `classes_map_onto_the_core_classes_in_order`; `the_cycle_interleaves_five_classes_by_their_shares`; `the_starvation_bound_holds_with_the_cap_on`; `refusals_are_typed_and_change_nothing` |
+| REQ-CONTROL-006 | The bandwidth cap is a token bucket on the engine's clock: by any moment `t`, no more than `max(burst, largest ticket) + rate × t` bytes have started; over a long run the rate is within 5 % of the cap; a ticket larger than the burst starts from a full bucket; a place's cap slows only that place. | `the_bucket_refills_at_its_rate_and_lets_large_tickets_through_from_full`; `the_bandwidth_cap_holds_within_five_percent`; `a_place_cap_slows_only_that_place` |
+| REQ-CONTROL-007 | Time windows per class or per place, in local time by an offset the host states, open and close at their minutes, also over midnight; a held ticket starts at the first moment its window opens, and the controller says when that is. | `a_window_over_midnight_opens_and_closes_in_local_time`; `windows_open_and_close_in_local_time` |
+| REQ-CONTROL-008 | A health gate is a probe the host supplies, asked at a stated interval; while it fails it holds only the classes it names, with a typed reason shown; the controller asks again at the interval and the classes go on once it is sound. | `a_failing_gate_holds_only_its_classes` |
+| REQ-CONTROL-009 | Every control decision is a numbered record of one text line closed by a checksum; every record reads back to itself, and a torn line does not read. | `every_record_reads_back_and_a_torn_line_is_seen` |
+| REQ-CONTROL-010 | The controller is rebuilt from its log alone after a power cut: jobs, their states and last checkpoints, and pauses come back; a cancel cut short is completed and recorded; a torn last line is cut off; a damaged line before the last, or a gap in the numbers, stops the opening with a typed error; a host's recount from its index raises progress, never lowers it. | `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state`; `a_restart_keeps_pauses_and_a_host_recount_raises_progress`; `damage_or_a_gap_in_the_log_stops_the_opening` |
+| REQ-CONTROL-011 | Every refusal is typed and changes nothing: an unknown job, a job that is over, a full job table, a ticket larger than the largest, a ticket given twice, a full queue, the end of a ticket that is not running, a setting that does not fit. | `refusals_are_typed_and_change_nothing` |
+
+## Place telemetry (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/telemetry` and
+`crates/smriti-control/tests/telemetry.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-TELEMETRY-001 | The space of a place (total, free, available; used = total − free) is read by a probe: a folder place reads its file system (statvfs on unix, GetDiskFreeSpaceExW on windows, through `fs4`, no unsafe code); any other place brings its own probe. A missing folder, a refusal, an unreachable place and numbers that do not fit together are typed errors. | `a_folder_tells_its_space_and_a_missing_one_a_typed_error`; `the_last_error_of_a_place_is_typed_and_counted` |
+| REQ-TELEMETRY-002 | Growth per day is a straight line fitted by least squares, in integers, to the used bytes of the samples inside a stated window back from the present; the forecast "full in N days" is the available space over that growth, rounded down, given with the growth and its window; a place that does not grow is not forecast to fill; too few samples or no reading give a typed "no forecast". | `a_steady_growth_is_fitted_and_forecast_with_its_window`; `steady_growth_gives_a_full_in_forecast_with_its_window` |
+| REQ-TELEMETRY-003 | Samples are kept in a bounded ring per place, at most one per stated spacing, the oldest dropped first; the latest reading is always shown; the table of places is bounded and refuses a place beyond it with a typed error. | `the_ring_and_the_place_table_are_bounded` |
+| REQ-TELEMETRY-004 | The last error of each place is kept, typed (a space reading or a wish failure the engine reports), with when it came and how many failures in a row led to it; a good reading ends the run and keeps the last error shown. | `the_last_error_of_a_place_is_typed_and_counted` |
+
+## Run-time settings and alerts (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/settings.rs` and
+`crates/smriti-control/tests/alerts.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SETTING-001 | Every threshold, budget, cap, window, share and interval of the controller and its alerts is a named setting with a documented default inside a validated range; every name and default reads back from its text. | `every_setting_has_a_name_a_default_in_range_and_reads_back` |
+| REQ-SETTING-002 | A setting changes at run time by a command with who and why; it is checked first (out of range, wrong kind, a clear threshold beyond its raise, the burst of a cap that is off, settings that do not fit together are typed refusals that change nothing) and takes effect at the next call: a narrowed window holds the queued tickets of a running job at once, a lowered alert threshold raises at once. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-SETTING-003 | A setting change is a record of the control log with its moment, who and why; the controller rebuilt from the log has the same settings and the same effect. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-ALERT-001 | Alerts are typed events of a closed set of kinds (a copy waiting, a place away, checks overdue, objects below target, a place filling, a place full soon, repeated errors, intake refused for space), each raised once when its level passes the raise threshold and cleared once after the level stayed calm for the quiet time; the open alerts can be listed. | `archive_alerts_raise_once_and_clear_once_after_the_quiet_time` |
+| REQ-ALERT-002 | Hysteresis: a level that wavers between the clear and the raise thresholds, or drops below the clear threshold for less than the quiet time, raises once and clears once. | `a_level_wavering_near_the_threshold_does_not_flap` |
+| REQ-ALERT-003 | Place alerts take their levels from the telemetry (used share, the full-in forecast, errors within the stated window) and the time away the host states. | `place_alerts_come_from_the_telemetry_and_the_time_away` |
+| REQ-ALERT-004 | A host-supplied sink hears every event, in order, as the event buffer has it; the default sink keeps nothing. | `a_sink_hears_every_event_in_order` |
+
 | REQ-LABEL-003 | Through the engine, labels are set at the offer and changed later; a change the fold would skip is refused with its typed problem; the labels are rebuilt from the files with the index, and `label_history` reads every change back from the journals, in order. | `labels_are_kept_and_queries_group_and_simulate_by_them` (`tests/queries.rs`) |
 | REQ-QUERY-001 | `status_by_label` gives counts and bytes by value of a key (objects without it first) and protection (protected, below target, at risk, lost), in that order; it keeps at most `groups_max` groups and fails with `TooManyGroups` beyond; the same index gives the same rows. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 | REQ-QUERY-002 | `lost_if` gives, in id order, the objects that would keep fewer valid copies than a bound if every place under a site, device or volume were lost (a disk of a group stands for its whole device); an undeclared node is `UnknownNode`. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 | REQ-QUERY-003 | `below_target` gives, in id order, the objects below their target, optionally only those with one label value; `oldest_check_by_label` gives, for each value, the verified copy checked longest ago. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 | REQ-QUERY-004 | Every query reads one record at a time and gives its rows to a visitor that can stop it; a key that is not valid is a typed error. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 
+## The program (smriti-cli)
+
+Tests are in `crates/smriti-cli/tests/cli.rs`, which runs the `smriti` binary as a person
+would, on invented trees in fresh folders, and in the unit tests of `crates/smriti-cli/src`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CLI-001 | One TOML file names the home folder, the engine's UUID, the adopted tree's manifests, the core's settings and the places (root, UUID, site, device and volume names, can hold, offline only, check age). `smriti init` writes a commented example with new UUIDs and never writes over a file; `smriti verify` reads it, checks the settings with the core's own check and refuses a place name or UUID given twice, a device at two sites or a volume on two devices. Names become domain nodes by a hash, the same in every run. | `init_writes_a_config_that_verifies_and_bad_input_gets_plain_codes`, `ids_read_back_as_they_are_written` |
+| REQ-CLI-002 | Exit codes are plain and documented: 0 done, 1 configuration, 2 usage, 3 removal refused for now, 4 problems found, 5 index differs, and one code for each error class (REQ-CLI-010); an unknown command or option, or a missing argument, is a usage error with one line on standard error. | `the_command_line_is_read_plainly`, `init_writes_a_config_that_verifies_and_bad_input_gets_plain_codes` |
+| REQ-CLI-003 | `smriti adopt <tree>` keeps every data file of an existing tree at the places, through the engine, and says how many files were offered, held back and not objects. | `adopt_then_status_check_a_refused_remove_and_a_matching_rebuild` |
+| REQ-CLI-004 | `smriti status` reads the index from the places' journals without writing anything and shows objects and bytes, copies by state, the places, verified copies by site and by device, objects below the copies target, the copy checked longest ago and the core's loss-risk number; `--json` gives the same for scripts. | `adopt_then_status_check_a_refused_remove_and_a_matching_rebuild`, `added_files_are_kept_shown_by_path_and_checked_with_all` |
+| REQ-CLI-005 | `smriti check` opens the engine, runs due checks and repairs until idle, writes the index file, and exits 4 when damaged or missing copies or objects below the target remain; `--json` gives the report. | `adopt_then_status_check_a_refused_remove_and_a_matching_rebuild` |
+| REQ-CLI-006 | `smriti remove <id> --place <name> --approve` records a person's approval and nothing more: the engine's proof rule decides. Without witnesses on enough other devices and sites the copy stays, the program exits 3 and says the approval waits; with them the copy is removed; without `--approve` nothing is recorded. | `adopt_then_status_check_a_refused_remove_and_a_matching_rebuild`, `a_remove_with_proof_is_carried_out_and_one_without_approve_is_refused` |
+| REQ-CLI-007 | `smriti rebuild-index` rebuilds the index from every place's files, writes nothing, and compares it byte for byte with the live index file: 0 when they are the same, 5 when they differ or there is none. | `adopt_then_status_check_a_refused_remove_and_a_matching_rebuild` |
+| REQ-CLI-008 | `smriti add <file>...` keeps the files and names each with its SHA-256; `smriti show` takes that id or the file itself and shows the record and its copies; `smriti check --all` reads every copy once in one run. | `added_files_are_kept_shown_by_path_and_checked_with_all` |
+| REQ-CLI-009 | `smriti run` is the daemon: it holds the home lock, runs until idle, sleeps until the next deadline (between 20 ms and 60 s), and on SIGTERM or Ctrl-C closes the engine cleanly, writes the index file, lets the lock go and exits 0. | `the_daemon_starts_and_stops_cleanly_on_sigterm` (unix only), `the_daemon_sleeps_to_the_next_deadline_within_bounds` |
+| REQ-CLI-010 | Every error is typed: each engine error falls in one class by an exhaustive match (settings 6, place 7, storage 8, journals disagree 9, internal 10), and a held home folder is 11; each class has its own stable exit code and one plain message that says what to do next. Nothing panics. | `every_engine_error_has_a_stable_class_and_code`, `each_error_class_exits_with_its_own_code` |
+| REQ-CLI-011 | `smriti conflicts` lists the journal conflicts sorted by id, each with its kind, whether it stops the archive from opening, and the recommended choice as the exact command (`--json` for scripts); `smriti conflicts show <id>` puts the readings side by side and gives every allowed choice with what it does and its command; `smriti resolve <id> --keep <place> \| --both \| --new-writer \| --defer \| --restore-from <folder> --by <name> [--note] [--at <ms>] [--preview]` previews or carries out one choice through the engine. A choice the kind does not allow exits 12 with the allowed ones as commands; an unknown id 13; each other resolve error has its own code (14 to 17, usage, storage, internal). Resolving the same way again does nothing and says so. | `the_command_line_is_read_plainly`, `a_gap_is_listed_shown_refused_a_wrong_choice_and_restored_from_an_old_disk` |
+| REQ-CLI-012 | The same archive gives the same output bytes: lists are in the configuration's order or sorted by name, and no wall-clock reading is printed (times shown are the records' own). | `the_same_archive_gives_the_same_output_bytes` |
+| REQ-CLI-013 | The home lock records `host=<name> pid=<number>`. A lock that names this host and a process not running here (known on Linux, through `/proc`) is taken over, and the program says so on standard error; a lock of a running process, of another host, or that names no process stays, and the program exits 11 naming the file to remove by hand. | `a_lock_names_its_host_and_process`, `a_lock_left_by_a_dead_process_of_this_host_is_taken_over` |
+| REQ-CLI-014 | The program answers to `smriti` and to its short name `smr`, and reads its command line as established tools do: `-h`/`--help` on every command and `help <command>`, `-V`/`--version`, a suggestion for a mistyped command, `--` to end the options, colour only on a terminal and never with `NO_COLOR` (`--color auto|always|never`), usage errors on standard error with exit code 2, help and version on standard output with 0, the exit codes listed in the help, and `completions <shell>` for bash, zsh, fish, elvish and PowerShell. |
+
+## Governance: placement policy, holds, retention, removal flows (S4–S6)
+
+Pure parts are tested in `crates/smriti-core/tests/guarantees/governance_rules.rs`; the engine
+parts on real folder places in `crates/smriti-engine/tests/governance.rs`; the simulator runs
+named holds and removals at the end of retention in its mix. See [governance.md](governance.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-GOV-001 | The placement policy (ordered rules, each a label selector and a target), the media of places and every named hold are journaled facts; the governance book is rebuilt from the places' journals alone, byte for byte. |
+| REQ-GOV-002 | A dry run of any command set returns the facts it would journal, the objects and bytes it touches, the copies it would remove, the bytes it would free, the objects it would remove everywhere, every object left out with a reason from one closed list, and the 3-2-1 picture before and after. |
+| REQ-GOV-003 | A dry run has no effect: the files of every place and of the engine's folder, the index bytes, the governance book and the journal's head are unchanged; the real run of the same set then does what the dry run reported. |
+| REQ-GOV-004 | A named hold, set by a person with a reason, on one object or on every object a selector matches, refuses the authorization of any removal or leaving of the objects it covers until it is released; a hold released twice, or set twice, is refused. |
+| REQ-GOV-005 | A removal wish for an object a named hold covers is refused at the last moment (by the core for holds on the object, by the engine for holds by selector), whatever approved the removal. |
+| REQ-GOV-006 | Approvers are counted once each: a removal needs the policy's `approvers_min` distinct approvers, and the distinct approvers are recorded, sorted, in the authorization and the certificate. |
+| REQ-GOV-007 | A removal is refused while any copy of the object lies at a place that is not reachable, unless a person's decision (who, why) is given; the copies then left are recorded with the reason `Unreachable`. |
+| REQ-GOV-008 | A place is left only from its rule's moment on, with the copy there reachable, fresh verified copies on at least the rule's number (never fewer than guarantee 5's floor) of distinct other devices, the floor's copies at other sites, one copy at an offline-only place, and every matching rule's target still met without the copy; an offline-only place is never left automatically. |
+| REQ-GOV-009 | A protective rule wins: no object it matches is removed or leaves a place, and a protective rule may not leave a place. |
+| REQ-GOV-010 | A removal at the end of retention removes every copy at a reachable place that is not offline-only, without witnesses; copies at offline-only places are left and recorded with the reason `OfflineOnly`. |
+| REQ-GOV-011 | A certificate (object, size, cause, places removed, copies left, bytes freed, approvers, a person's decision if any, the times, the journal's head) is made only once every authorized place's copy is removed, signed with ed25519 by the host's key, journaled, kept in the object's record, and issued once. |
+| REQ-GOV-012 | A certificate verifies offline from its bytes alone; an edit of any field or of any byte fails verification, and a key other than the trusted one is reported. The same removal signed by the same key gives the same bytes. |
+| REQ-GOV-013 | The certificate key file is refused when it lies inside a place's folder. |
+| REQ-GOV-014 | An object's retention end is set by a person's command, or by the first matching rule (for an object without one) when the policy is applied. |
+| REQ-GOV-015 | The due list holds the objects whose retention ended and that still have a copy, in order of the end, then of the object id, each with whether a hold covers it and whether a removal is authorized. |
+| REQ-GOV-016 | A selector is an AND of terms `key = value` and `key exists`; one with no terms matches every object; keys and values out of their limits are refused. |
+| REQ-GOV-017 | The copies an object wants per level and medium, and its offline and off-site copies, are the most any matching rule wants; the first matching rule gives the retention and the place to leave; the first matching protective rule is found; a policy out of its limits is refused. |
+| REQ-GOV-018 | Governance facts have one canonical encoding and read back as written; a fact whose lists are out of order, repeated or over their limits is refused at the door. |
+| REQ-GOV-019 | With named holds and removals at the end of retention in the simulator's mix, no removal wish is ever given out for an object a named hold covers, as the core knew it. |
+| REQ-GOV-020 | With governance in the simulator's mix, every guarantee still holds after every step, and the index (with each object's governance) rebuilds from the files byte for byte. |
+| REQ-GOV-021 | The setting `allow_unreachable_override` starts false; while it is false a removal that asks to go on without unreachable copies is refused (`GovernError::OverrideNotAllowed`), in a dry run too. Changing it is a journaled decision (who, why), shown by `GovernanceBook::allow_unreachable_override`, and the journal replays to the same setting. |
+| REQ-GOV-022 | Every governance limit and threshold is a named setting (`governance.holds_max`, `governance.approvers_max`, `governance.rules_max`, `governance.picture_copies_min`, `governance.picture_media_min`, `governance.picture_off_site_min`, `governance.allow_unreachable_override`) with a documented default and range; a change is a journaled decision (who, why, when) that takes effect at the next step, a value out of range is a typed refusal, and the journal replays to the same settings. |
+| REQ-GOV-023 | An authorized removal first waits in a holding area for the setting `governance.purge_wait_ms` (default 30 days, live-changeable): its copies stay on disk, out of every count and view (`removal_view_state` gives `HeldForPurge`), and a person may cancel it (journaled), restoring them; once the wait ends, `PurgeDue` begins the purge only if its proof holds again, and the certificate names the approval and purge times. |
+| REQ-GOV-024 | At the purge, guarantee 5's witnesses are held and checked afresh by the core: a witness damaged during the hold refuses the removal until the witnesses are intact again. |
 ## Removable volumes (smriti-store, smriti-engine)
 
 A removable volume is a disk that is carried away and brought back. Store tests are in

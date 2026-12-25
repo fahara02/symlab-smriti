@@ -6,6 +6,7 @@ holds the first code: `smriti-core`, the engine's decisions as a pure state mach
 tests and a seeded simulator. The places themselves (`smriti-store`) and how files lie on them
 (`smriti-layout`) are in their own crates, and `smriti-engine` runs the core against real folder
 places: it carries out the core's wishes with the store and the layout and feeds the answers back.
+`smriti-sync` compares two engines and moves what one lacks between them.
 The plan is in [DESIGN.md](DESIGN.md), the sources
 behind it in [RESEARCH.md](RESEARCH.md).
 
@@ -43,11 +44,102 @@ All numbers from the build machine (2 CPUs, a container), release builds unless 
 | Faults applied in those seeds | FAULT_LINE |
 | Core heap, 1,000,000 objects through an edge that keeps nothing | 1,317,228 bytes after the first thousand, 1,325,420 after the last; peak 1,325,024 bytes (10 s) |
 | Core tables at most, default settings (`size_of` × sizes, heap per entry at its limits) | 15,762,432 bytes: window 12,812,288; queues 1,179,648; offers 712,704; journal batch 1,044,480; places 7,168; domains 6,144 |
-| Deliberate breaks | 16 of 16 caught by their attack files |
+| Deliberate breaks | 16 of 16 caught by their attack files; sync: 10 of 10 |
 
 The design table estimated 2.8 MB for the core's tables. The measured worst case is 15.8 MB,
 because a window entry is counted with room for 64 copies and four foreign digests; the heap
 actually used in the million-object run was 1.3 MB.
+
+### Sync between two engines (`smriti-sync`)
+
+Rateless IBLT over (object id, state) pairs, then the missing objects in BLAKE3-verified pieces,
+each object checked whole by SHA-256. Release builds on the build machine.
+
+| What | Result |
+|---|---|
+| Cells to decode d differences among 200,000 objects (calm line) | 1.70 per difference at d = 10, 1.40 at 100, 1.34 at 1,000 and 5,000 |
+| Bytes on the line for the comparison (both ways, calm line) | 116 per difference at d = 10, 78 at d = 1,000; 264 bytes in all when nothing differs |
+| 1,000,000 objects, line with drops, repeats and cuts | d = 10: 14 cells, 1,200 bytes, heap peak 1.27 MB; d = 1,000: 1,383 cells (1.38 per difference), 82,917 bytes, heap peak 1.45 MB; d = 5,000: 6,786 cells (1.36), 551,600 bytes, heap peak 2.2 MB |
+| Difference past a 256-cell budget (d = 2,500) | decoded in 15 splits, never more than 256 cells held |
+| Simulation, 24 seeds, slow line that drops (to 15 %), repeats, damages, forges pieces and cuts | Both ways, 23,554 differences in all: converged every seed, 0 bytes written unverified; comparison 3,329,624 bytes (141 per difference); piece bytes 61,410,295 sent for 51,942,874 needed (1.18, the rest pieces asked again after losses and forged pieces); comparison heap peak 1,306,502 bytes |
+## Use it
+
+`smriti` (short name `smr`) is one program driven by one TOML file. Every command has
+`--help` (`smr help resolve`, `smr check --help`), `smr completions bash|zsh|fish|powershell`
+prints a completion script, and the exit codes are listed in `smr --help`. The session below ran on the build machine, with an invented tree of 12 files in
+`tree/<source>/<group>/`, each with a JSON manifest beside it. The output is copied unchanged;
+`[exit n]` is the exit code. After `verify`, `SMRITI_CONFIG=smriti.toml` was set, so later
+commands name no file. The places, sites and devices are those of the example that
+`smriti init` writes: places one and two on two devices at site north, place three at site
+south.
+
+```text
+$ smriti init smriti.toml
+wrote smriti.toml; edit it, then run: smriti --config smriti.toml verify
+[exit 0]
+$ smriti verify -c smriti.toml
+note: place "one": folder ./places/one not there yet (made at first use)
+note: place "two": folder ./places/two not there yet (made at first use)
+note: place "three": folder ./places/three not there yet (made at first use)
+config ok: 3 places, home ./smriti-home
+[exit 0]
+$ smriti adopt tree
+adopted tree: 12 files offered, 0 held back (stated hash differs), 0 not objects
+accepted 12, kept before 0, not accepted 0
+[exit 0]
+$ smriti status
+objects   12 (444 B)
+copies    verified 36, damaged 0, missing 0, set aside 0, removed 0
+target    3 copies; 0 objects below it
+places
+  one            12 verified  north/disk-a/disk-a-1
+  two            12 verified  north/disk-b/disk-b-1
+  three          12 verified  south/disk-c/disk-c-1
+by site   north 24, south 12
+by device disk-a 12, disk-b 12, disk-c 12
+oldest check  02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43 at two, read at 1798186727297 ms
+loss risk     worst object 4 nines; 0 B expected lost per year
+[exit 0]
+$ smriti check
+checked: 0 copies read whole, 0 written again, 0 failures met
+objects   12 (444 B)
+copies    verified 36, damaged 0, missing 0, set aside 0, removed 0
+target    3 copies; 0 objects below it
+places
+  one            12 verified  north/disk-a/disk-a-1
+  two            12 verified  north/disk-b/disk-b-1
+  three          12 verified  south/disk-c/disk-c-1
+by site   north 24, south 12
+by device disk-a 12, disk-b 12, disk-c 12
+oldest check  02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43 at two, read at 1798186727297 ms
+loss risk     worst object 4 nines; 0 B expected lost per year
+[exit 0]
+$ smriti show 02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43
+object    02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43
+size      37 B (37 bytes)
+marks     none
+valid     3 copies; loss risk 4 nines
+copies
+  two        verified at 1798186727297
+  one        verified at 1798186727573
+  three      verified at 1798186727929
+[exit 0]
+$ smriti remove 02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43 --place one --approve
+removed the copy of 02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43 at one
+[exit 0]
+$ smriti remove 02810a42a65d438f54b46621ebc9d318e82a369f60f5513d015e678416211b43 --place two --approve
+not removed: too few checked copies on other devices. The approval is recorded and is carried out once the proof is at hand.
+[exit 3]
+$ smriti rebuild-index
+rebuilt index: 12 objects, 1538 bytes
+live index file: the same, byte for byte
+[exit 0]
+```
+
+The first removal had its proof (checked copies on two other devices, one at another site);
+the second did not, so the copy stays and the approval waits in the journal. `status`, `show`
+and `check` take `--json` for scripts. Exit codes, the configuration keys and the commands are
+listed in [crates/smriti-cli/README.md](crates/smriti-cli/README.md).
 
 ## The engine
 
@@ -112,6 +204,39 @@ fsync is a real one for Btrfs, but its medium is memory, so the times are those 
 and the file system, not of a disk. On an image on the build machine's disk, the probe's
 4 KiB write and fsync took 2.7 to 9.5 ms (median 5.8 ms), which would make a fill many times
 slower. The rebuild only reads.
+
+## Places beyond folders
+
+`smriti-store` has, besides the folder place:
+
+- **An S3-compatible place** (`S3Place`): create-only by `If-None-Match: *` (a store that does
+  not refuse a second create is refused as a place), read back by a fresh `GET`, listings paged
+  one level at a time in the folder's order, holds backed by the store's object lock (a legal
+  hold or a retention) where configured, removal of the exact version and refused under a lock,
+  and a probe of conditional create, object lock and versioning. Requests are signed with SigV4
+  written in the crate, over a small HTTP/1.1 client (`http://` only; see
+  [docs/deviations.md](docs/deviations.md)). It passes the whole contract against a local MinIO
+  server, plain, with legal holds, and sealed (`scripts/s3-test.sh`).
+- **Sealing** (`SealedPlace`): encryption per place, off unless a place is wrapped, by
+  XChaCha20-Poly1305 in 64 KiB chunks. The identity stays the SHA-256 of the plain file; the key
+  file must not lie inside the place. The sealed folder and the sealed S3 place pass the whole
+  contract.
+- **A read-only external place** (`ExternalPlace`): a store run by someone else, on its own
+  declared domain, read over HTTP by a URL template and checked by a digest header or a full
+  `GET` on a schedule. Every write, hold and removal is refused by type and never sent.
+
+The folder place was measured on a **CIFS mount** (SMB 3.0, Samba, kernel client), alone and
+with the same folder used through its local path at the same time: create-only, no-replace
+rename, fsync and the read-back hold; holds do not cross two instances. Details and workarounds
+in [docs/cifs.md](docs/cifs.md).
+
+`smriti-engine` has **the restore drill** (`Engine::drill`): objects drawn by a seed (or
+chosen), restored from every place into a scratch folder and verified by SHA-256, with a record
+of objects, places, results, times and the journal's head, signed with ed25519 and kept beside
+the journal at every place. `verify_drill` checks a record offline and recomputes each place's
+"proved restorable" verdict from its results. `Engine::rebuild_drill` makes the whole index
+again from the places alone into an empty home, as a new machine would, times each phase and
+records, signed, whether it equals the live index byte for byte.
 
 ## Building
 

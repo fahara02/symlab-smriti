@@ -96,6 +96,8 @@ pub fn is_work_fact(fact: &Fact) -> bool {
         | Fact::Held { .. }
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
+        | Fact::Governance(_)
+        | Fact::Corrected(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => false,
@@ -191,7 +193,8 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
         | WishAnswer::Held { .. }
         | WishAnswer::Removed
         | WishAnswer::Scanned { .. }
-        | WishAnswer::Fetched(_) => {}
+        | WishAnswer::Fetched(_)
+        | WishAnswer::Compared { .. } => {}
     }
 }
 

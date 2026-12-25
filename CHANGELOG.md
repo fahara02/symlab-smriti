@@ -19,6 +19,59 @@
   check path records what is damaged or missing. `place_check_due` gives the index the rule.
   `attach_volume` sends it after recognition.
 
+### Corrections, the anchored head, views and the share lock
+
+- smriti-core: `Command::Correct(Correction)` records that one object supersedes another, with
+  who and why, as `Fact::Corrected` (tag 30). The link is kept both ways (`superseded_by`,
+  `supersedes`); the retired object is only hidden (`ObjectRecord::is_current`), never removed by
+  it. Corrections are in the simulator's mix.
+- smriti-engine: `Engine::correct` with typed `CorrectionRefusal`s from the index;
+  `Engine::open_anchored` with a head file outside the places, written after every commit, and
+  `check_head` / `resolve_head` with a closed set of `HeadSituation`s and their `HeadChoice`s.
+- smriti-views (new): `rebuild_view` builds a people's tree of reflink clones of current objects,
+  named by a rule, switched in atomically; `ShareLock` guards a shared folder, judged by the
+  share's own clock. See [docs/corrections-and-views.md](docs/corrections-and-views.md).
+### smriti-sync 0.1.0 (first code, not released)
+
+- Comparison of two engines' (object id, state) pairs by rateless IBLT (integer-only walk), sans
+  IO: the asker wants coded cells until the difference decodes, about 1.35 to 1.7 cells per
+  difference; both sets are read in passes; a difference past the budget splits the id space;
+  pinned to both snapshots.
+- Transfer of missing objects in BLAKE3-verified pieces with a proof per piece, written in order,
+  each object accepted only when its whole SHA-256 is its id; resumable after a cut; a request is
+  served once.
+- Frames with a BLAKE3 tag and a strict decoder.
+- smriti-core: `Command::Compare`, the `Compare` and `Pull` wishes, the `Compared` answer and
+  event, and `compare_entry` (additive).
+### smriti-control 0.1.0 (new crate)
+
+- Process control: jobs (adopt, fetch-back, repair sweep, sync, check sweep) with ids, progress
+  in items and bytes, and an ETA from the rate measured while they ran.
+- Pause, resume and cancel per job, per class and for everything; cancel hands back queued
+  tickets, lets running ones finish and keeps what finished.
+- Five priority classes mapped onto the core's scheduler classes (sync last), one cycle of
+  shares with a stated wait bound per class, shown with the worst wait seen.
+- A bandwidth cap (token bucket on the engine's clock, global and per place), time windows per
+  class or per place in local time, and a health gate (a host-supplied probe with typed
+  reasons) that holds only its classes.
+- A control log of checksummed lines, flushed before each command is answered, from which the
+  controller is rebuilt after a power cut.
+- Place telemetry: used, free and total bytes per place (statvfs or GetDiskFreeSpaceExW
+  through `fs4`, or the place's own probe), growth per day from a bounded ring of samples, the
+  last error per place, and a linear "full in N days" forecast with its window.
+### Governance: placement policy, holds, retention, removal flows
+
+- Placement policy as journaled facts: ordered rules of a label selector and a target (copies per
+  domain level and medium, offline and off-site minimums, retention, a place to leave from a
+  moment on); protective rules win; guarantee 5's floor is never lowered.
+- Dry runs of any command set: counts, bytes, the objects left out with closed reasons and the
+  3-2-1 picture before and after, with no effect.
+- Named holds on objects or selectors, set and released by a person with a reason; retention ends
+  per object; the due list.
+- Removal at the end of retention (everywhere) and leaving a place, with distinct approvers,
+  refused while a copy is unreachable unless a person decides; ed25519 removal certificates,
+  journaled forever and verified offline (`smriti-engine` now depends on `ed25519-dalek`).
+
 ### smriti-core 0.1.0 (first code, not released)
 
 - The archive as a pure state machine: `Archive::open(settings, chain_hash, now, epoch)` and

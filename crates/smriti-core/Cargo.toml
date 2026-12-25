@@ -74,6 +74,10 @@ name = "one_step_at_a_time"
 path = "tests/guarantees/one_step_at_a_time.rs"
 
 [[test]]
+name = "governance_rules"
+path = "tests/guarantees/governance_rules.rs"
+
+[[test]]
 name = "attributes_and_labels"
 path = "tests/attributes_and_labels.rs"
 

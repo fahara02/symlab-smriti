@@ -8,7 +8,9 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
+use crate::model::correction::Correction;
 use crate::model::fact::{CheckOutcome, Fact, ForeignDigest};
+use crate::model::governance::object::ObjectGovernance;
 
 /// The state of one copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -77,6 +79,13 @@ pub struct ObjectRecord {
     pub approvals: Vec<PlaceId>,
     /// Open witnesses of removals: (witness, removal), sorted.
     pub witnesses: Vec<(PlaceId, PlaceId)>,
+    /// Named holds, retention, the removal authorized and the certificates.
+    pub governance: Box<ObjectGovernance>,
+    /// The object that supersedes this one, once a person corrected it: retired, hidden from
+    /// views, kept.
+    pub superseded_by: Option<ObjectId>,
+    /// The objects this one supersedes; sorted.
+    pub supersedes: Vec<ObjectId>,
 }
 
 impl ObjectRecord {
@@ -93,7 +102,16 @@ impl ObjectRecord {
             copies: Vec::new(),
             approvals: Vec::new(),
             witnesses: Vec::new(),
+            governance: Box::default(),
+            superseded_by: None,
+            supersedes: Vec::new(),
         }
+    }
+
+    /// True when views show the object: neither withdrawn nor retired by a correction.
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        !self.withdrawn && self.superseded_by.is_none()
     }
 
     /// The record an `Accepted` fact starts; none for any other fact.
@@ -125,7 +143,7 @@ impl ObjectRecord {
     /// Changes the record by one fact about its object. Facts about another object, and facts
     /// older than the state they would replace, change nothing.
     pub fn apply(&mut self, fact: &Fact) {
-        if fact.object() != Some(self.object) {
+        if !fact.concerns(self.object) {
             return;
         }
         match fact {
@@ -149,6 +167,8 @@ impl ObjectRecord {
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_) => self.decided(fact),
+            Fact::Governance(governance) => self.governance.apply(governance),
+            Fact::Corrected(correction) => self.corrected(correction),
         }
     }
 
@@ -170,9 +190,25 @@ impl ObjectRecord {
             | Fact::Checked { .. }
             | Fact::SetAside { .. }
             | Fact::Removed { .. }
+            | Fact::Governance(_)
+            | Fact::Corrected(_)
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_) => {}
+        }
+    }
+
+    /// Applies a correction: the retired object learns its successor (the first correction
+    /// stands), the successor learns what it supersedes. Copies are never touched.
+    fn corrected(&mut self, correction: &Correction) {
+        if correction.retired == correction.by {
+            return;
+        }
+        if correction.retired == self.object && self.superseded_by.is_none() {
+            self.superseded_by = Some(correction.by);
+        }
+        if correction.by == self.object {
+            insert_sorted(&mut self.supersedes, correction.retired);
         }
     }
 
@@ -337,6 +373,9 @@ impl Encode for ObjectRecord {
             .map(|(witness, removal)| WitnessPair(*witness, *removal))
             .collect();
         out.list(&pairs);
+        self.governance.encode(out);
+        out.option(self.superseded_by.as_ref());
+        out.list(&self.supersedes);
     }
 }
 
@@ -352,6 +391,9 @@ impl Decode for ObjectRecord {
         let approvals = input.ordered_list(|place: &PlaceId| *place)?;
         let pairs = input.ordered_list(|pair: &WitnessPair| *pair)?;
         let witnesses = pairs.into_iter().map(|pair| (pair.0, pair.1)).collect();
+        let governance = Box::new(ObjectGovernance::decode(input)?);
+        let superseded_by = input.option()?;
+        let supersedes = input.ordered_list(|object: &ObjectId| *object)?;
         Ok(ObjectRecord {
             object,
             size,
@@ -362,6 +404,9 @@ impl Decode for ObjectRecord {
             copies,
             approvals,
             witnesses,
+            governance,
+            superseded_by,
+            supersedes,
         })
     }
 }

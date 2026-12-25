@@ -4,12 +4,16 @@ members = [
     "crates/smriti-core",
     "crates/smriti-store",
     "crates/smriti-layout",
+    "crates/smriti-sync",
     "crates/smriti-engine",
+    "crates/smriti-control",
+    "crates/smriti-cli",
+    "crates/smriti-views",
     "xtask",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT"

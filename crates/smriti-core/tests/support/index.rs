@@ -27,7 +27,7 @@ impl Index {
             self.objects.entry(record.object).or_insert(record);
             return;
         }
-        if let Some(object) = fact.object() {
+        for object in [fact.object(), fact.also_about()].into_iter().flatten() {
             if let Some(record) = self.objects.get_mut(&object) {
                 record.apply(fact);
             }

@@ -3,10 +3,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::archive::comparing::CompareRun;
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{DurationMs, Epoch, RecordNo, Seq, TimeMs, WishId};
 use crate::journal::chain::Chain;
 use crate::journal::merge::Merge;
+use crate::model::compare::PeerId;
 use crate::model::event::Stop;
 use crate::model::outcome::WorkClass;
 use crate::model::places::PlaceTable;
@@ -54,6 +56,10 @@ pub enum Owner {
     Read,
     /// The cleaning of a place's old temporary files.
     Clean(PlaceId),
+    /// A page of a comparison with another engine.
+    Compare(PeerId),
+    /// A pull of an object from another engine.
+    Pull(PeerId),
 }
 
 /// The answers a wish can have, besides `Failed`.
@@ -73,6 +79,8 @@ pub enum Expect {
     Scan,
     /// `Fetched`.
     Fetch,
+    /// `Compared`.
+    Compare,
 }
 
 /// A wish in flight.
@@ -158,6 +166,8 @@ pub struct State {
     pub check_scan: ScanState,
     /// The longest waits.
     pub waits: WaitStats,
+    /// The comparison with another engine, while one runs.
+    pub compare: Option<CompareRun>,
 }
 
 impl State {
@@ -188,6 +198,7 @@ impl State {
             repair_scan: ScanState::default(),
             check_scan: ScanState::default(),
             waits: WaitStats::default(),
+            compare: None,
         }
     }
 

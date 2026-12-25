@@ -187,7 +187,9 @@ fn as_decision(fact: &Fact) -> Option<Decision> {
         | Fact::Checked { .. }
         | Fact::SetAside { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. } => None,
+        | Fact::Removed { .. }
+        | Fact::Governance(_)
+        | Fact::Corrected(_) => None,
     }
 }
 

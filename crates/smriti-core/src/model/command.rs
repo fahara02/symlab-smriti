@@ -4,8 +4,11 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, RecordNo, WishId};
 use crate::model::answer::WishAnswer;
 use crate::model::attributes::{DeviceGroup, PlaceAttributes};
+use crate::model::compare::PeerId;
+use crate::model::correction::Correction;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
+use crate::model::governance::fact::GovernanceFact;
 use crate::model::label::LabelChange;
 
 /// An object offered at the pick-up place, to be accepted or derived.
@@ -133,8 +136,18 @@ pub enum Command {
     Label(LabelChange),
     /// The journals read at opening.
     Merge(MergeInput),
+    /// A person's correction: one object supersedes another.
+    Correct(Correction),
     /// Time passed.
     Tick,
+    /// Compare with another engine and pull the objects only it holds.
+    Compare {
+        /// The other engine.
+        peer: PeerId,
+    },
+    /// A governance fact the host decided: policy, a hold, retention, a removal authorized,
+    /// a certificate. The core checks its limits and journals it.
+    Govern(GovernanceFact),
     /// A person asks for every copy at the place to be checked now (for example a removable
     /// volume that came back): each copy read before this moment falls due, and the objects
     /// come in as a person's requests, through the scheduler.

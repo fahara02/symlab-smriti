@@ -242,6 +242,8 @@ pub struct Outcome {
     pub faults: BTreeMap<&'static str, u64>,
     pub removals: u64,
     pub checks_of_rebuild: u64,
+    pub governance_facts: u64,
+    pub disposed: u64,
 }
 
 pub struct World {
@@ -276,6 +278,8 @@ pub struct World {
     pub next_rebuild_check: u64,
     /// The last things that happened to each object, for failure reports.
     pub object_log: BTreeMap<ObjectId, Vec<String>>,
+    /// Governance in the mix: named holds and removals at the end of retention.
+    pub governed: super::governing::Governed,
 }
 
 impl World {
@@ -327,6 +331,7 @@ impl World {
             crash_at: None,
             next_rebuild_check: 0,
             object_log: BTreeMap::new(),
+            governed: super::governing::Governed::default(),
         }
     }
 
@@ -436,6 +441,8 @@ impl World {
             accepted: self.accepted.len() as u64,
             faults: self.faults.clone(),
             removals: self.witnessing.removals.len() as u64,
+            governance_facts: self.governed.taken,
+            disposed: self.governed.disposed.len() as u64,
             checks_of_rebuild: self.rebuild_checks,
         }
     }
@@ -609,6 +616,12 @@ impl World {
             }
         } else if roll < 42 {
             Decision::Withdraw { object }
+        } else if roll < 47 {
+            self.correct(object, &objects);
+            return;
+        } else if roll < 52 {
+            self.govern_randomly(object);
+            return;
         } else {
             let Some(record) = self.index.objects.get(&object) else {
                 return;
@@ -630,6 +643,23 @@ impl World {
             Decision::ApproveRemoval { object, place }
         };
         self.step(Command::Decide(decision));
+    }
+
+    /// A person's correction: `object` is superseded by another current object, as the
+    /// engine's door allows (both current by the index).
+    fn correct(&mut self, object: ObjectId, objects: &[ObjectId]) {
+        let by = *self.rng.pick(objects);
+        let current = |id: &ObjectId| self.index.objects.get(id).is_some_and(|r| r.is_current());
+        if by == object || !current(&object) || !current(&by) {
+            return;
+        }
+        self.note(object, format!("corrected by {by:?}"));
+        self.step(Command::Correct(Correction {
+            retired: object,
+            by,
+            who: "keeper".to_owned(),
+            why: "a better reading".to_owned(),
+        }));
     }
 
     /// One command into the archive, at the host's moment (now and then an old one).
@@ -759,6 +789,7 @@ impl World {
             kind => {
                 let place = kind.place().unwrap();
                 if let WishKind::Remove { object, .. } = kind {
+                    self.check_named_holds(*object);
                     self.removal_wishes.insert(wish.id, *object);
                 }
                 let index = self.store_index(place).expect("known place");
@@ -891,7 +922,12 @@ impl World {
 impl World {
     /// Every accepted object has an intact copy somewhere, after `what`.
     pub fn check_nothing_lost(&self, what: &str) {
-        for object in &self.accepted {
+        // Objects removed at the end of their retention are gone by decision, not lost.
+        let kept_ones = self
+            .accepted
+            .iter()
+            .filter(|object| !self.governed.disposed.contains(object));
+        for object in kept_ones {
             let kept = self
                 .stores
                 .iter()

@@ -23,6 +23,14 @@ use crate::model::outcome::Failure;
 use crate::model::wish::WishKind;
 use crate::plan::job::{Action, CheckPurpose, Entry, HoldGrant, RemovalJob, Witness};
 
+/// The witnesses of a removal at the end of the object's retention: none, for every copy goes.
+/// Such a removal was authorized only with its retention ended, no hold, the approvers the
+/// policy asks for and every copy reachable (or a person's decision): the proof is the decision.
+const DISPOSAL_RULE: RemovalRule = RemovalRule {
+    devices_min: 0,
+    other_sites_min: 0,
+};
+
 /// How a removal went on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
@@ -34,10 +42,12 @@ pub enum Progress {
     Blocked(&'static str),
 }
 
-/// True when the object has an approved removal and no person's hold.
+/// True when the object has an approved removal, no person's hold and no named hold.
 #[must_use]
 pub fn wanted(entry: &Entry) -> bool {
-    !entry.record.held && !entry.record.approvals.is_empty()
+    !entry.record.held
+        && entry.record.governance.holds.is_empty()
+        && !entry.record.approvals.is_empty()
 }
 
 /// Takes the next step of the object's first approved removal.
@@ -92,9 +102,13 @@ fn may_remove(st: &Stepper<'_>, entry: &Entry, place: PlaceId) -> Result<(), &'s
 /// Chooses the witnesses of removing the copy at `place`.
 fn choose(st: &Stepper<'_>, entry: &Entry, place: PlaceId) -> Option<RemovalJob> {
     let values = st.settings.values();
-    let rule = RemovalRule {
-        devices_min: values.removal_devices_min,
-        other_sites_min: values.removal_other_sites_min,
+    let rule = if entry.record.governance.disposing() {
+        DISPOSAL_RULE
+    } else {
+        RemovalRule {
+            devices_min: values.removal_devices_min,
+            other_sites_min: values.removal_other_sites_min,
+        }
     };
     let usable_witness = |witness: PlaceId| usable(st, entry, witness);
     let chosen = witnesses(

@@ -96,6 +96,9 @@ pub enum DirectorySync {
     /// The system offers no folder fsync this crate can call (Windows); the folder entry is
     /// left to the file system's own journal.
     NotOnThisPlatform,
+    /// An object store has no folders: after its create answered, a `HEAD` confirmed the
+    /// object is visible with the size written.
+    StoreConfirmed,
 }
 
 /// What the read-back after writing could see. In every case it proves that the bytes now
@@ -109,6 +112,8 @@ pub enum ReadBack {
     AfterCacheDropAdvice,
     /// No cache advice was possible; the read most likely came from the page cache.
     PageCache,
+    /// The bytes were read back from a remote store by a fresh `GET`.
+    FromStore,
 }
 
 /// What `head` reports.

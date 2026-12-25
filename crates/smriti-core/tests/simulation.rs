@@ -53,7 +53,7 @@ fn run(seed: u64) -> Result<Outcome, u64> {
 
 // covers: REQ-SIM-001, REQ-SIM-002, REQ-LOSS-001, REQ-DURABLE-001, REQ-COUNT-001, REQ-REMOVE-001
 // covers: REQ-FILES-001, REQ-HISTORY-001, REQ-STARVE-002, REQ-STOP-001, REQ-BOUND-002
-// covers: REQ-THROW-001, REQ-WORK-001, REQ-IDEM-001, REQ-ORDER-001
+// covers: REQ-THROW-001, REQ-WORK-001, REQ-IDEM-001, REQ-ORDER-001, REQ-GOV-019, REQ-GOV-020, REQ-CORR-005
 #[test]
 fn seeded_worlds_keep_every_guarantee() {
     let seeds = seeds();
@@ -108,6 +108,7 @@ fn seeded_worlds_keep_every_guarantee() {
         simulated / YEAR_MS
     );
     println!("faults applied: {faults:?}");
+    governance_summary(&outcomes);
     if outcomes.len() >= 200 {
         for name in [
             "silent corruption",
@@ -123,6 +124,21 @@ fn seeded_worlds_keep_every_guarantee() {
             );
         }
         assert!(removals > 0, "no seed removed a copy");
+    }
+}
+
+/// Prints what governance did in the run, and, over 200 seeds or more, that it did something.
+fn governance_summary(outcomes: &[Outcome]) {
+    let governed: u64 = outcomes
+        .iter()
+        .map(|outcome| outcome.governance_facts)
+        .sum();
+    let disposed: u64 = outcomes.iter().map(|outcome| outcome.disposed).sum();
+    println!(
+        "governance facts taken: {governed}, objects removed at the end of retention: {disposed}"
+    );
+    if outcomes.len() >= 200 {
+        assert!(governed > 0 && disposed > 0, "no seed governed");
     }
 }
 

@@ -4,10 +4,13 @@
 pub mod answer;
 pub mod attributes;
 pub mod command;
+pub mod compare;
+pub mod correction;
 pub mod defaults;
 pub mod domain;
 pub mod event;
 pub mod fact;
+pub mod governance;
 pub mod label;
 pub mod object;
 pub mod outcome;

@@ -153,6 +153,9 @@ impl World {
     /// Guarantee 5: at the moment a place removes a copy, other intact copies stand on enough
     /// distinct devices, one at another site.
     pub fn check_removal(&self, index: usize, object: ObjectId) {
+        if self.governed.disposed.contains(&object) {
+            return;
+        }
         let removed = &self.stores[index].spot;
         let removed_device = grouped_device(&self.cfg.groups, removed.device);
         let values = self.settings.values();
@@ -255,6 +258,9 @@ impl World {
     }
 
     fn final_object(&self, object: ObjectId) {
+        if self.governed.disposed.contains(&object) {
+            return;
+        }
         let seed = self.cfg.seed;
         let values = self.settings.values();
         let now = self.host_now();
@@ -265,6 +271,7 @@ impl World {
             "seed {seed}: {object:?} lost from the world"
         );
         let record = self.index.objects.get(&object).expect("entry");
+        self.check_correction_links(object, record);
         for copy in record
             .copies
             .iter()
@@ -313,6 +320,28 @@ impl World {
                 "seed {seed}: {object:?} has {count} valid copies, expected {expected} \
                  at {now:?}:\n{}",
                 places.join("\n")
+            );
+        }
+    }
+}
+
+impl World {
+    /// A correction's link is kept both ways: the successor names what it supersedes, and
+    /// what an object supersedes is retired (the first correction of it stands).
+    fn check_correction_links(&self, object: ObjectId, record: &ObjectRecord) {
+        let seed = self.cfg.seed;
+        if let Some(by) = record.superseded_by {
+            let successor = self.index.objects.get(&by).expect("successor entry");
+            assert!(
+                successor.supersedes.contains(&object),
+                "seed {seed}: {by:?} does not name {object:?} it supersedes"
+            );
+        }
+        for retired in &record.supersedes {
+            let entry = self.index.objects.get(retired).expect("retired entry");
+            assert!(
+                entry.superseded_by.is_some(),
+                "seed {seed}: {retired:?} superseded by {object:?} but not retired"
             );
         }
     }

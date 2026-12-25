@@ -27,6 +27,8 @@ impl Engine {
     pub(crate) fn carry_out(&mut self, wish: &Wish) -> Option<WishAnswer> {
         let answer = match &wish.kind {
             WishKind::ReadJournals | WishKind::Forget { .. } => return None,
+            // No sync edge is attached to the engine yet: a comparison or a pull fails.
+            WishKind::Compare { .. } | WishKind::Pull { .. } => CANNOT,
             WishKind::Scan {
                 order,
                 after,
@@ -61,7 +63,9 @@ impl Engine {
         Some(answer)
     }
 
-    /// Answers a scan from the index with the core's own rules.
+    /// Answers a scan from the index with the core's own rules, judged by the places attached
+    /// now: the scan the core asks for at opening, before any place is attached, still finds
+    /// the work at the places attached since.
     fn scan(&self, request: &ScanRequest<'_>) -> WishAnswer {
         let values = self.settings.values();
         let rule = ScanRule {
@@ -69,7 +73,17 @@ impl Engine {
             target: values.copies_target,
             lead: DurationMs(values.check_lead_ms),
         };
-        self.core.index.scan(rule, request).unwrap_or(CANNOT)
+        let attached: Vec<PlaceId> = self
+            .spots
+            .iter()
+            .filter(|spot| spot.attached)
+            .map(|spot| spot.spec.id)
+            .collect();
+        let request = ScanRequest {
+            at_places: &attached,
+            ..*request
+        };
+        self.core.index.scan(rule, &request).unwrap_or(CANNOT)
     }
 
     /// The position of `place` among the places, if it is attached.
@@ -107,7 +121,9 @@ impl Engine {
             | WishKind::ReadJournals
             | WishKind::Scan { .. }
             | WishKind::Fetch { .. }
-            | WishKind::Forget { .. } => self.at_folder(position, wish.id, &wish.kind),
+            | WishKind::Forget { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => self.at_folder(position, wish.id, &wish.kind),
         }
     }
 
@@ -131,6 +147,9 @@ impl Engine {
                 copies::hold(folder, *object, *duration, u64::from(self.epoch.0))
             }
             WishKind::Hold { .. } => WishAnswer::Failed(WishFailure::Refused),
+            WishKind::Remove { object, .. } if self.removal_held(*object) => {
+                WishAnswer::Failed(WishFailure::Refused)
+            }
             WishKind::Remove {
                 object, not_after, ..
             } => copies::remove(folder, *object, self.core.remaining(*not_after)),
@@ -143,7 +162,9 @@ impl Engine {
             | WishKind::ReadJournals
             | WishKind::Scan { .. }
             | WishKind::Fetch { .. }
-            | WishKind::Forget { .. } => CANNOT,
+            | WishKind::Forget { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => CANNOT,
         }
     }
 

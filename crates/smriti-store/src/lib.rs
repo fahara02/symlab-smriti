@@ -18,18 +18,27 @@
 //! ```
 
 pub mod contract;
+pub mod contract_sealing;
 mod digest;
 mod error;
+mod external;
 mod fault;
 mod folder;
 mod hold;
 mod ids;
 mod key;
 mod place;
+pub mod remote;
 mod removable;
+mod s3;
+mod seal;
 
 pub use digest::{copy_hashing, sha256_bytes, sha256_of};
-pub use error::{CloneRefusal, PlaceError, Refusal, SyncTarget};
+pub use error::{CloneRefusal, PlaceError, Refusal, RemoteFault, SealFault, StoreCode, SyncTarget};
+pub use external::{
+    CheckMode, CheckSchedule, CheckedBy, DigestHeader, ExternalCheck, ExternalConfig,
+    ExternalLimits, ExternalPlace,
+};
 pub use fault::{FaultAt, FaultHook, NoFaults, PutStep};
 pub use folder::{BOOKKEEPING_FOLDER, FolderLimits, FolderPlace, FolderSetup};
 pub use ids::{Mono, MonotonicClock, PlaceId, Sha256Bytes, SystemClock, to_hex};
@@ -38,6 +47,8 @@ pub use place::{
     Capabilities, Capability, Cloned, CreatedBy, DirectorySync, FsyncCost, Head, HoldStatus,
     HoldTicket, ListEnd, Listed, Place, ReadBack, Receipt, Removed,
 };
+pub use remote::sigv4::Credentials;
+pub use remote::wall::{FixedWallClock, SystemWallClock, WallClock};
 pub use removable::{
     ArchiveId, Depth, LABEL_FILE, LABEL_HEADER, LabelProblem, MANIFEST_ENTRIES_MAX, MANIFEST_FILE,
     MANIFEST_HEADER, Manifest, ManifestEntry, ManifestProblem, ReadLog, Recognition,
@@ -46,4 +57,12 @@ pub use removable::{
 pub use removable::{
     DefaultRecogniser, FolderNameProblem, Recogniser, VolumeFolder, read_label_in,
     read_manifest_in, recognise_in,
+};
+pub use s3::{
+    RetentionMode, S3Config, S3Limits, S3Place, S3Setup, StoreCapabilities, StoreLock,
+    create_bucket,
+};
+pub use seal::{
+    CHUNK_BYTES, KEY_FILE_HEADER, OpeningReader, PlaceLocation, SealKey, SealedPlace,
+    SealingReader, plain_size, write_new_key_file,
 };

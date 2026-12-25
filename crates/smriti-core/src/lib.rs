@@ -3,7 +3,8 @@
 //! An archive that keeps files safe for decades across places that each fail, as a pure state
 //! machine. Commands come in, each with its moment; a step comes out with numbered events,
 //! wishes for the world (write, flush, publish, read and hash, hold, remove, append to the
-//! journal, scan the index) and the next deadline. The core has no clock, thread, input or
+//! journal, scan the index, compare with another engine and pull from it) and the next
+//! deadline. The core has no clock, thread, input or
 //! output and no dependency; the journal's chain hash is passed in.
 //!
 //! This file is the table of contents of the public API.
@@ -76,6 +77,17 @@ pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
 pub use ledger::count::{
     RemovalRule, is_fresh, repair_target, valid_count, valid_nodes, witnesses,
 };
+pub use ledger::governance::authorize::{
+    LeftOutReason, RemovalAsk, authorize as authorize_removal, distinct_approvers,
+};
+pub use ledger::governance::book::{GovernanceBook, HoldInfo, HoldKey};
+pub use ledger::governance::estate::{Effective, Estate, PolicyPicture, effective, gone, meets};
+pub use ledger::governance::planner::{
+    GovernError, GovernanceCommand, LeftOut, Plan, RecordSource, plan as plan_governance,
+};
+pub use ledger::governance::report::{
+    DryRunReport, DueEntry, dry_run, due, finished_removal, removal_view_state,
+};
 pub use ledger::rank::{RepairRank, check_due, place_check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
 pub use ledger::spread::{RULE_AWAY, RULE_COPIES, RULE_MEDIA_KINDS, Spread, ThreeTwoOne, spread};
@@ -84,10 +96,42 @@ pub use model::attributes::{
     Arrangement, DeviceGroup, MediaKind, Membership, PlaceAttributes, group_size_fits,
 };
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
+pub use model::compare::{
+    COMPARE_DEADLINE, COMPARE_PAGE_MAX, CompareEntry, CompareState, CompareTally, PULL_DEADLINE,
+    PeerId, Presence, compare_entry,
+};
+pub use model::correction::{
+    CORRECTION_WHO_BYTES_MAX, CORRECTION_WHY_BYTES_MAX, Correction, CorrectionProblem,
+    SUPERSEDES_MAX,
+};
 pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};
 pub use model::fact::{CheckOutcome, Fact, ForeignDigest, foreign_fits};
+pub use model::governance::certificate::{
+    CERTIFICATE_DOMAIN, CertificateBody, LeftCopy, LeftReason, PersonOverride,
+    RemovalAuthorization, RemovalCause, SignedCertificate,
+};
+pub use model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};
+pub use model::governance::limits::{APPROVERS_MAX, PLACES_MAX};
+pub use model::governance::media::{DeclaredMedia, PlaceMedia};
+pub use model::governance::object::{ObjectGovernance, ViewState};
+pub use model::governance::policy::{
+    COPY_WISHES_MAX, CopiesWanted, LeavePlace, PlacementRule, PlacementTarget, Policy,
+    PolicyProblem, RULES_MAX,
+};
+pub use model::governance::selector::{
+    LABEL_BYTES_MAX, LabelLookup, LabelSelector, LabelTerm, Labels, NoLabels, SELECTOR_TERMS_MAX,
+    SelectorProblem,
+};
+pub use model::governance::settings::{
+    GovernanceBound, GovernanceKey, GovernanceSettingProblem, GovernanceSettings, HOLDS_CEILING,
+    PURGE_WAIT_DEFAULT, PURGE_WAIT_MAX,
+};
+pub use model::governance::words::{
+    CalendarMs, HOLD_NAME_BYTES_MAX, HoldName, PERSON_BYTES_MAX, PersonId, REASON_BYTES_MAX,
+    Reason, TextProblem,
+};
 pub use model::label::{
     Label, LabelChange, LabelProblem, changed_labels, check_change, check_key, check_label,
     label_value,

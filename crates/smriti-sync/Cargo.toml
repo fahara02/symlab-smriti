@@ -1,0 +1,22 @@
+[package]
+name = "smriti-sync"
+description = "Compare two engines' (object id, state) pairs by rateless IBLT, streamed until the difference decodes, and move the missing objects resumably, verified piece by piece with BLAKE3 and whole by SHA-256. Sans-IO."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+smriti-core = { path = "../smriti-core", version = "1.0.0" }
+# BLAKE3: the keyed digests that place an element in the coded stream, the frame tags and the
+# piece tree. The reference implementation. CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception.
+blake3 = { version = "=1.8.9", default-features = false }
+# SHA-256 of the whole object: the identity check at the end of every transfer, as everywhere in
+# Smriti. The same pinned version smriti-store uses. MIT OR Apache-2.0.
+sha2 = { version = "=0.11.3", default-features = false }
+
+[lints]
+workspace = true

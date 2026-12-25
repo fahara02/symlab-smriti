@@ -8,10 +8,12 @@ use crate::base::units::{ByteCount, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::attributes::{DeviceGroup, PlaceAttributes};
+use crate::model::correction::Correction;
 use crate::model::defaults::{
     FOREIGN_DIGESTS_MAX, FOREIGN_METHOD_BYTES_MAX, FOREIGN_VALUE_BYTES_MAX,
 };
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
+use crate::model::governance::fact::GovernanceFact;
 use crate::model::label::LabelChange;
 
 /// A hash a sender computed by its own method, such as over the data part only. Kept by name,
@@ -126,6 +128,11 @@ pub enum Fact {
         /// The place.
         place: PlaceId,
     },
+    /// Placement policy, holds, retention, removal authorizations and certificates.
+    Governance(Box<GovernanceFact>),
+    /// A person said that one object supersedes another: the retired one is hidden from
+    /// views and kept; the link is kept both ways.
+    Corrected(Correction),
     /// A person declared a place's medium and offline mark; it replaces an earlier one.
     PlaceDescribed(PlaceAttributes),
     /// A person declared that several disks form one device.
@@ -155,7 +162,40 @@ impl Fact {
             | Fact::RemovalApproved { object, .. }
             | Fact::Witnessed { object, .. }
             | Fact::Removed { object, .. } => Some(*object),
+            Fact::Governance(fact) => fact.object(),
+            Fact::Corrected(correction) => Some(correction.retired),
         }
+    }
+
+    /// The second object a fact is about, if it has one: the successor of a correction.
+    #[must_use]
+    pub fn also_about(&self) -> Option<ObjectId> {
+        match self {
+            Fact::Corrected(correction) => Some(correction.by),
+            Fact::DomainDeclared(_)
+            | Fact::PlaceDeclared(_)
+            | Fact::Accepted { .. }
+            | Fact::Stored { .. }
+            | Fact::Checked { .. }
+            | Fact::SetAside { .. }
+            | Fact::Linked { .. }
+            | Fact::Withdrawn { .. }
+            | Fact::Held { .. }
+            | Fact::Released { .. }
+            | Fact::RemovalApproved { .. }
+            | Fact::Witnessed { .. }
+            | Fact::Removed { .. }
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_)
+            | Fact::Governance(_) => None,
+        }
+    }
+
+    /// True when the fact is about `object`, as its first or its second object.
+    #[must_use]
+    pub fn concerns(&self, object: ObjectId) -> bool {
+        self.object() == Some(object) || self.also_about() == Some(object)
     }
 }
 
@@ -232,6 +272,10 @@ mod tag {
     pub const APPROVED: u8 = 10;
     pub const WITNESSED: u8 = 11;
     pub const REMOVED: u8 = 12;
+    /// From the range 23..=29 set aside for governance, so parallel work keeps its own tags.
+    pub const GOVERNANCE: u8 = 23;
+    /// In 30..=36, the range set aside for corrections, so parallel additions do not meet it.
+    pub const CORRECTED: u8 = 30;
     pub const DESCRIBED: u8 = 20;
     pub const GROUPED: u8 = 21;
     pub const LABELLED: u8 = 22;
@@ -270,15 +314,18 @@ impl Encode for Fact {
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
             | Fact::Removed { .. } => encode_decision(self, out),
-            Fact::PlaceDescribed(_) | Fact::DevicesGrouped(_) | Fact::Labelled(_) => {
-                encode_attribute(self, out);
-            }
+            Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_)
+            | Fact::Governance(_)
+            | Fact::Corrected(_) => encode_addition(self, out),
         }
     }
 }
 
-/// Writes a fact of attributes: a place's medium, a group of disks, a change of labels.
-fn encode_attribute(fact: &Fact, out: &mut Encoder) {
+/// Writes a fact added after the first facts: a place's medium, a group of disks, labels,
+/// governance, a correction.
+fn encode_addition(fact: &Fact, out: &mut Encoder) {
     match fact {
         Fact::PlaceDescribed(attributes) => {
             out.tag(tag::DESCRIBED);
@@ -291,6 +338,14 @@ fn encode_attribute(fact: &Fact, out: &mut Encoder) {
         Fact::Labelled(change) => {
             out.tag(tag::LABELLED);
             change.encode(out);
+        }
+        Fact::Governance(fact) => {
+            out.tag(tag::GOVERNANCE);
+            fact.encode(out);
+        }
+        Fact::Corrected(correction) => {
+            out.tag(tag::CORRECTED);
+            correction.encode(out);
         }
         Fact::DomainDeclared(_)
         | Fact::PlaceDeclared(_)
@@ -340,6 +395,8 @@ fn encode_copy_fact(fact: &Fact, out: &mut Encoder) {
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
         | Fact::Removed { .. }
+        | Fact::Governance(_)
+        | Fact::Corrected(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -378,6 +435,8 @@ fn encode_decision(fact: &Fact, out: &mut Encoder) {
         | Fact::Stored { .. }
         | Fact::Checked { .. }
         | Fact::SetAside { .. }
+        | Fact::Governance(_)
+        | Fact::Corrected(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -406,6 +465,10 @@ impl Decode for Fact {
             tag::ACCEPTED => decode_accepted(input),
             tag::STORED | tag::CHECKED | tag::SET_ASIDE => decode_copy_fact(found, input),
             tag::LINKED..=tag::REMOVED => decode_decision(found, input),
+            tag::GOVERNANCE => {
+                GovernanceFact::decode(input).map(|fact| Fact::Governance(Box::new(fact)))
+            }
+            tag::CORRECTED => Correction::decode(input).map(Fact::Corrected),
             tag::DESCRIBED => PlaceAttributes::decode(input).map(Fact::PlaceDescribed),
             tag::GROUPED => DeviceGroup::decode(input).map(Fact::DevicesGrouped),
             tag::LABELLED => LabelChange::decode(input).map(Fact::Labelled),

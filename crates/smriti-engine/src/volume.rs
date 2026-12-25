@@ -233,7 +233,8 @@ fn check_copy(
             | WishAnswer::Held { .. }
             | WishAnswer::Removed
             | WishAnswer::Scanned { .. }
-            | WishAnswer::Fetched(_) => Outcome::Unreadable,
+            | WishAnswer::Fetched(_)
+            | WishAnswer::Compared { .. } => Outcome::Unreadable,
         };
     }
     match manifest.get(&key) {

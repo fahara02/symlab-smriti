@@ -1,11 +1,14 @@
 //! The door: every command is checked here and sent on. A refused command changes nothing.
 
 use crate::archive::answers;
+use crate::archive::comparing;
+use crate::archive::governing;
 use crate::archive::opening;
 use crate::archive::presence;
 use crate::archive::requests;
 use crate::archive::stepper::Stepper;
 use crate::model::command::{Command, Decision, Incoming};
+use crate::model::correction::Correction;
 use crate::model::fact::{Fact, foreign_fits};
 use crate::model::label::{LabelChange, check_change};
 use crate::model::outcome::{Answer, Refused, WorkClass};
@@ -24,7 +27,10 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::GroupDevices(group) => presence::group_devices(st, group),
         Command::Label(change) => label(st, change),
         Command::Merge(input) => opening::merge(st, input),
+        Command::Correct(correction) => correct(st, correction),
         Command::Tick => {}
+        Command::Compare { peer } => comparing::start(st, *peer),
+        Command::Govern(fact) => governing::record(st, fact),
         Command::CheckPlace(place) => requests::check_place(st, *place),
     }
 }
@@ -127,6 +133,19 @@ fn decide(st: &mut Stepper<'_>, decision: Decision) {
         Decision::Resume { .. } => return,
     };
     st.fact(fact);
+}
+
+/// Records a person's correction, once it fits its own limits. The retired object is only
+/// hidden: no wish follows from it.
+fn correct(st: &mut Stepper<'_>, correction: &Correction) {
+    if !can_record(st) {
+        return;
+    }
+    if let Err(problem) = correction.check() {
+        st.answer(Answer::Refused(Refused::Correction(problem)));
+        return;
+    }
+    st.fact(Fact::Corrected(correction.clone()));
 }
 
 /// Checks an approval and queues its object for a person's request; false when refused.

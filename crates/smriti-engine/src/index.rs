@@ -138,8 +138,10 @@ impl Index {
             self.relabel(change)?;
         } else if let Some(record) = ObjectRecord::from_accepted(fact) {
             self.accept(&record)?;
-        } else if let Some(object) = fact.object() {
-            self.update(object, fact)?;
+        } else {
+            for object in [fact.object(), fact.also_about()].into_iter().flatten() {
+                self.update(object, fact)?;
+            }
         }
         if self.memtable_bytes > self.limits.memtable_bytes {
             self.merge().map_err(|_io| DecodeError::Truncated)?;
