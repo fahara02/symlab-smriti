@@ -282,8 +282,8 @@ impl World {
             .witnessing_record
             .approved
             .iter()
-            .filter(|(&(other, at), &order)| other == object && at != place && order > since)
-            .map(|(_, &order)| order)
+            .filter(|((other, at), order)| *other == object && *at != place && **order > since)
+            .map(|(_, order)| *order)
             .min()
             .unwrap_or(u64::MAX);
         let now = self.now;
