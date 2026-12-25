@@ -69,6 +69,7 @@ fn serve(loaded: &Loaded, api: &ApiSettings, stop: &Receiver<()>) -> Result<u8, 
     }
     config.offer_roots = api.offer_roots.clone();
     config.fetch_roots = api.fetch_roots.clone();
+    config.read_only = api.read_only;
     let server = Server::start(config)
         .map_err(|error| CliError::failed(format!("the control API did not start: {error:?}")))?;
     out::line(&format!(

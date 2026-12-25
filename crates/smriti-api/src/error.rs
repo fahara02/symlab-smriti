@@ -68,6 +68,8 @@ pub enum Code {
     Refused,
     /// The daemon is paused.
     Paused,
+    /// The daemon is in read-only mode.
+    ReadOnly,
     /// The job had ended.
     JobFinished,
     /// The journals' merge stopped for a person.
@@ -296,6 +298,13 @@ const SPECS: &[(Code, &str, u16, bool, &str)] = &[
         "hash the file again",
     ),
     (Code::Refused, "refused", 409, false, "read details.reason"),
+    (
+        Code::ReadOnly,
+        "read_only",
+        409,
+        false,
+        "a person turns read-only mode off (POST /v1/read_only), then send again",
+    ),
     (
         Code::Paused,
         "paused",

@@ -37,6 +37,9 @@ pub struct ApiConfig {
     pub events_kept: usize,
     /// Idempotency keys kept. At least 1.
     pub keys_kept: usize,
+    /// True to start in read-only mode: reads served, every change refused, no work of the
+    /// daemon's own (`POST /v1/read_only` turns it off or on again).
+    pub read_only: bool,
 }
 
 impl ApiConfig {
@@ -56,6 +59,7 @@ impl ApiConfig {
             fetch_roots: Vec::new(),
             events_kept: EVENTS_KEPT_DEFAULT,
             keys_kept: KEYS_KEPT_DEFAULT,
+            read_only: false,
         }
     }
 

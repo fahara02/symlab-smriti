@@ -62,6 +62,7 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/jobs/cancel", Command::Cancel),
     ("/v1/pause", Command::Pause),
     ("/v1/resume", Command::Resume),
+    ("/v1/read_only", Command::ReadOnly),
     ("/v1/places/describe", Command::Describe),
     ("/v1/devices/group", Command::GroupDevices),
     ("/v1/volumes/attach", Command::VolumeAttach),
@@ -140,6 +141,8 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
         ("POST", None) if path == "/v1/conflicts/preview" => body_object(request)
             .and_then(|body| call(sender, Command::ConflictPreview(body), Meta::default())),
         ("GET", None) => read(shared, sender, request),
+        // A path that is both a command (POST) and a read (GET), such as the policy.
+        ("GET", Some(_)) if READS.contains(&path) => read(shared, sender, request),
         _ if command.is_some() || READS.contains(&path) || path == "/v1/query" => Err(
             ApiError::new(Code::MethodNotAllowed, "wrong method for this path"),
         ),

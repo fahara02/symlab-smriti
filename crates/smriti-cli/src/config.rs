@@ -57,6 +57,9 @@ struct ApiSection {
     /// Folders fetched files may be written to.
     #[serde(default)]
     fetch_roots: Vec<PathBuf>,
+    /// Start in read-only mode.
+    #[serde(default)]
+    read_only: bool,
 }
 
 /// How the control API is served, its paths read from the file's folder.
@@ -72,6 +75,8 @@ pub struct ApiSettings {
     pub offer_roots: Vec<PathBuf>,
     /// Folders fetched files may be written to.
     pub fetch_roots: Vec<PathBuf>,
+    /// Start in read-only mode.
+    pub read_only: bool,
 }
 
 /// The `[adopt]` table.
@@ -221,6 +226,7 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
             token_file: section.token_file.as_ref().map(|path| base.join(path)),
             offer_roots: join(&section.offer_roots),
             fetch_roots: join(&section.fetch_roots),
+            read_only: section.read_only,
         }
     });
     Ok(Loaded {

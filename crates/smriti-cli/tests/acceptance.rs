@@ -907,6 +907,76 @@ fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
     }
 }
 
+// covers: REQ-ACCEPT-015
+/// s9, read-only mode: inventory is served; an offer, a copy to a volume, a fetch back, a
+/// retention end and a removal request each answer 409 read_only; the places' file list (name,
+/// size, modification time) is the same before and after; and the mode, set in the
+/// configuration, stands across a restart.
+#[test]
+fn s9_read_only_serves_reads_and_refuses_every_change() {
+    let mut work = Work::with_volume("s9", 4);
+    work.start();
+    label_vault(&work);
+    let kept = offered(&work, 3, 4);
+    let (status, _) = work.call(
+        "POST",
+        "/v1/volumes/detach",
+        Some(("detach", &json!({ "place": place_id(3) }))),
+    );
+    assert_eq!(status, 200);
+    work.stop();
+    let text = fs::read_to_string(&work.config)
+        .unwrap()
+        .replace("[api]\n", "[api]\nread_only = true\n");
+    fs::write(&work.config, text).unwrap();
+    work.start();
+    let before = work.file_list();
+    let (_, status_now) = work.call("GET", "/v1/status", None);
+    assert_eq!(status_now["state"], "read_only", "{status_now}");
+    for path in ["/v1/places", "/v1/objects", "/v1/policy", "/v1/due"] {
+        let (status, answer) = work.call("GET", path, None);
+        assert_eq!(status, 200, "{path} is served: {answer}");
+    }
+    assert_eq!(work.record(&kept[0].0)["found"], true, "a query is served");
+    let fresh = work.invented("new.bin", b"a new object in read-only mode");
+    let mount = work
+        .root
+        .join("volumes")
+        .join("vault")
+        .display()
+        .to_string();
+    let destination = work.root.join("out").join("back.out").display().to_string();
+    let changes = [
+        ("/v1/offer", json!({ "path": fresh.display().to_string() })),
+        ("/v1/volumes/attach", json!({ "path": mount })),
+        (
+            "/v1/fetch",
+            json!({ "items": [{ "object": kept[0].0, "destination": destination }] }),
+        ),
+        (
+            "/v1/retention/set",
+            json!({ "object": kept[0].0, "until_ms": 1, "person": "tester" }),
+        ),
+        (
+            "/v1/removals/request",
+            json!({ "object": kept[0].0, "cause": { "kind": "end_of_retention" }, "approvers": ["anna"] }),
+        ),
+    ];
+    for (n, (path, body)) in changes.iter().enumerate() {
+        let (status, answer) = work.call("POST", path, Some((&format!("ro-{n}"), body)));
+        assert_eq!(status, 409, "{path}: {answer}");
+        assert_eq!(answer["error"]["code"], "read_only", "{path}: {answer}");
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    assert_eq!(work.file_list(), before, "nothing on any place changed");
+    let off = json!({ "on": false, "person": "tester", "reason": "done" });
+    let (status, answer) = work.call("POST", "/v1/read_only", Some(("off", &off)));
+    assert_eq!(status, 200, "{answer}");
+    let (_, status_now) = work.call("GET", "/v1/status", None);
+    assert_eq!(status_now["state"], "running", "{status_now}");
+    work.stop();
+}
+
 fn wait_file(path: &std::path::Path) {
     let started = std::time::Instant::now();
     while !path.exists() {

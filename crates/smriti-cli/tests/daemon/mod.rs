@@ -240,6 +240,19 @@ impl Work {
             .count()
     }
 
+    /// Every file on the places and the volume, with its size and modification time.
+    pub fn file_list(&self) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+        let mut files = files_below(&self.root.join("places"));
+        files.extend(files_below(&self.root.join("volumes")));
+        files
+            .into_iter()
+            .filter_map(|path| {
+                let meta = fs::metadata(&path).ok()?;
+                Some((path, meta.len(), meta.modified().ok()?))
+            })
+            .collect()
+    }
+
     /// True when the volume holds a file with exactly `bytes`.
     pub fn copy_on_volume(&self, bytes: &[u8]) -> bool {
         files_below(&self.root.join("volumes").join("vault"))

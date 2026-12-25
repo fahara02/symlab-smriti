@@ -250,6 +250,7 @@ is final, and a final job never runs again. To try again, queue a new job.
 |---|---|---|---|
 | B | `POST /v1/pause` | `person`, `reason` | `state: paused`. The daemon finishes the wish in hand, then starts no more background work: no new jobs, no routine checks or repairs. Status, query and events still answer. Commands that change the archive (offer, attach, detach, holds, approvals) get `409 paused`. |
 | B | `POST /v1/resume` | `person`, `reason` | `state: running` |
+| B | `POST /v1/read_only` | `on` (bool), `person`, `reason` | `read_only`. A standing mode, unlike a pause: reads are served, every change is refused with `409 read_only`, and the daemon does no work of its own, so nothing on any place changes. `[api] read_only = true` starts the daemon in it; `GET /v1/status` says `state: read_only` |
 | R | `POST /v1/drill` | `seed`, `sample` (count), `destination_place` | a job of kind `drill`. Feature `drill` |
 | R | `POST /v1/views` | `name`, `root`, `select` | a view built by reflink. Feature `views` |
 | R | `POST /v1/share-lock` | `place`, `person`, `reason` | feature `share_lock` |

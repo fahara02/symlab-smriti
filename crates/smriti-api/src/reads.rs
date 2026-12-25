@@ -97,6 +97,9 @@ struct QueryBody {
 impl Worker {
     /// Carries out one command.
     pub(crate) fn carry(&mut self, command: Command, meta: &Meta) -> Result<Value, ApiError> {
+        if self.read_only && command.changes() {
+            return Err(crate::read_only::refusal());
+        }
         match command {
             Command::Status => self.status(),
             Command::Places => Ok(self.places()),
@@ -117,6 +120,7 @@ impl Worker {
             Command::Cancel(body) => self.cancel(body, meta),
             Command::Pause(body) => self.pause(body, meta, true),
             Command::Resume(body) => self.pause(body, meta, false),
+            Command::ReadOnly(body) => self.set_read_only(body, meta),
             Command::Describe(body) => self.describe_place(body, meta),
             Command::GroupDevices(body) => self.group_devices(body, meta),
             Command::VolumeAttach(body) => self.attach_volume(body, meta),
@@ -167,6 +171,7 @@ impl Worker {
         match (self.stop.is_some(), self.engine.is_some(), self.paused) {
             (true, _, _) => "stopped",
             (false, false, _) => "unavailable",
+            _ if self.read_only => "read_only",
             (false, true, true) => "paused",
             (false, true, false) => "running",
         }

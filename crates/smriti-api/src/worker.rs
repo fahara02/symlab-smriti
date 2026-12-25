@@ -146,6 +146,8 @@ pub enum Command {
     Cancel(Value),
     /// `POST /v1/pause`.
     Pause(Value),
+    /// `POST /v1/read_only`.
+    ReadOnly(Value),
     /// `POST /v1/places/describe`.
     Describe(Value),
     /// `POST /v1/devices/group`.
@@ -220,6 +222,7 @@ pub struct Worker {
     pub(crate) stop: Option<Stop>,
     pub(crate) shared: Arc<Shared>,
     pub(crate) paused: bool,
+    pub(crate) read_only: bool,
     pub(crate) attached: Vec<PlaceId>,
     inbox: Receiver<Msg>,
     last_counts: Value,
@@ -233,11 +236,13 @@ pub fn spawn(shared: Arc<Shared>) -> Result<(Sender<Msg>, JoinHandle<()>), Start
     let thread = thread::Builder::new()
         .name("smriti-api-worker".to_owned())
         .spawn(move || {
+            let read_only = shared.config.read_only;
             let mut worker = Worker {
                 engine: None,
                 stop: None,
                 shared,
                 paused: false,
+                read_only,
                 attached: Vec::new(),
                 inbox,
                 last_counts: Value::Null,
@@ -312,7 +317,7 @@ impl Worker {
                     self.shared.stopping.store(true, Ordering::SeqCst)
                 }
             }
-            if !self.paused && !self.stopping() {
+            if !self.paused && !self.read_only && !self.stopping() {
                 self.background();
             }
         }
