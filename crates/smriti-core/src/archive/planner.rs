@@ -157,7 +157,7 @@ fn copy_due(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
 }
 
 /// A place to look at again, once per stay, when the object is below its target and has no
-/// verified copy to repair from: a missing copy, or a place with no record of a copy. A file
+/// verified copy to repair from: a missing or set-aside copy, or a place with no record. A file
 /// that came back (an old disk) or whose facts were lost in a crash is found only by a check.
 fn missing_to_recheck(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
     let values = st.settings.values();
@@ -177,7 +177,7 @@ fn missing_to_recheck(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
         .filter(|place| {
             matches!(
                 entry.record.copy_at(*place),
-                None | Some(CopyState::Missing { .. })
+                None | Some(CopyState::Missing { .. } | CopyState::SetAside)
             )
         })
         .find(|place| usable(st, entry, *place) && !entry.rechecked.contains(place))

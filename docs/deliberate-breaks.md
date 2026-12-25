@@ -2,14 +2,16 @@
 
 A test that never fails proves little. For each guarantee, the core was broken once on purpose,
 in a throwaway copy on the build machine, and the guarantee's attack file was run against it
-(release build). Each change below made the named tests fail; the real source was never changed.
+(release build). Each change below made the named tests fail; the real source was never changed. The table
+was run again after the narrow-field fault was added (commit `5aadec8`) with the same results.
 Paths are under `crates/smriti-core/src/`, tests under `crates/smriti-core/tests/guarantees/`.
 The exact change is also written at the end of each attack file, under "Deliberate break".
 
 | # | Guarantee | Change to the core | Caught by (failed / tests in the file) |
 |---|---|---|---|
 | 1 | No silent loss | `model/object.rs`: a check that finds a copy missing drops its copy record | `no_silent_loss.rs`: `files_damaged_removed_and_hidden_at_random_never_drop_an_entry_or_a_copy_record` ("a copy record vanished"), `a_missing_copy_is_revived_only_by_a_check_that_began_later` (2 of 4) |
-| 2 | Accepted means durable | `archive/writing.rs`: the receipt is given when the file is published (before the folder flush, read-back and commit) | `accepted_means_durable.rs`: `the_receipt_comes_only_after_every_step_of_the_recipe_and_the_commit`, `a_crash_after_any_step_of_a_run_leaves_no_receipt_without_durable_bytes` (2 of 4) |
+| 2 | Accepted means durable | `archive/writing.rs`: the receipt is given when the file is published (before the folder flush, read-back and commit) | `accepted_means_durable.rs`: `the_receipt_comes_only_after_every_step_of_the_recipe_and_the_commit` ("receipt before its record was committed"), `a_crash_after_any_step_of_a_run_leaves_no_receipt_without_durable_bytes`, `a_place_that_silently_cuts_one_kind_short_gives_no_receipt_and_no_counted_copy`, `copies_cut_short_after_they_were_counted_are_found_by_the_scrub_and_repaired_elsewhere` ("receipt ... before the recipe ended") (4 of 6) |
+| 1, 2 | No silent loss; accepted means durable (a place that silently cuts one kind of object short) | `archive/writing.rs`: trust the place's answer and skip the read-back: a flushed folder counts as stored | `accepted_means_durable.rs`: `a_place_that_silently_cuts_one_kind_short_gives_no_receipt_and_no_counted_copy` ("seed 21: receipt for object 5 at place 1 before the recipe ended"), `copies_cut_short_after_they_were_counted_are_found_by_the_scrub_and_repaired_elsewhere` ("seed 22: receipt ... before the recipe ended"), `the_receipt_comes_only_after_every_step_of_the_recipe_and_the_commit` ("receipt before read back"), `a_crash_after_any_step_of_a_run_leaves_no_receipt_without_durable_bytes` (4 of 6); `no_silent_loss.rs`: `files_damaged_removed_and_hidden_at_random_never_drop_an_entry_or_a_copy_record` (1 of 4) |
 | 3 | The original is never replaced | `archive/writing.rs`: a publish mismatch (a name with other bytes) is taken as the copy stored | `original_never_replaced.rs`: `a_mismatch_is_recorded_as_damage_never_as_a_copy`, `foreign_bytes_under_the_name_are_kept_aside_and_never_written_over` (2 of 3) |
 | 4 | Copies counted by what fails together | `ledger/count.rs`: copies are counted per volume (folder) whatever the counting level | `copies_counted_by_domain.rs`: `two_folders_on_one_disk_count_once_at_the_device_level`, `repair_fills_distinct_devices_and_never_a_second_folder_on_one_disk` (2 of 6) |
 | 5 | Removal needs proof | `archive/removal.rs`: witnesses are never held | `removal_needs_proof.rs`: `two_engines_racing_to_remove_never_leave_fewer_copies_than_the_rule` ("leaves 1 devices"), `a_removal_runs_with_held_and_freshly_checked_witnesses_inside_their_holds`, `a_holder_restart_makes_its_hold_unknown_and_the_removal_waits_for_a_fresh_one` (3 of 7) |
@@ -42,6 +44,16 @@ the default run:
   lost its last named copy (the bytes were kept aside, never deleted). Now a mismatch leads to a
   check of the file there, and only damage seen by the archive in the same stay lets a file be
   moved aside (seed 133).
+- **A set-aside slot was never looked at again.** An old disk brought a sound file back into a
+  slot whose damaged file had been moved aside, while the only other copy became unreadable.
+  Set-aside slots are now checked again, like missing ones, when no verified copy is left
+  (seed 493).
+- **A file left under an offered object's name blocked its acceptance for ever.** A place with
+  a field too narrow for one kind of object had left cut-short files under the object's name at
+  every place; an offered object gave each place up on the name mismatch, so after the field was
+  repaired the object could never be accepted. The index has no copy of an offered object, so the
+  file there is now moved aside (kept) and the name written (seed 4, after the narrow-field fault
+  was added).
 - **Scans fetched the same objects again and again.** The repair scan started from the top with a
   small queue and the check scan returned copies at places that were away. The scan wish now names
   the attached places, and the index returns only objects a wish could help.

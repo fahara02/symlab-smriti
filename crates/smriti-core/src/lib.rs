@@ -126,8 +126,9 @@ pub fn wants_repair_scan(
     let verified_here = |copy: &&CopyRecord| {
         present(copy.place) && matches!(copy.state, CopyState::Verified { .. })
     };
-    let missing_here =
-        |copy: &&CopyRecord| present(copy.place) && matches!(copy.state, CopyState::Missing { .. });
+    let missing_here = |copy: &&CopyRecord| {
+        present(copy.place) && matches!(copy.state, CopyState::Missing { .. } | CopyState::SetAside)
+    };
     if !record.copies.iter().any(|copy| verified_here(&copy)) {
         let unrecorded = at_places
             .iter()
