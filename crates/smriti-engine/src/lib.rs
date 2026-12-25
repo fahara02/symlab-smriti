@@ -16,7 +16,8 @@
 //!   shows what a choice would do, and [`resolve`] carries it out in the journal files, keeping
 //!   every byte, and records who decided, why and when;
 //! - the index is a cache: every record, folded from the facts the core commits, kept encoded
-//!   in memory and written to a file; [`rebuild_index`] makes it again from the places' journals.
+//!   in sorted pages on disk with a bounded table in memory and a bounded page cache, and
+//!   written to a file on close; [`rebuild_index`] makes it again from the places' journals.
 //!
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
@@ -28,17 +29,22 @@ mod conflicts;
 mod copies;
 mod decisions;
 mod engine;
+mod entries;
 mod error;
 mod home;
 mod ids;
 mod index;
 mod journal;
 mod kinds;
+mod labelling;
+mod pages;
 mod pickup;
 mod plan;
+mod query;
 mod rebuild;
 mod report;
 mod resolve;
+mod status;
 mod words;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
@@ -51,10 +57,16 @@ pub use conflicts::{Conflict, FactView, ReadingView, conflict_id};
 pub use decisions::{Choice, DECISIONS_FOLDER, DecisionRecord, choice_name};
 pub use error::ResolveError;
 pub use ids::Sha256Chain;
-pub use index::Index;
+pub use index::{Index, IndexLimits, ScanRequest, ScanRule};
 pub use journal::{JOURNAL_ASIDE_FOLDER, JOURNAL_FOLDER, record_key};
 pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
+pub use labelling::label_history;
 pub use pickup::Offer;
+pub use query::{
+    BelowRow, GROUPS_MAX_DEFAULT, LabelRow, LossRow, OldestRow, Protection, QueryError, QueryRule,
+    protection,
+};
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
 pub use resolve::{Decider, Preview, RecordRef, Resolution, conflicts, preview, resolve};
+pub use status::ThreeTwoOneTotals;

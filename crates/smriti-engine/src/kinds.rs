@@ -25,7 +25,8 @@ pub enum ConflictKind {
     WithdrawalAgainstLink,
     /// One reading records a removal (or its witness) that another does not.
     RemovalAgainstOther,
-    /// Sound readings differ in what machines saw: copies stored, checks, acceptances, moments.
+    /// Sound readings differ in what machines saw (copies stored, checks, acceptances, moments)
+    /// or in declarations and labels, which cannot be given again as a person's decision.
     ObservationsDiffer,
     /// The places agree on the record, but it does not follow its writer's record before it:
     /// two engines wrote under one writer id.
@@ -173,6 +174,9 @@ fn nature(fact: &Fact) -> Nature {
         Fact::Removed { .. } | Fact::Witnessed { .. } => Nature::Removal,
         Fact::DomainDeclared(_)
         | Fact::PlaceDeclared(_)
+        | Fact::PlaceDescribed(_)
+        | Fact::DevicesGrouped(_)
+        | Fact::Labelled(_)
         | Fact::Accepted { .. }
         | Fact::Stored { .. }
         | Fact::Checked { .. }
@@ -216,6 +220,9 @@ fn corrections_kind(differing: &[&Fact]) -> ConflictKind {
             | Fact::RemovalApproved { .. }
             | Fact::DomainDeclared(_)
             | Fact::PlaceDeclared(_)
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_)
             | Fact::Accepted { .. }
             | Fact::Stored { .. }
             | Fact::Checked { .. }

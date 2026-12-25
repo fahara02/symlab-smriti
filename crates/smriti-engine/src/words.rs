@@ -64,6 +64,15 @@ fn kind_of(fact: &Fact) -> (&'static str, Option<PlaceId>, String) {
     match fact {
         Fact::DomainDeclared(node) => ("domain declared", None, format!(" (node {})", node.node.0)),
         Fact::PlaceDeclared(place) => ("place declared", Some(place.place), String::new()),
+        Fact::PlaceDescribed(attributes) => {
+            ("place described", Some(attributes.place), String::new())
+        }
+        Fact::DevicesGrouped(_) => ("devices grouped", None, String::new()),
+        Fact::Labelled(change) => (
+            "labels changed",
+            None,
+            format!(": {} set, {} unset", change.set.len(), change.unset.len()),
+        ),
         Fact::Accepted { .. } => ("accepted", None, String::new()),
         Fact::Stored { place, .. } => ("copy stored", Some(*place), String::new()),
         Fact::Checked { place, outcome, .. } => {
