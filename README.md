@@ -1,13 +1,53 @@
 # Symlab Smriti
 
-Smriti ("what is remembered") is an archive engine that keeps files safe for decades across places
-that each fail: a server folder, a small box, an object store, a disk in a drawer. This repository
-holds the first code: `smriti-core`, the engine's decisions as a pure state machine, with its attack
-tests and a seeded simulator. The places themselves (`smriti-store`) and how files lie on them
-(`smriti-layout`) are in their own crates. The plan is in [DESIGN.md](DESIGN.md), the sources
-behind it in [RESEARCH.md](RESEARCH.md).
+[![crates.io](https://img.shields.io/crates/v/smriti-core.svg)](https://crates.io/crates/smriti-core)
+[![docs.rs](https://img.shields.io/docsrs/smriti-core)](https://docs.rs/smriti-core)
+[![CI](https://github.com/fahara02/symlab-smriti/actions/workflows/ci.yml/badge.svg)](https://github.com/fahara02/symlab-smriti/actions/workflows/ci.yml)
+[![MIT licence](https://img.shields.io/badge/license-MIT-16100f)](LICENSE)
+
+Smriti (স্মৃতি, "what is remembered") is an archive engine that keeps files safe for decades across
+places that each fail: a server folder, a small box, an object store, a disk in a drawer. Disks
+die, flushes lie, people restore old backups and delete by hand; an archive that only copies files
+around loses them quietly. Smriti decides every step as a pure state machine that can be attacked
+with those faults, seed by seed, and gives a receipt only when a file is really safe.
+
+- `smriti-core`: the engine's decisions as a pure state machine, with its attack tests and a
+  seeded simulator.
+- `smriti-store`: places where copies live, written create-only, and the contract every place
+  must pass.
+- `smriti-layout`: how files lie on a place, natively or in an existing tree adopted as it is.
+
+The plan is in [DESIGN.md](DESIGN.md), the sources behind it in [RESEARCH.md](RESEARCH.md). The
+documents as pages: <https://fahara02.github.io/symlab-smriti/>.
 
 Not certified; no claim of compliance with any standard.
+
+## Install
+
+```toml
+[dependencies]
+smriti-core = "1"
+smriti-store = "1"
+smriti-layout = "1"
+```
+
+Or `cargo add smriti-core smriti-store smriti-layout`. Rust 1.85 or newer.
+
+## Not built, not proven in 1.0.0
+
+Said plainly, so nobody relies on what is not there:
+
+- **No real installation yet.** Everything here was tested on invented data and in the simulator
+  only, never on a real archive.
+- **The S3-compatible place is not built**, nor the removable-volume place. The folder place is
+  the only place.
+- **Reflink clone success is not proven.** Every file system on the build machine refused it, as
+  expected; the refusal path is tested, the success path has never run.
+- **Not built:** comparing and moving between two engines (`smriti-sync`), the program and daemon
+  (`smriti-cli`), the C interface (`smriti-ffi`), encryption per place, Reed-Solomon parity on
+  removable disks, views for people built by reflink, and the restore drill.
+  [DESIGN.md](DESIGN.md) describes them as plans.
+- **Windows:** the tests have not yet run on Windows; CI is the first place they will.
 
 ## What the core does
 
