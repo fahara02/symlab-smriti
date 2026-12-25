@@ -187,7 +187,8 @@ impl Fact {
             | Fact::Removed { .. }
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
-            | Fact::Labelled(_) => None,
+            | Fact::Labelled(_)
+            | Fact::Governance(_) => None,
         }
     }
 
