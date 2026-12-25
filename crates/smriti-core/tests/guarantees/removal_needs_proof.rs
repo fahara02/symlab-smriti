@@ -568,3 +568,52 @@ fn a_copy_another_removal_counts_on_as_its_witness_is_not_removed_until_that_rem
         "removal B starts once removal A has ended"
     );
 }
+
+// covers: REQ-REMOVE-009
+#[test]
+fn a_hold_taken_again_needs_a_fresh_check_before_the_removal() {
+    let mut bench = three_copies(five_places());
+    approve(&mut bench, 1);
+    run_except(&mut bench, 400, is_remove);
+    assert!(
+        bench.pending.iter().any(|wish| is_remove(&wish.kind)),
+        "asked"
+    );
+    // The holder restarts: its hold is unknown, and the old check must not count again.
+    bench.boot = 2;
+    let _restart = bench.attach(place(3));
+    let mut fresh_hold = false;
+    let mut checked_after_fresh_hold = false;
+    for _ in 0..400 {
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        match wish.kind {
+            WishKind::Hold { place, .. } if place == support::setup::place(3) => {
+                fresh_hold = true;
+                checked_after_fresh_hold = false;
+            }
+            WishKind::Check { place, .. } if place == support::setup::place(3) && fresh_hold => {
+                checked_after_fresh_hold = true;
+            }
+            WishKind::Remove { .. } => {
+                assert!(fresh_hold, "the removal waited for a fresh hold");
+                assert!(
+                    checked_after_fresh_hold,
+                    "the witness was checked again after its hold was taken again"
+                );
+                return;
+            }
+            _ => {}
+        }
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+    }
+    panic!("the removal never came back");
+}

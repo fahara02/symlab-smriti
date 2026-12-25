@@ -1,7 +1,7 @@
 //! The checks every step of the simulator must pass, one or more per guarantee, and the final
 //! checks after the calm end. A failure names the seed.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use smriti_core::*;
 
@@ -268,6 +268,31 @@ impl World {
         })
     }
 
+    /// No Remove rests on a witness check from before the witness's hold: at every Remove wish,
+    /// every place that granted a hold on the object since this removal was approved, and whose
+    /// hold still runs, was checked by a check asked after that hold was granted. Judged from
+    /// the wishes and answers the stores saw, never from the archive's own state.
+    pub fn check_witnesses_checked_after_their_holds(&mut self, object: ObjectId, place: PlaceId) {
+        let Some(&since) = self.witnessing_record.approved.get(&(object, place)) else {
+            return;
+        };
+        let now = self.now;
+        let seed = self.cfg.seed;
+        let record = &self.witnessing_record;
+        for (&(held_object, witness), &(granted, until)) in &record.granted {
+            if held_object != object || witness == place || granted < since || until <= now {
+                continue;
+            }
+            let checked = record.checked.get(&(object, witness)).copied();
+            assert!(
+                checked.is_some_and(|asked| asked > granted),
+                "seed {seed}: Remove of {object:?} at {place:?} rests on witness {witness:?}, \
+                 not checked after its hold was granted at {granted} (last check asked at \
+                 {checked:?})"
+            );
+        }
+    }
+
     /// The index rebuilt from the journals in the files alone, up to the writer's head.
     pub fn rebuilt_index(&self) -> Index {
         let archive = self.archive.as_ref().unwrap();
@@ -431,4 +456,49 @@ impl World {
 
 fn check(draft: &SettingsDraft) -> Settings {
     super::setup::check(draft)
+}
+
+/// What the stores saw of holds and checks, and when a person approved each removal.
+#[derive(Debug, Default)]
+pub struct WitnessRecord {
+    /// Hold and check wishes not yet answered: (is a hold, object, place, asked at, duration).
+    asked: BTreeMap<WishId, (bool, ObjectId, PlaceId, u64, u64)>,
+    /// The latest hold granted at each place: (granted at, runs until).
+    pub granted: BTreeMap<(ObjectId, PlaceId), (u64, u64)>,
+    /// When the latest good check of each copy was asked.
+    pub checked: BTreeMap<(ObjectId, PlaceId), u64>,
+    /// When a person approved removing each copy.
+    pub approved: BTreeMap<(ObjectId, PlaceId), u64>,
+}
+
+impl WitnessRecord {
+    /// Notes a hold or check wish as it leaves.
+    pub fn asked(&mut self, wish: &Wish, now: u64) {
+        let entry = match wish.kind {
+            WishKind::Hold {
+                place,
+                object,
+                duration,
+            } => (true, object, place, now, duration.0),
+            WishKind::Check { place, object } => (false, object, place, now, 0),
+            _ => return,
+        };
+        let _earlier = self.asked.insert(wish.id, entry);
+    }
+
+    /// Notes a granted hold or a good check as its answer arrives.
+    pub fn answered(&mut self, wish: WishId, answer: &WishAnswer, now: u64) {
+        let Some((hold, object, place, asked, duration)) = self.asked.remove(&wish) else {
+            return;
+        };
+        match answer {
+            WishAnswer::Held { .. } if hold => {
+                let _earlier = self.granted.insert((object, place), (now, now + duration));
+            }
+            WishAnswer::Hashed(found) if !hold && *found == object => {
+                let _earlier = self.checked.insert((object, place), asked);
+            }
+            _ => {}
+        }
+    }
 }

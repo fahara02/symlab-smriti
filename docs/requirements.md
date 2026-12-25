@@ -48,6 +48,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-REMOVE-006 | Two removals that race at places that hold never leave fewer copies than the rule. |
 | REQ-REMOVE-007 | No Remove wish leaves before every fact it rests on (the approval, the witnesses, the witness copies as checked) is durable in the journal: a power cut at that moment never leaves a copy gone without the journal saying why. Proved by a directed test that holds back the journal's answers, and in the simulator at every Remove wish against the durable journal records in the files (not the archive's own counter). |
 | REQ-REMOVE-008 | A copy that an open removal counts on as its witness (journaled, at a place that cannot hold) is not removed while that removal is open; its own removal starts only once the other has ended. Proved by a directed test, and in the simulator, where a person now and then approves removing a witness copy, with crashes in between, judged by the copy count after every removal. |
+| REQ-REMOVE-009 | A witness whose hold was lost (a holder restart, a hold run out) and taken again counts only after a check that began after the new hold: no Remove rests on a check from before it. Proved by a directed test, and in the simulator at every Remove wish: every place holding the object was checked after its latest hold began, by the stores' own record. |
 
 ## 6 The files are enough
 | Id | Requirement |

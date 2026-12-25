@@ -272,6 +272,8 @@ pub struct World {
     pub journal_wishes: BTreeSet<WishId>,
     /// True while the archive takes the answer to a journal append.
     pub journal_answer: bool,
+    /// Holds granted, checks asked and answered, approvals: to judge every Remove.
+    pub witnessing_record: super::checks::WitnessRecord,
     pub rebuild_checks: u64,
     pub trace: bool,
     /// Removals the world expects a stop for (attack tests).
@@ -330,6 +332,7 @@ impl World {
             removal_wishes: BTreeMap::new(),
             journal_wishes: BTreeSet::new(),
             journal_answer: false,
+            witnessing_record: super::checks::WitnessRecord::default(),
             rebuild_checks: 0,
             trace: std::env::var("SMRITI_TRACE").is_ok(),
             stops_allowed: false,
@@ -662,6 +665,11 @@ impl World {
             };
             Decision::ApproveRemoval { object, place }
         };
+        if let Decision::ApproveRemoval { object, place } = decision {
+            self.witnessing_record
+                .approved
+                .insert((object, place), self.now);
+        }
         self.step(Command::Decide(decision));
     }
 
@@ -722,6 +730,7 @@ impl World {
         for wish in &step.wishes {
             if let WishKind::Remove { place, object, .. } = wish.kind {
                 self.check_removal_rests_on_durable_facts(object, place);
+                self.check_witnesses_checked_after_their_holds(object, place);
             }
         }
         for wish in step.wishes.clone() {
@@ -805,6 +814,7 @@ impl World {
         if matches!(wish.kind, WishKind::AppendJournal { .. }) {
             self.journal_wishes.insert(wish.id);
         }
+        self.witnessing_record.asked(&wish, self.now);
         match &wish.kind {
             WishKind::Forget { wish: forgotten } => {
                 self.removal_wishes.remove(forgotten);
@@ -880,6 +890,7 @@ impl World {
             return;
         }
         self.journal_answer = self.journal_wishes.remove(&wish);
+        self.witnessing_record.answered(wish, &answer, self.now);
         let step = self.step(Command::Answer { wish, answer });
         self.journal_answer = false;
         if doubled {
