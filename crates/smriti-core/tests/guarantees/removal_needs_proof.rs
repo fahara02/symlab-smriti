@@ -452,12 +452,17 @@ fn is_append(kind: &WishKind) -> bool {
 fn no_remove_leaves_before_the_facts_it_rests_on_are_durable() {
     let mut bench = three_copies(five_places());
     approve(&mut bench, 1);
-    // Every wish is answered well, except that the journal's answers are held back: the
-    // witnesses are held and checked, the facts wait.
+    // Every wish is answered well; from the first hold on, the journal's answers are held
+    // back: the witnesses are held and checked, and the facts of their checks wait.
     let mut held: Vec<PlaceId> = Vec::new();
     let mut checked_after_hold: Vec<PlaceId> = Vec::new();
     for _ in 0..400 {
-        let Some(index) = bench.pending.iter().position(|wish| !is_append(&wish.kind)) else {
+        let holding_back = !held.is_empty();
+        let Some(index) = bench
+            .pending
+            .iter()
+            .position(|wish| !(holding_back && is_append(&wish.kind)))
+        else {
             break;
         };
         let wish = bench.pending[index].clone();
