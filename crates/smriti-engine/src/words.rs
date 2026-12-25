@@ -76,14 +76,11 @@ fn kind_of(fact: &Fact) -> (&'static str, Option<PlaceId>, String) {
         Fact::Accepted { .. } => ("accepted", None, String::new()),
         Fact::Governance(_) => ("governance decision", None, String::new()),
         Fact::Stored { place, .. } => ("copy stored", Some(*place), String::new()),
-        Fact::Checked { place, outcome, .. } => {
-            let outcome = match outcome {
-                CheckOutcome::Intact => "intact",
-                CheckOutcome::Damaged => "damaged",
-                CheckOutcome::Missing => "missing",
-            };
-            ("check outcome", Some(*place), format!(": {outcome}"))
-        }
+        Fact::Checked { place, outcome, .. } => (
+            "check outcome",
+            Some(*place),
+            format!(": {}", outcome_word(*outcome)),
+        ),
         Fact::SetAside { place, .. } => ("damaged copy set aside", Some(*place), String::new()),
         Fact::Linked { derived_from, .. } => (
             "correction of origin",
@@ -100,11 +97,16 @@ fn kind_of(fact: &Fact) -> (&'static str, Option<PlaceId>, String) {
         Fact::Witnessed { witness, .. } => ("witness of a removal", Some(*witness), String::new()),
         Fact::Removed { place, .. } => ("removal", Some(*place), String::new()),
         Fact::Corrected(fix) => ("superseded", None, format!(": by {}", short(&fix.by.0))),
-        Fact::CorrectionRevoked(fix) => (
-            "reinstated",
-            None,
-            format!(": no longer superseded by {}", short(&fix.by.0)),
-        ),
+        Fact::CorrectionRevoked(fix) => ("reinstated", None, format!(": was {}", short(&fix.by.0))),
+    }
+}
+
+/// A check's outcome in a word.
+const fn outcome_word(outcome: CheckOutcome) -> &'static str {
+    match outcome {
+        CheckOutcome::Intact => "intact",
+        CheckOutcome::Damaged => "damaged",
+        CheckOutcome::Missing => "missing",
     }
 }
 
