@@ -39,23 +39,26 @@ smriti-store = "1"
 smriti-layout = "1"
 ```
 
-Or `cargo add smriti-core smriti-store smriti-layout`. Rust 1.85 or newer.
+Or `cargo add smriti-core smriti-store smriti-layout`. Rust 1.88 or newer.
 
 ## Not built, not proven in 1.0.0
 
 Said plainly, so nobody relies on what is not there:
 
-- **No real installation yet.** Everything here was tested on invented data and in the simulator
-  only, never on a real archive.
-- **The S3-compatible place is not built**, nor the removable-volume place. The folder place is
-  the only place.
-- **Reflink clone success is not proven.** Every file system on the build machine refused it, as
-  expected; the refusal path is tested, the success path has never run.
-- **Not built:** comparing and moving between two engines (`smriti-sync`), the program and daemon
-  (`smriti-cli`), the C interface (`smriti-ffi`), encryption per place, Reed-Solomon parity on
-  removable disks, views for people built by reflink, and the restore drill.
-  [DESIGN.md](DESIGN.md) describes them as plans.
+- **No real installation yet.** Everything here was tested on invented data, in the simulator
+  and in the acceptance suite against the daemon, never on a real archive.
+- **Reflink clone success is proven on XFS only** (a loop-mounted image); Btrfs clones and the
+  views built by reflink on a real share have not been tried.
+- **Not built:** intake from a drop folder, take-back and export (planned for 1.1); the C
+  interface (`smriti-ffi`); Reed-Solomon parity on removable disks; and the control API's
+  reserved endpoints (labels, at-risk, policy, retention, certificates, views, drill, health,
+  telemetry, the event stream over SSE and others), which answer `not_built` naming their
+  feature; `GET /v1/status` lists what is built.
+- **aarch64** is checked (it compiles) but has not been linked or run on such a machine.
 - **Windows:** the tests have not yet run on Windows; CI is the first place they will.
+- **One exception to the witness rule, by design:** a removal at the end of an object's
+  retention, approved by the people the policy asks for with every copy reachable, takes every
+  copy and so has no witnesses; the decision is its proof.
 
 ## What the core does
 
@@ -213,6 +216,21 @@ stream a host follows from a stored cursor across restarts of either side. The w
 with what 1.0.0 builds and what is reserved, is [docs/control-api.md](docs/control-api.md); a
 small Go client is in [docs/control-api-go-client.md](docs/control-api-go-client.md).
 
+`smriti run` serves it when the configuration file has an `[api]` table:
+
+```toml
+[api]
+socket = "api.sock"          # or: port = 0, loopback TCP on a port the system chooses
+token_file = "api.token"     # made by the operator, mode 0600
+offer_roots = ["incoming"]   # folders offered files may be read from
+fetch_roots = ["restored"]   # folders fetched files may be written to
+```
+
+The acceptance suite (`crates/smriti-cli/tests/acceptance.rs`) runs the program this way and
+attacks it as an operator's acceptance asks: hard kills during intake and during jobs, copies
+deleted or damaged by hand, the home folder deleted, disks that turn out to be one device, and
+removals asked without their proof.
+
 Places also declare their medium and whether they are kept offline, and several disks can be
 declared one device; the engine gives the 3-2-1 picture of each object and of the archive.
 Objects carry opaque labels, and queries count by label and protection, list the objects a lost
@@ -294,7 +312,7 @@ records, signed, whether it equals the live index byte for byte.
 
 ## Building
 
-Rust 1.85 or newer. `cargo xtask check` runs the formatting check, clippy with every warning an
+Rust 1.88 or newer. `cargo xtask check` runs the formatting check, clippy with every warning an
 error, all tests, and the code standard's own checks (file size, line width, names, layers,
 recursion, deviations, requirement trace). `cargo xtask trace` prints which test covers which
 requirement. The simulator runs 100 seeds by default; `SMRITI_SEEDS=10000` runs more,
