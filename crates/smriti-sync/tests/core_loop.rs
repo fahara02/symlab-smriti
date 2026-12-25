@@ -13,7 +13,13 @@
     clippy::cognitive_complexity,
     clippy::wildcard_enum_match_arm,
     missing_docs,
-    unused_results
+    unused_results,
+    clippy::let_underscore_must_use,
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::print_stdout,
+    clippy::float_arithmetic
 )]
 
 mod support;

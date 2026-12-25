@@ -6,7 +6,15 @@
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
     missing_docs,
-    unused_results
+    unused_results,
+    clippy::too_many_lines,
+    clippy::let_underscore_must_use,
+    clippy::cognitive_complexity,
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    clippy::type_complexity,
+    clippy::print_stdout,
+    clippy::float_arithmetic
 )]
 
 mod support;

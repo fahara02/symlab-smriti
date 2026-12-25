@@ -18,7 +18,11 @@
     clippy::cognitive_complexity,
     clippy::float_arithmetic,
     missing_docs,
-    unused_results
+    unused_results,
+    clippy::let_underscore_must_use,
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    clippy::type_complexity
 )]
 
 mod support;
@@ -204,12 +208,19 @@ fn two_engines_converge_over_a_slow_line_with_cuts() {
         totals.4 += o.line;
         peak = peak.max(o.compare_peak);
         println!(
-            "seed {seed:>3}: d {:>5}, cells {:>5}, compare bytes {:>7}, compare heap peak {:>8}, pieces {:>9}/{:>9} needed, line {:>9}, asked again {}",
+            concat!(
+                "seed {seed:>3}: d {:>5}, cells {:>5}, compare bytes {:>7}, ",
+                "compare heap peak {:>8}, pieces {:>9}/{:>9} needed, line {:>9}, asked again {}"
+            ),
             o.d, o.cells, o.compare_bytes, o.compare_peak, o.sent, o.needed, o.line, o.asked_again
         );
     }
     println!(
-        "SIM_SYNC_LINE: differences {}, compare bytes {} ({:.1} per difference), piece bytes {} sent for {} needed ({:.3}), line bytes {}, worst cells per difference {:.2}, compare heap peak {} bytes",
+        concat!(
+            "SIM_SYNC_LINE: differences {}, compare bytes {} ({:.1} per difference), ",
+            "piece bytes {} sent for {} needed ({:.3}), line bytes {}, ",
+            "worst cells per difference {:.2}, compare heap peak {} bytes"
+        ),
         totals.0,
         totals.1,
         totals.1 as f64 / totals.0.max(1) as f64,
@@ -251,7 +262,10 @@ fn a_million_objects_compare_in_bounded_memory() {
         assert!(heap < 16 * 1024 * 1024, "heap {heap}");
         assert!(report.stats.cells_taken <= 2 * d + 8);
         println!(
-            "MILLION: N 1000000 d {d}: cells to decode {} ({:.2}/d), cells sent {}, line bytes {} ({:.0}/d), heap peak {} bytes, passes {}, {:.1} s",
+            concat!(
+                "MILLION: N 1000000 d {d}: cells to decode {} ({:.2}/d), cells sent {}, ",
+                "line bytes {} ({:.0}/d), heap peak {} bytes, passes {}, {:.1} s"
+            ),
             report.stats.cells_taken,
             report.stats.cells_taken as f64 / d as f64,
             report.teller.cells_sent,

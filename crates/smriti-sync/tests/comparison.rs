@@ -14,7 +14,11 @@
     clippy::wildcard_enum_match_arm,
     clippy::float_arithmetic,
     missing_docs,
-    unused_results
+    unused_results,
+    clippy::let_underscore_must_use,
+    clippy::excessive_nesting,
+    clippy::too_many_arguments,
+    clippy::type_complexity
 )]
 
 mod support;
@@ -94,7 +98,10 @@ fn the_cells_on_the_line_follow_the_difference_not_the_archive() {
         let sent = report.teller.cells_sent as f64 / d as f64;
         let bytes = (report.bytes_ab + report.bytes_ba) as f64 / d as f64;
         println!(
-            "N {common:>7} d {d:>5}: cells to decode {taken:.2}/d, cells sent {sent:.2}/d, {bytes:.0} bytes/d, wants {}",
+            concat!(
+                "N {common:>7} d {d:>5}: cells to decode {taken:.2}/d, ",
+                "cells sent {sent:.2}/d, {bytes:.0} bytes/d, wants {}"
+            ),
             report.stats.wants
         );
         // About 1.35 to 1.75 cells per difference decode it (the paper's bound), and the wants

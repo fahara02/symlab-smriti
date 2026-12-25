@@ -3,8 +3,9 @@
 Smriti ("what is remembered") is an archive engine that keeps files safe for decades across places
 that each fail: a server folder, a small box, an object store, a disk in a drawer. This repository
 holds the first code: `smriti-core`, the engine's decisions as a pure state machine, with its attack
-tests and a seeded simulator. The places themselves (`smriti-store`) and how files lie on them
-(`smriti-layout`) are in their own crates. The plan is in [DESIGN.md](DESIGN.md), the sources
+tests and a seeded simulator. The places themselves (`smriti-store`), how files lie on them
+(`smriti-layout`) and the comparison and transfer between two engines (`smriti-sync`) are in their
+own crates. The plan is in [DESIGN.md](DESIGN.md), the sources
 behind it in [RESEARCH.md](RESEARCH.md).
 
 Not certified; no claim of compliance with any standard.
@@ -46,6 +47,19 @@ All numbers from the build machine (2 CPUs, a container), release builds unless 
 The design table estimated 2.8 MB for the core's tables. The measured worst case is 15.8 MB,
 because a window entry is counted with room for 64 copies and four foreign digests; the heap
 actually used in the million-object run was 1.3 MB.
+
+### Sync between two engines (`smriti-sync`)
+
+Rateless IBLT over (object id, state) pairs, then the missing objects in BLAKE3-verified pieces,
+each object checked whole by SHA-256. Release builds on the build machine.
+
+| What | Result |
+|---|---|
+| Cells to decode d differences among 200,000 objects (calm line) | 1.70 per difference at d = 10, 1.40 at 100, 1.34 at 1,000 and 5,000 |
+| Bytes on the line for the comparison (both ways, calm line) | 116 per difference at d = 10, 78 at d = 1,000; 264 bytes in all when nothing differs |
+| 1,000,000 objects, line with drops, repeats and cuts | d = 10: 14 cells, 1,200 bytes, heap peak 1.27 MB; d = 1,000: 1,383 cells (1.38 per difference), 82,917 bytes, heap peak 1.45 MB; d = 5,000: 6,786 cells (1.36), 551,600 bytes, heap peak 2.2 MB |
+| Difference past a 256-cell budget (d = 2,500) | decoded in 15 splits, never more than 256 cells held |
+| Simulation, 24 seeds, slow line that drops (to 15 %), repeats, damages, forges pieces and cuts | SYNC_SIM_LINE |
 
 ## Building
 

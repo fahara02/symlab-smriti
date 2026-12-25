@@ -9,7 +9,11 @@
     missing_docs,
     unused_results
 )]
-#![allow(clippy::wildcard_enum_match_arm)]
+#![allow(
+    clippy::wildcard_enum_match_arm,
+    clippy::too_many_lines,
+    clippy::cognitive_complexity
+)]
 
 use smriti_core::*;
 
