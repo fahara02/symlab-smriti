@@ -14,6 +14,7 @@ use crate::ledger::governance::planner::{
 };
 use crate::model::governance::certificate::{CertificateBody, RemovalCause};
 use crate::model::governance::fact::GovernanceFact;
+use crate::model::governance::object::ViewState;
 use crate::model::governance::selector::LabelLookup;
 use crate::model::governance::words::CalendarMs;
 use crate::model::object::{CopyState, ObjectRecord};
@@ -55,7 +56,7 @@ pub fn dry_run(
     let planned = plan(source, labels, estate, commands)?;
     let mut report = DryRunReport {
         facts: count(planned.facts.len()),
-        copies_removed: count(planned.approvals.len()),
+        copies_removed: count(removed_copies(&planned).len()),
         ..DryRunReport::default()
     };
     let mut left_out = planned.left_out.clone();
@@ -65,6 +66,12 @@ pub fn dry_run(
     touched(source, &planned, &mut report);
     pictures(source, estate, &planned, &mut report);
     Ok(report)
+}
+
+/// The copies the plan removes, now or after the holding area, each once.
+fn removed_copies(planned: &Plan) -> BTreeSet<(ObjectId, crate::base::ids::PlaceId)> {
+    let held = planned.held_for_purge.iter();
+    held.chain(planned.approvals.iter()).copied().collect()
 }
 
 /// A length as a count.
@@ -81,8 +88,7 @@ fn touched(source: &dyn RecordSource, planned: &Plan, report: &mut DryRunReport)
         .iter()
         .fold(0_u64, |sum, object| sum.saturating_add(size(*object)));
     report.bytes_touched = ByteCount(bytes);
-    let freed = planned
-        .approvals
+    let freed = removed_copies(planned)
         .iter()
         .fold(0_u64, |sum, (object, _)| sum.saturating_add(size(*object)));
     report.bytes_freed = ByteCount(freed);
@@ -112,6 +118,14 @@ fn pictures(
         let after = planned.changed.get(&object).unwrap_or(&record);
         report.after.add(after, &after_estate);
     }
+}
+
+/// How a view sees the copy of `record` at `place`: the hook the views read. A view shows a
+/// copy only while it is `Kept`.
+#[must_use]
+pub fn removal_view_state(record: &ObjectRecord, place: crate::base::ids::PlaceId) -> ViewState {
+    let removed = record.copy_at(place) == Some(CopyState::Removed);
+    record.governance.view_state(place, removed)
 }
 
 /// An object whose retention ended.
@@ -169,6 +183,7 @@ pub fn finished_removal(
     journal_head: Option<Link>,
 ) -> Option<CertificateBody> {
     let authorization = record.governance.authorization.as_ref()?;
+    let purge_started_at = record.governance.purge_started?;
     let all_removed = authorization
         .places
         .iter()
@@ -187,6 +202,7 @@ pub fn finished_removal(
         approvers: authorization.approvers.clone(),
         unreachable_override: authorization.unreachable_override.clone(),
         authorized_at: authorization.at,
+        purge_started_at,
         issued_at,
         journal_head,
     })

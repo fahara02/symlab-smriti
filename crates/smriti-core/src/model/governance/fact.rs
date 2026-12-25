@@ -8,6 +8,7 @@ use crate::encoding::writer::{Encode, Encoder};
 use crate::model::governance::certificate::{RemovalAuthorization, SignedCertificate};
 use crate::model::governance::policy::Policy;
 use crate::model::governance::selector::LabelSelector;
+use crate::model::governance::settings::GovernanceKey;
 use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 
 /// What a hold covers: one object, or every object a selector matches.
@@ -49,6 +50,19 @@ pub enum GovernanceFact {
         by: PersonId,
         /// Why.
         reason: Reason,
+    },
+    /// A person changed a governance setting.
+    SettingSet {
+        /// The setting.
+        key: GovernanceKey,
+        /// Its new value.
+        value: u64,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
+        /// When.
+        at: CalendarMs,
     },
     /// A person set a named hold.
     HoldSet {
@@ -92,6 +106,25 @@ pub enum GovernanceFact {
         /// The authorization.
         authorization: RemovalAuthorization,
     },
+    /// A person cancelled an authorized removal while it waited in the holding area: the
+    /// copies are restored to every count and view.
+    RemovalCancelled {
+        /// The object.
+        object: ObjectId,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
+        /// When.
+        at: CalendarMs,
+    },
+    /// The holding area's wait ended and the purge began, its proof checked again.
+    PurgeStarted {
+        /// The object.
+        object: ObjectId,
+        /// When.
+        at: CalendarMs,
+    },
     /// A finished removal's signed certificate. Kept forever.
     CertificateIssued {
         /// The certificate.
@@ -104,7 +137,9 @@ impl GovernanceFact {
     #[must_use]
     pub fn object(&self) -> Option<ObjectId> {
         match self {
-            GovernanceFact::PolicySet { .. } | GovernanceFact::OverrideSetting { .. } => None,
+            GovernanceFact::PolicySet { .. }
+            | GovernanceFact::OverrideSetting { .. }
+            | GovernanceFact::SettingSet { .. } => None,
             GovernanceFact::HoldSet { scope, .. } | GovernanceFact::HoldReleased { scope, .. } => {
                 match scope {
                     HoldScope::Object(object) => Some(*object),
@@ -112,7 +147,9 @@ impl GovernanceFact {
                 }
             }
             GovernanceFact::RetentionSet { object, .. }
-            | GovernanceFact::RemovalAuthorized { object, .. } => Some(*object),
+            | GovernanceFact::RemovalAuthorized { object, .. }
+            | GovernanceFact::RemovalCancelled { object, .. }
+            | GovernanceFact::PurgeStarted { object, .. } => Some(*object),
             GovernanceFact::CertificateIssued { certificate } => Some(certificate.body.object),
         }
     }
@@ -179,6 +216,9 @@ mod tag {
     pub const RETENTION: u8 = 4;
     pub const AUTHORIZED: u8 = 5;
     pub const CERTIFICATE: u8 = 6;
+    pub const SETTING: u8 = 7;
+    pub const CANCELLED: u8 = 8;
+    pub const PURGE: u8 = 9;
 }
 
 /// Writes the fields of a hold fact.
@@ -197,15 +237,8 @@ impl Encode for GovernanceFact {
                 by.encode(out);
                 reason.encode(out);
             }
-            GovernanceFact::OverrideSetting {
-                allowed,
-                by,
-                reason,
-            } => {
-                out.tag(tag::OVERRIDE);
-                out.bool(*allowed);
-                by.encode(out);
-                reason.encode(out);
+            GovernanceFact::OverrideSetting { .. } | GovernanceFact::SettingSet { .. } => {
+                encode_setting_fact(self, out);
             }
             GovernanceFact::HoldSet { .. } | GovernanceFact::HoldReleased { .. } => {
                 encode_hold_fact(self, out);
@@ -213,6 +246,9 @@ impl Encode for GovernanceFact {
             GovernanceFact::RetentionSet { .. }
             | GovernanceFact::RemovalAuthorized { .. }
             | GovernanceFact::CertificateIssued { .. } => encode_object_fact(self, out),
+            GovernanceFact::RemovalCancelled { .. } | GovernanceFact::PurgeStarted { .. } => {
+                encode_purge_fact(self, out);
+            }
         }
     }
 }
@@ -236,9 +272,12 @@ fn encode_hold_fact(fact: &GovernanceFact, out: &mut Encoder) {
         } => (tag::HOLD_RELEASED, name, scope, by, reason, at),
         GovernanceFact::PolicySet { .. }
         | GovernanceFact::OverrideSetting { .. }
+        | GovernanceFact::SettingSet { .. }
         | GovernanceFact::RetentionSet { .. }
         | GovernanceFact::RemovalAuthorized { .. }
-        | GovernanceFact::CertificateIssued { .. } => return,
+        | GovernanceFact::CertificateIssued { .. }
+        | GovernanceFact::RemovalCancelled { .. }
+        | GovernanceFact::PurgeStarted { .. } => return,
     };
     out.tag(found);
     encode_hold(out, (name, scope), by);
@@ -273,9 +312,88 @@ fn encode_object_fact(fact: &GovernanceFact, out: &mut Encoder) {
         }
         GovernanceFact::PolicySet { .. }
         | GovernanceFact::OverrideSetting { .. }
+        | GovernanceFact::SettingSet { .. }
         | GovernanceFact::HoldSet { .. }
-        | GovernanceFact::HoldReleased { .. } => {}
+        | GovernanceFact::HoldReleased { .. }
+        | GovernanceFact::RemovalCancelled { .. }
+        | GovernanceFact::PurgeStarted { .. } => {}
     }
+}
+
+/// Writes a setting changed.
+fn encode_setting_fact(fact: &GovernanceFact, out: &mut Encoder) {
+    if let GovernanceFact::OverrideSetting {
+        allowed,
+        by,
+        reason,
+    } = fact
+    {
+        out.tag(tag::OVERRIDE);
+        out.bool(*allowed);
+        by.encode(out);
+        reason.encode(out);
+    }
+    if let GovernanceFact::SettingSet {
+        key,
+        value,
+        by,
+        reason,
+        at,
+    } = fact
+    {
+        out.tag(tag::SETTING);
+        key.encode(out);
+        out.u64(*value);
+        by.encode(out);
+        reason.encode(out);
+        at.encode(out);
+    }
+}
+
+/// Writes a removal cancelled or a purge begun.
+fn encode_purge_fact(fact: &GovernanceFact, out: &mut Encoder) {
+    match fact {
+        GovernanceFact::RemovalCancelled {
+            object,
+            by,
+            reason,
+            at,
+        } => {
+            out.tag(tag::CANCELLED);
+            object.encode(out);
+            by.encode(out);
+            reason.encode(out);
+            at.encode(out);
+        }
+        GovernanceFact::PurgeStarted { object, at } => {
+            out.tag(tag::PURGE);
+            object.encode(out);
+            at.encode(out);
+        }
+        GovernanceFact::PolicySet { .. }
+        | GovernanceFact::OverrideSetting { .. }
+        | GovernanceFact::SettingSet { .. }
+        | GovernanceFact::HoldSet { .. }
+        | GovernanceFact::HoldReleased { .. }
+        | GovernanceFact::RetentionSet { .. }
+        | GovernanceFact::RemovalAuthorized { .. }
+        | GovernanceFact::CertificateIssued { .. } => {}
+    }
+}
+
+/// Reads the rest of a removal cancelled or a purge begun, whose sub-tag was `found`.
+fn decode_purge(found: u8, input: &mut Decoder<'_>) -> Result<GovernanceFact, DecodeError> {
+    let object = ObjectId::decode(input)?;
+    if found == tag::PURGE {
+        let at = CalendarMs::decode(input)?;
+        return Ok(GovernanceFact::PurgeStarted { object, at });
+    }
+    Ok(GovernanceFact::RemovalCancelled {
+        object,
+        by: PersonId::decode(input)?,
+        reason: Reason::decode(input)?,
+        at: CalendarMs::decode(input)?,
+    })
 }
 
 impl Decode for GovernanceFact {
@@ -286,6 +404,13 @@ impl Decode for GovernanceFact {
                 policy: Policy::decode(input)?,
                 by: PersonId::decode(input)?,
                 reason: Reason::decode(input)?,
+            }),
+            tag::SETTING => Ok(GovernanceFact::SettingSet {
+                key: GovernanceKey::decode(input)?,
+                value: input.u64()?,
+                by: PersonId::decode(input)?,
+                reason: Reason::decode(input)?,
+                at: CalendarMs::decode(input)?,
             }),
             tag::OVERRIDE => Ok(GovernanceFact::OverrideSetting {
                 allowed: input.bool()?,
@@ -302,6 +427,7 @@ impl Decode for GovernanceFact {
                 object: ObjectId::decode(input)?,
                 authorization: RemovalAuthorization::decode(input)?,
             }),
+            found @ (tag::CANCELLED | tag::PURGE) => decode_purge(found, input),
             tag::CERTIFICATE => Ok(GovernanceFact::CertificateIssued {
                 certificate: SignedCertificate::decode(input)?,
             }),

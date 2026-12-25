@@ -177,3 +177,36 @@ places on the build machine.
 | REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
+
+## Governance: placement policy, holds, retention, removal flows (S4–S6)
+
+Pure parts are tested in `crates/smriti-core/tests/guarantees/governance_rules.rs`; the engine
+parts on real folder places in `crates/smriti-engine/tests/governance.rs`; the simulator runs
+named holds and removals at the end of retention in its mix. See [governance.md](governance.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-GOV-001 | The placement policy (ordered rules, each a label selector and a target), the media of places and every named hold are journaled facts; the governance book is rebuilt from the places' journals alone, byte for byte. |
+| REQ-GOV-002 | A dry run of any command set returns the facts it would journal, the objects and bytes it touches, the copies it would remove, the bytes it would free, the objects it would remove everywhere, every object left out with a reason from one closed list, and the 3-2-1 picture before and after. |
+| REQ-GOV-003 | A dry run has no effect: the files of every place and of the engine's folder, the index bytes, the governance book and the journal's head are unchanged; the real run of the same set then does what the dry run reported. |
+| REQ-GOV-004 | A named hold, set by a person with a reason, on one object or on every object a selector matches, refuses the authorization of any removal or leaving of the objects it covers until it is released; a hold released twice, or set twice, is refused. |
+| REQ-GOV-005 | A removal wish for an object a named hold covers is refused at the last moment (by the core for holds on the object, by the engine for holds by selector), whatever approved the removal. |
+| REQ-GOV-006 | Approvers are counted once each: a removal needs the policy's `approvers_min` distinct approvers, and the distinct approvers are recorded, sorted, in the authorization and the certificate. |
+| REQ-GOV-007 | A removal is refused while any copy of the object lies at a place that is not reachable, unless a person's decision (who, why) is given; the copies then left are recorded with the reason `Unreachable`. |
+| REQ-GOV-008 | A place is left only from its rule's moment on, with the copy there reachable, fresh verified copies on at least the rule's number (never fewer than guarantee 5's floor) of distinct other devices, the floor's copies at other sites, one copy at an offline-only place, and every matching rule's target still met without the copy; an offline-only place is never left automatically. |
+| REQ-GOV-009 | A protective rule wins: no object it matches is removed or leaves a place, and a protective rule may not leave a place. |
+| REQ-GOV-010 | A removal at the end of retention removes every copy at a reachable place that is not offline-only, without witnesses; copies at offline-only places are left and recorded with the reason `OfflineOnly`. |
+| REQ-GOV-011 | A certificate (object, size, cause, places removed, copies left, bytes freed, approvers, a person's decision if any, the times, the journal's head) is made only once every authorized place's copy is removed, signed with ed25519 by the host's key, journaled, kept in the object's record, and issued once. |
+| REQ-GOV-012 | A certificate verifies offline from its bytes alone; an edit of any field or of any byte fails verification, and a key other than the trusted one is reported. The same removal signed by the same key gives the same bytes. |
+| REQ-GOV-013 | The certificate key file is refused when it lies inside a place's folder. |
+| REQ-GOV-014 | An object's retention end is set by a person's command, or by the first matching rule (for an object without one) when the policy is applied. |
+| REQ-GOV-015 | The due list holds the objects whose retention ended and that still have a copy, in order of the end, then of the object id, each with whether a hold covers it and whether a removal is authorized. |
+| REQ-GOV-016 | A selector is an AND of terms `key = value` and `key exists`; one with no terms matches every object; keys and values out of their limits are refused. |
+| REQ-GOV-017 | The copies an object wants per level and medium, and its offline and off-site copies, are the most any matching rule wants; the first matching rule gives the retention and the place to leave; the first matching protective rule is found; a policy out of its limits is refused. |
+| REQ-GOV-018 | Governance facts have one canonical encoding and read back as written; a fact whose lists are out of order, repeated or over their limits is refused at the door. |
+| REQ-GOV-019 | With named holds and removals at the end of retention in the simulator's mix, no removal wish is ever given out for an object a named hold covers, as the core knew it. |
+| REQ-GOV-020 | With governance in the simulator's mix, every guarantee still holds after every step, and the index (with each object's governance) rebuilds from the files byte for byte. |
+| REQ-GOV-021 | The setting `allow_unreachable_override` starts false; while it is false a removal that asks to go on without unreachable copies is refused (`GovernError::OverrideNotAllowed`), in a dry run too. Changing it is a journaled decision (who, why), shown by `GovernanceBook::allow_unreachable_override`, and the journal replays to the same setting. |
+| REQ-GOV-022 | Every governance limit and threshold is a named setting (`governance.holds_max`, `governance.approvers_max`, `governance.rules_max`, `governance.picture_copies_min`, `governance.picture_media_min`, `governance.picture_off_site_min`, `governance.allow_unreachable_override`) with a documented default and range; a change is a journaled decision (who, why, when) that takes effect at the next step, a value out of range is a typed refusal, and the journal replays to the same settings. |
+| REQ-GOV-023 | An authorized removal first waits in a holding area for the setting `governance.purge_wait_ms` (default 30 days, live-changeable): its copies stay on disk, out of every count and view (`removal_view_state` gives `HeldForPurge`), and a person may cancel it (journaled), restoring them; once the wait ends, `PurgeDue` begins the purge only if its proof holds again, and the certificate names the approval and purge times. |
+| REQ-GOV-024 | At the purge, guarantee 5's witnesses are held and checked afresh by the core: a witness damaged during the hold refuses the removal until the witnesses are intact again. |

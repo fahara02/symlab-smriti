@@ -15,6 +15,7 @@ use smriti_core::{
     ObjectId, ObjectRecord, PlaceId, PlaceMedia, RecordSource, Refused, RemovalRule,
     SignedCertificate, Step,
 };
+use smriti_core::{GovernanceKey, PersonId, Reason};
 
 use crate::engine::Engine;
 use crate::error::EngineError;
@@ -87,6 +88,28 @@ impl Engine {
     /// The governance book: the policy, the media of places, the named holds.
     pub fn governance(&self) -> &GovernanceBook {
         &self.core.book
+    }
+
+    /// The value of a governance setting in force (`smriti config get <key>`).
+    pub fn governance_setting(&self, key: GovernanceKey) -> u64 {
+        self.core.book.settings().get(key)
+    }
+
+    /// Changes a governance setting by a journaled decision; it takes effect at the next
+    /// step (`smriti config set <key> <value>`).
+    pub fn set_governance_setting(
+        &mut self,
+        (key, value): (GovernanceKey, u64),
+        (by, reason): (PersonId, Reason),
+        today: CalendarMs,
+    ) -> Result<GovernOutcome, GovernanceError> {
+        let command = GovernanceCommand::SetSetting {
+            key,
+            value,
+            by,
+            reason,
+        };
+        self.govern(&[command], today)
     }
 
     /// The places reachable now.

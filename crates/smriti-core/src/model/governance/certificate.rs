@@ -65,6 +65,8 @@ pub struct RemovalAuthorization {
     pub unreachable_override: Option<PersonOverride>,
     /// When it was authorized.
     pub at: CalendarMs,
+    /// The first moment it may be purged: until then the copies wait in the holding area.
+    pub purge_not_before: CalendarMs,
 }
 
 /// The record of a finished removal: everything a later reader needs to know what was removed,
@@ -87,8 +89,10 @@ pub struct CertificateBody {
     pub approvers: Vec<PersonId>,
     /// A person's decision to go on without unreachable copies.
     pub unreachable_override: Option<PersonOverride>,
-    /// When the removal was authorized.
+    /// When the removal was authorized (approved).
     pub authorized_at: CalendarMs,
+    /// When its purge began, after the holding area.
+    pub purge_started_at: CalendarMs,
     /// When the certificate was made.
     pub issued_at: CalendarMs,
     /// The journal's head when it was made.
@@ -209,6 +213,7 @@ impl Encode for RemovalAuthorization {
         out.list(&self.approvers);
         out.option(self.unreachable_override.as_ref());
         self.at.encode(out);
+        self.purge_not_before.encode(out);
     }
 }
 
@@ -221,6 +226,7 @@ impl Decode for RemovalAuthorization {
             approvers: input.ordered_list(|person: &PersonId| person.clone())?,
             unreachable_override: input.option()?,
             at: CalendarMs::decode(input)?,
+            purge_not_before: CalendarMs::decode(input)?,
         })
     }
 }
@@ -236,6 +242,7 @@ impl Encode for CertificateBody {
         out.list(&self.approvers);
         out.option(self.unreachable_override.as_ref());
         self.authorized_at.encode(out);
+        self.purge_started_at.encode(out);
         self.issued_at.encode(out);
         out.option(self.journal_head.as_ref());
     }
@@ -253,6 +260,7 @@ impl Decode for CertificateBody {
             approvers: input.ordered_list(|person: &PersonId| person.clone())?,
             unreachable_override: input.option()?,
             authorized_at: CalendarMs::decode(input)?,
+            purge_started_at: CalendarMs::decode(input)?,
             issued_at: CalendarMs::decode(input)?,
             journal_head: input.option()?,
         })

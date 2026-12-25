@@ -32,7 +32,13 @@ impl GovernanceFact {
                 check_authorization(authorization)
             }
             GovernanceFact::CertificateIssued { certificate } => check_body(&certificate.body),
-            GovernanceFact::RetentionSet { .. } | GovernanceFact::OverrideSetting { .. } => Ok(()),
+            GovernanceFact::RetentionSet { .. }
+            | GovernanceFact::OverrideSetting { .. }
+            | GovernanceFact::RemovalCancelled { .. }
+            | GovernanceFact::PurgeStarted { .. } => Ok(()),
+            GovernanceFact::SettingSet { key, value, .. } => {
+                key.check(*value).map_err(|_| "a setting out of its range")
+            }
         }
     }
 }

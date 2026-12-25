@@ -11,11 +11,9 @@ use crate::model::fact::Fact;
 use crate::model::governance::fact::{GovernanceFact, HoldScope};
 use crate::model::governance::policy::Policy;
 use crate::model::governance::selector::Labels;
+use crate::model::governance::settings::{GovernanceKey, GovernanceSettings};
 use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 use crate::model::object::ObjectRecord;
-
-/// Named holds in the book at most; at capacity a new hold is refused.
-pub const HOLDS_MAX: usize = 4_096;
 
 /// Who set a hold, why and when.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +40,7 @@ pub struct HoldKey {
 pub struct GovernanceBook {
     policy: Policy,
     holds: BTreeMap<HoldKey, HoldInfo>,
-    allow_unreachable_override: bool,
+    settings: GovernanceSettings,
 }
 
 impl GovernanceBook {
@@ -54,7 +52,11 @@ impl GovernanceBook {
         match fact.as_ref() {
             GovernanceFact::PolicySet { policy, .. } => self.policy = policy.clone(),
             GovernanceFact::OverrideSetting { allowed, .. } => {
-                self.allow_unreachable_override = *allowed;
+                let key = GovernanceKey::AllowUnreachableOverride;
+                let _in_range = self.settings.set(key, u64::from(*allowed));
+            }
+            GovernanceFact::SettingSet { key, value, .. } => {
+                let _in_range = self.settings.set(*key, *value);
             }
             GovernanceFact::HoldSet { .. } => self.set_hold(fact),
             GovernanceFact::HoldReleased { name, scope, .. } => {
@@ -66,7 +68,9 @@ impl GovernanceBook {
             }
             GovernanceFact::RetentionSet { .. }
             | GovernanceFact::RemovalAuthorized { .. }
-            | GovernanceFact::CertificateIssued { .. } => {}
+            | GovernanceFact::CertificateIssued { .. }
+            | GovernanceFact::RemovalCancelled { .. }
+            | GovernanceFact::PurgeStarted { .. } => {}
         }
     }
 
@@ -97,7 +101,13 @@ impl GovernanceBook {
     /// (the safe side) until then.
     #[must_use]
     pub fn allow_unreachable_override(&self) -> bool {
-        self.allow_unreachable_override
+        self.settings.get(GovernanceKey::AllowUnreachableOverride) == 1
+    }
+
+    /// The governance settings in force.
+    #[must_use]
+    pub fn settings(&self) -> &GovernanceSettings {
+        &self.settings
     }
 
     /// The policy in force.
@@ -145,7 +155,7 @@ impl GovernanceBook {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Encoder::new();
         self.policy.encode(&mut out);
-        out.bool(self.allow_unreachable_override);
+        self.settings.encode(&mut out);
         out.u64(u64::try_from(self.holds.len()).unwrap_or(u64::MAX));
         for (key, info) in &self.holds {
             key.name.encode(&mut out);

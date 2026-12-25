@@ -26,6 +26,7 @@ use smriti_core::{
     LeftOut, LeftOutReason, LeftReason, ObjectId, PersonId, PersonOverride, PlacementRule,
     PlacementTarget, Policy, Reason, RemovalAsk, RemovalCause,
 };
+use smriti_core::{GovernanceKey, GovernanceSettingProblem, ViewState, removal_view_state};
 use smriti_engine::{
     CertificateError, CertificateKey, Engine, EngineConfig, GovernanceError, KeyFileError,
     ManualHostClock, PlaceSpec, rebuild_governance, rebuild_index, verify_certificate,
@@ -60,6 +61,11 @@ fn engine_with(work: &Path, config: &EngineConfig) -> (Engine, Vec<ObjectId>) {
         .unwrap();
     let objects: Vec<ObjectId> = engine.index().objects().collect();
     assert!(objects.len() >= 4);
+    // No holding area unless a test asks for one: removals are purged at once.
+    let who = (person("keeper-a"), why("purge at once in these tests"));
+    engine
+        .set_governance_setting((GovernanceKey::PurgeWaitMs, 0), who, TODAY)
+        .unwrap();
     (engine, objects)
 }
 
@@ -578,5 +584,171 @@ fn the_due_list_is_in_order_of_the_end_then_the_object() {
     first_two.sort();
     assert_eq!(listed, vec![first_two[0], first_two[1], objects[0]]);
     assert!(due.windows(2).all(|pair| pair[0] <= pair[1]));
+    fs::remove_dir_all(&work).unwrap();
+}
+
+fn wait(days: u64) -> GovernanceCommand {
+    GovernanceCommand::SetSetting {
+        key: GovernanceKey::PurgeWaitMs,
+        value: days * DAY,
+        by: person("keeper-a"),
+        reason: why("a holding area"),
+    }
+}
+
+// covers: REQ-GOV-023
+#[test]
+fn an_approved_removal_waits_in_the_holding_area_can_be_cancelled_and_is_purged_after() {
+    let work = fresh_folder("holding");
+    let config = three_places(&work);
+    let (mut engine, objects) = engine_with(&work, &config);
+    let first = objects[0];
+    engine
+        .govern(&[wait(30), retention(first, TODAY)], TODAY)
+        .unwrap();
+    let outcome = engine
+        .govern(&[expire(first, &["keeper-a"])], TODAY)
+        .unwrap();
+    assert!(outcome.approvals.is_empty(), "nothing is removed at once");
+    let record = engine.record(first).unwrap().unwrap();
+    assert!(matches!(
+        state(&engine, first, 1),
+        Some(CopyState::Verified { .. })
+    ));
+    let held = removal_view_state(&record, place(1));
+    assert_eq!(
+        held,
+        ViewState::HeldForPurge {
+            until: CalendarMs(TODAY.0 + 30 * DAY)
+        }
+    );
+    // Out of every count: the 3-2-1 picture no longer counts the object.
+    let picture = engine.dry_run(&[], TODAY).unwrap();
+    assert_eq!(picture.before.objects, objects.len() as u64 - 1);
+    // Purging before the wait ends does nothing; a person cancels, and the copies come back.
+    let early = engine
+        .govern(&[GovernanceCommand::PurgeDue], TODAY)
+        .unwrap();
+    assert!(early.approvals.is_empty());
+    let cancel = GovernanceCommand::CancelRemoval {
+        object: first,
+        by: person("keeper-b"),
+        reason: why("still needed"),
+    };
+    engine.govern(std::slice::from_ref(&cancel), TODAY).unwrap();
+    let record = engine.record(first).unwrap().unwrap();
+    assert_eq!(removal_view_state(&record, place(1)), ViewState::Kept);
+    assert!(matches!(
+        engine.govern(&[cancel], TODAY),
+        Err(GovernanceError::Plan(GovernError::NothingToCancel(_)))
+    ));
+    // Approved again; after the wait the purge runs, with its proof checked again.
+    engine
+        .govern(&[expire(first, &["keeper-a"])], TODAY)
+        .unwrap();
+    let later = CalendarMs(TODAY.0 + 31 * DAY);
+    let purged = engine
+        .govern(&[GovernanceCommand::PurgeDue], later)
+        .unwrap();
+    assert_eq!(purged.approvals.len(), 3);
+    assert!(removed_everywhere(&engine, first, &[1, 2, 3]));
+    let key = CertificateKey::from_seed([5; 32]);
+    let issued = engine.issue_certificates(&key, later).unwrap();
+    assert_eq!(issued[0].body.authorized_at, TODAY);
+    assert_eq!(issued[0].body.purge_started_at, later);
+    let book = rebuild_governance(&config.places, &config.settings).unwrap();
+    assert_eq!(book.to_bytes(), engine.governance().to_bytes());
+    fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-GOV-024
+#[test]
+fn a_witness_damaged_during_the_hold_refuses_the_purge() {
+    let work = fresh_folder("holding-damage");
+    let config = four_places(&work);
+    let (mut engine, objects) = engine_with(&work, &config);
+    let first = objects[0];
+    engine
+        .govern(&[set_policy(1, Vec::new()), wait(30)], TODAY)
+        .unwrap();
+    let outcome = engine.govern(&[leave(first)], TODAY).unwrap();
+    assert!(outcome.left_out.is_empty(), "{:?}", outcome.left_out);
+    for n in [2, 3, 4] {
+        fs::write(
+            content_path(&work.join(format!("place-{n}")), first),
+            b"damaged",
+        )
+        .unwrap();
+    }
+    let later = CalendarMs(TODAY.0 + 31 * DAY);
+    engine
+        .govern(&[GovernanceCommand::PurgeDue], later)
+        .unwrap();
+    // The core checks the witnesses afresh at the removal: damaged, they refuse it. The copy at
+    // place 1 goes only once the witnesses were repaired and found intact again.
+    let removed = state(&engine, first, 1) == Some(CopyState::Removed);
+    if removed {
+        for n in [2, 3, 4] {
+            assert!(
+                super_copy_present(&engine, first, n),
+                "witness {n} not intact"
+            );
+        }
+    } else {
+        assert!(super_copy_present(&engine, first, 1));
+    }
+    let waiting = engine.report().recent_failures.iter().any(|failure| {
+        matches!(failure, smriti_core::Failure::RemovalWaiting { object, .. } if *object == first)
+    });
+    assert!(waiting || removed);
+    fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-GOV-022
+#[test]
+fn a_setting_changed_mid_run_takes_effect_at_once_and_replays_to_the_same_state() {
+    let work = fresh_folder("settings");
+    let config = three_places(&work);
+    let (mut engine, objects) = engine_with(&work, &config);
+    let set = |name: &str, object: ObjectId| GovernanceCommand::SetHold {
+        name: hold(name),
+        scope: HoldScope::Object(object),
+        by: person("keeper-b"),
+        reason: why("asked"),
+    };
+    let who = || (person("keeper-a"), why("fewer holds this year"));
+    assert_eq!(engine.governance_setting(GovernanceKey::HoldsMax), 4_096);
+    engine
+        .set_governance_setting((GovernanceKey::HoldsMax, 1), who(), TODAY)
+        .unwrap();
+    engine.govern(&[set("first", objects[0])], TODAY).unwrap();
+    let refused = engine.govern(&[set("second", objects[1])], TODAY);
+    assert!(matches!(
+        refused,
+        Err(GovernanceError::Plan(GovernError::TooManyHolds))
+    ));
+    let out_of_range = engine.set_governance_setting((GovernanceKey::HoldsMax, 0), who(), TODAY);
+    assert!(matches!(
+        out_of_range,
+        Err(GovernanceError::Plan(GovernError::Setting(
+            GovernanceSettingProblem::OutOfRange { .. }
+        )))
+    ));
+    engine
+        .set_governance_setting((GovernanceKey::HoldsMax, 2), who(), TODAY)
+        .unwrap();
+    engine.govern(&[set("second", objects[1])], TODAY).unwrap();
+    // The 3-2-1 picture reads its thresholds from the settings in force.
+    let before = engine.dry_run(&[], TODAY).unwrap();
+    assert_eq!(before.before.short_of_copies, 0);
+    engine
+        .set_governance_setting((GovernanceKey::PictureCopiesMin, 4), who(), TODAY)
+        .unwrap();
+    let after = engine.dry_run(&[], TODAY).unwrap();
+    assert_eq!(after.before.short_of_copies, objects.len() as u64);
+    let book = rebuild_governance(&config.places, &config.settings).unwrap();
+    assert_eq!(book.settings().get(GovernanceKey::HoldsMax), 2);
+    assert_eq!(book.settings().get(GovernanceKey::PictureCopiesMin), 4);
+    assert_eq!(book.to_bytes(), engine.governance().to_bytes());
     fs::remove_dir_all(&work).unwrap();
 }

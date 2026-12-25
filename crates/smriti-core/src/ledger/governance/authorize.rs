@@ -17,6 +17,7 @@ use crate::model::governance::certificate::{
     LeftCopy, LeftReason, PersonOverride, RemovalAuthorization, RemovalCause,
 };
 use crate::model::governance::selector::Labels;
+use crate::model::governance::settings::GovernanceKey;
 use crate::model::governance::words::PersonId;
 use crate::model::object::{CopyState, ObjectRecord};
 
@@ -90,6 +91,7 @@ pub fn authorize(
     let want = effective(estate.book.policy(), labels);
     common_checks(record, labels, estate, (&want, ask))?;
     let approvers = distinct_approvers(&ask.approvers);
+    let wait = estate.book.settings().get(GovernanceKey::PurgeWaitMs);
     let (places, left) = match ask.cause {
         RemovalCause::EndOfRetention => everywhere(record, estate, ask)?,
         RemovalCause::LeavePlace(place) => leave(record, estate, (&want, ask), place)?,
@@ -101,6 +103,7 @@ pub fn authorize(
         approvers,
         unreachable_override: ask.unreachable_override.clone(),
         at: estate.today,
+        purge_not_before: estate.today.plus(wait),
     })
 }
 

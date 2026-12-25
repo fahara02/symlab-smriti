@@ -6,4 +6,5 @@ pub mod authorize;
 pub mod book;
 pub mod estate;
 pub mod planner;
+pub mod purge;
 pub mod report;

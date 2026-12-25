@@ -443,6 +443,7 @@ fn governance_facts_read_back_as_written_and_out_of_order_lists_are_refused() {
         approvers: vec![person("keeper-a"), person("keeper-b")],
         unreachable_override: None,
         at: TODAY,
+        purge_not_before: TODAY,
     };
     let facts = vec![
         GovernanceFact::RetentionSet {

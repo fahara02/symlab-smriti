@@ -14,6 +14,7 @@ use crate::model::domain::DomainLevel;
 use crate::model::governance::media::{MediaKind, PlaceMedia};
 use crate::model::governance::policy::{CopiesWanted, LeavePlace, Policy};
 use crate::model::governance::selector::Labels;
+use crate::model::governance::settings::GovernanceKey;
 use crate::model::governance::words::CalendarMs;
 use crate::model::object::{CopyRecord, CopyState, ObjectRecord};
 use crate::model::places::PlaceTable;
@@ -106,6 +107,7 @@ fn fresh<'r>(
         .copies
         .iter()
         .filter(move |copy| Some(copy.place) != without)
+        .filter(move |copy| !record.governance.withheld(copy.place))
         .filter(move |copy| is_fresh(copy, estate.table, estate.now))
 }
 
@@ -204,9 +206,12 @@ impl ThreeTwoOne {
             .map(|copy| estate.media.media(copy.place))
             .filter(|kind| *kind != MediaKind::Unknown)
             .collect();
-        let short_copies = devices < 3;
-        let short_media = media.len() < 2;
-        let short_off_site = off_site(record, estate, None) < 1;
+        let want = |key| estate.book.settings().get(key);
+        let short_copies = devices < want(GovernanceKey::PictureCopiesMin);
+        let media_count = u64::try_from(media.len()).unwrap_or(u64::MAX);
+        let short_media = media_count < want(GovernanceKey::PictureMediaMin);
+        let short_off_site =
+            off_site(record, estate, None) < want(GovernanceKey::PictureOffSiteMin);
         self.short_of_copies = self.short_of_copies.saturating_add(u64::from(short_copies));
         self.short_of_media = self.short_of_media.saturating_add(u64::from(short_media));
         self.short_of_off_site = self

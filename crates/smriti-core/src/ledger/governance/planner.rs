@@ -8,13 +8,13 @@ use std::collections::BTreeMap;
 
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::ledger::governance::authorize::{LeftOutReason, RemovalAsk, authorize};
-use crate::ledger::governance::book::{GovernanceBook, HOLDS_MAX, HoldKey};
+use crate::ledger::governance::book::{GovernanceBook, HoldKey};
 use crate::ledger::governance::estate::{Estate, effective, gone};
 use crate::model::fact::Fact;
 use crate::model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};
-use crate::model::governance::limits::APPROVERS_MAX;
 use crate::model::governance::policy::{Policy, PolicyProblem};
 use crate::model::governance::selector::{LabelLookup, SelectorProblem};
+use crate::model::governance::settings::{GovernanceKey, GovernanceSettingProblem};
 use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 use crate::model::object::{CopyState, ObjectRecord};
 
@@ -69,6 +69,17 @@ pub enum GovernanceCommand {
         /// Who.
         by: PersonId,
     },
+    /// Change a governance setting.
+    SetSetting {
+        /// The setting.
+        key: GovernanceKey,
+        /// Its new value.
+        value: u64,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
+    },
     /// Allow, or forbid, removals that go on although a copy is unreachable.
     SetUnreachableOverride {
         /// True to allow.
@@ -78,6 +89,18 @@ pub enum GovernanceCommand {
         /// Why.
         reason: Reason,
     },
+    /// Cancel an authorized removal while it waits in the holding area.
+    CancelRemoval {
+        /// The object.
+        object: ObjectId,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
+    },
+    /// Purge every authorized removal whose wait in the holding area has ended, its proof
+    /// checked again now.
+    PurgeDue,
     /// Give every object with no retention end the one its first matching rule gives.
     ApplyRetentionPolicy,
     /// Remove: at the end of the retention, or to leave a place.
@@ -97,13 +120,17 @@ pub enum GovernError {
     HoldExists(HoldName),
     /// No hold of that name and scope is in force.
     HoldNotFound(HoldName),
-    /// The book holds `HOLDS_MAX` holds.
+    /// The book holds as many holds as the setting `governance.holds_max` allows.
     TooManyHolds,
-    /// More approvers than `APPROVERS_MAX` in one removal.
+    /// More approvers in one removal than the setting `governance.approvers_max` allows.
     TooManyApprovers,
     /// A removal asks to go on without unreachable copies, and the setting
     /// `allow_unreachable_override` is false.
     OverrideNotAllowed,
+    /// No removal of the object waits in the holding area.
+    NothingToCancel(ObjectId),
+    /// A setting's value out of its range.
+    Setting(GovernanceSettingProblem),
 }
 
 /// An object left out of a removal, and why.
@@ -120,7 +147,9 @@ pub struct LeftOut {
 pub struct Plan {
     /// The facts to journal, in order.
     pub facts: Vec<GovernanceFact>,
-    /// The removals to approve, in order: (object, place).
+    /// Copies an authorized removal takes out of every count, now or after the holding area.
+    pub held_for_purge: Vec<(ObjectId, PlaceId)>,
+    /// The removals to approve now, their purge begun: (object, place).
     pub approvals: Vec<(ObjectId, PlaceId)>,
     /// Objects left out, in the order met.
     pub left_out: Vec<LeftOut>,
@@ -156,16 +185,16 @@ pub fn plan(
 }
 
 /// The planner's working state.
-struct Planner<'a> {
-    source: &'a dyn RecordSource,
-    labels: &'a dyn LabelLookup,
-    base: Estate<'a>,
-    out: Plan,
+pub(super) struct Planner<'a> {
+    pub(super) source: &'a dyn RecordSource,
+    pub(super) labels: &'a dyn LabelLookup,
+    pub(super) base: Estate<'a>,
+    pub(super) out: Plan,
 }
 
 impl Planner<'_> {
     /// The record as the plan has it so far.
-    fn record(&self, object: ObjectId) -> Option<ObjectRecord> {
+    pub(super) fn record(&self, object: ObjectId) -> Option<ObjectRecord> {
         match self.out.changed.get(&object) {
             Some(record) => Some(record.clone()),
             None => self.source.record(object),
@@ -173,7 +202,7 @@ impl Planner<'_> {
     }
 
     /// Adds a fact and applies it to the working copy.
-    fn add(&mut self, fact: GovernanceFact) {
+    pub(super) fn add(&mut self, fact: GovernanceFact) {
         let wrapped = Fact::Governance(Box::new(fact.clone()));
         self.out.book.apply(&wrapped);
         if let Some(object) = fact.object() {
@@ -189,12 +218,7 @@ impl Planner<'_> {
     fn take(&mut self, command: &GovernanceCommand) -> Result<(), GovernError> {
         match command {
             GovernanceCommand::SetPolicy { policy, by, reason } => {
-                policy.check().map_err(GovernError::Policy)?;
-                self.add(GovernanceFact::PolicySet {
-                    policy: policy.clone(),
-                    by: by.clone(),
-                    reason: reason.clone(),
-                });
+                self.set_policy(policy, (by, reason))?;
             }
             GovernanceCommand::SetHold { .. } | GovernanceCommand::ReleaseHold { .. } => {
                 self.hold(command)?;
@@ -220,8 +244,55 @@ impl Planner<'_> {
                 by: by.clone(),
                 reason: reason.clone(),
             }),
+            GovernanceCommand::SetSetting { .. } => self.setting(command)?,
+            GovernanceCommand::CancelRemoval { .. } => self.cancel(command)?,
+            GovernanceCommand::PurgeDue => self.purge_due(),
             GovernanceCommand::ApplyRetentionPolicy => self.apply_retention(),
             GovernanceCommand::Remove(ask) => self.remove(ask)?,
+        }
+        Ok(())
+    }
+
+    /// Plans a policy set.
+    fn set_policy(
+        &mut self,
+        policy: &Policy,
+        (by, reason): (&PersonId, &Reason),
+    ) -> Result<(), GovernError> {
+        policy.check().map_err(GovernError::Policy)?;
+        if policy.rules.len() > self.limit(GovernanceKey::RulesMax) {
+            return Err(GovernError::Policy(PolicyProblem::TooManyRules));
+        }
+        self.add(GovernanceFact::PolicySet {
+            policy: policy.clone(),
+            by: by.clone(),
+            reason: reason.clone(),
+        });
+        Ok(())
+    }
+
+    /// A limit from the settings in force, as a length.
+    fn limit(&self, key: GovernanceKey) -> usize {
+        usize::try_from(self.out.book.settings().get(key)).unwrap_or(usize::MAX)
+    }
+
+    /// Plans a setting changed.
+    fn setting(&mut self, command: &GovernanceCommand) -> Result<(), GovernError> {
+        if let GovernanceCommand::SetSetting {
+            key,
+            value,
+            by,
+            reason,
+        } = command
+        {
+            key.check(*value).map_err(GovernError::Setting)?;
+            self.add(GovernanceFact::SettingSet {
+                key: *key,
+                value: *value,
+                by: by.clone(),
+                reason: reason.clone(),
+                at: self.base.today,
+            });
         }
         Ok(())
     }
@@ -244,6 +315,9 @@ impl Planner<'_> {
             GovernanceCommand::SetPolicy { .. }
             | GovernanceCommand::SetRetention { .. }
             | GovernanceCommand::SetUnreachableOverride { .. }
+            | GovernanceCommand::SetSetting { .. }
+            | GovernanceCommand::CancelRemoval { .. }
+            | GovernanceCommand::PurgeDue
             | GovernanceCommand::ApplyRetentionPolicy
             | GovernanceCommand::Remove(_) => return Ok(()),
         };
@@ -280,7 +354,8 @@ impl Planner<'_> {
         if setting && present {
             return Err(GovernError::HoldExists(key.name.clone()));
         }
-        if setting && self.out.book.hold_count() >= HOLDS_MAX {
+        let holds_max = self.limit(GovernanceKey::HoldsMax);
+        if setting && self.out.book.hold_count() >= holds_max {
             return Err(GovernError::TooManyHolds);
         }
         if !setting && !present {
@@ -315,7 +390,7 @@ impl Planner<'_> {
 
     /// Plans a removal: authorized, or left out with its reason.
     fn remove(&mut self, ask: &RemovalAsk) -> Result<(), GovernError> {
-        if ask.approvers.len() > APPROVERS_MAX {
+        if ask.approvers.len() > self.limit(GovernanceKey::ApproversMax) {
             return Err(GovernError::TooManyApprovers);
         }
         if ask.unreachable_override.is_some() && !self.out.book.allow_unreachable_override() {
@@ -335,11 +410,15 @@ impl Planner<'_> {
         match authorize(&record, &labels, &estate, ask) {
             Ok(authorization) => {
                 let places = authorization.places.clone();
+                let due = authorization.purge_not_before <= self.base.today;
                 self.add(GovernanceFact::RemovalAuthorized {
                     object,
                     authorization,
                 });
                 self.count_removed(object, &places);
+                if due {
+                    self.start_purge(object, &places);
+                }
             }
             Err(reason) => self.out.left_out.push(LeftOut { object, reason }),
         }
@@ -348,9 +427,9 @@ impl Planner<'_> {
 
     /// Notes removals to approve, and counts their copies as removed in the working copy.
     fn count_removed(&mut self, object: ObjectId, places: &[PlaceId]) {
-        for place in places {
-            self.out.approvals.push((object, *place));
-        }
+        self.out
+            .held_for_purge
+            .extend(places.iter().map(|place| (object, *place)));
         if let Some(record) = self.out.changed.get_mut(&object) {
             for copy in &mut record.copies {
                 if places.contains(&copy.place) {

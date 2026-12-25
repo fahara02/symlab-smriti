@@ -8,4 +8,5 @@ pub mod media;
 pub mod object;
 pub mod policy;
 pub mod selector;
+pub mod settings;
 pub mod words;

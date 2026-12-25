@@ -135,6 +135,7 @@ impl World {
             approvers: vec![person()],
             unreachable_override: None,
             at: CalendarMs(self.now),
+            purge_not_before: CalendarMs(self.now),
         };
         let fact = GovernanceFact::RemovalAuthorized {
             object,
@@ -144,6 +145,10 @@ impl World {
             return;
         }
         self.governed.disposed.insert(object);
+        let at = CalendarMs(self.now);
+        if !self.govern_step(GovernanceFact::PurgeStarted { object, at }) {
+            return;
+        }
         for place in live {
             self.step(Command::Decide(Decision::ApproveRemoval { object, place }));
         }

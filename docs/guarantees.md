@@ -30,6 +30,20 @@ lie, torn and misdirected writes) and checks that the core still never claims mo
 | 15 | Idempotent | Answers count once; offers are written once | `idempotent.rs` |
 | 16 | One step at a time | Records commit in number order; receipts follow commits, whatever the order of answers | `one_step_at_a_time.rs` |
 
+## Governance promises
+
+Placement policy, named holds, retention and removal flows ([governance.md](governance.md)). Each
+promise is attacked in `crates/smriti-core/tests/guarantees/governance_rules.rs`,
+`crates/smriti-engine/tests/governance.rs` and the simulator, and was broken once on purpose.
+
+| Promise | How it is kept | Attacked by |
+|---|---|---|
+| Holds block removal | A named hold on an object refuses authorization and stops the core's removal of it; a hold by selector refuses authorization and the engine refuses the removal wish | `a_hold_by_object_or_by_selector_refuses_authorization`, `named_holds_block_removal_by_object_and_by_selector_until_released`, the simulator (no removal wish for a held object) |
+| A dry run has no effect | The dry run and the real run share one planner that writes nothing; only the real run gives its facts to the archive | `a_dry_run_reports_counts_bytes_reasons_and_the_picture_and_changes_nothing` (files, index, book, journal head compared) |
+| Approvers are distinct | Approvers are counted as a set; the set is what is recorded | `one_approver_named_twice_counts_once`, `approvers_are_counted_once_each_and_recorded` |
+| A certificate cannot be edited | ed25519 over the canonical body after a fixed domain; verification needs nothing but the bytes and, if wanted, the trusted key | `a_certificate_is_deterministic_kept_in_the_journal_and_fails_after_any_edit` (every byte flipped) |
+| Guarantee 5's floor | Leaving needs copies on at least the floor's devices and sites, one offline; the policy cannot lower it; only an authorized removal at the end of retention removes without witnesses | `leaving_needs_copies_elsewhere_on_distinct_devices_one_offline_and_every_copy_reachable` |
+
 ## The waiting bound
 
 With the default shares (new 4, person 2, repair 2, check 1) the cycle has 9 turns. With 8,192 slots
