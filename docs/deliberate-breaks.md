@@ -57,3 +57,23 @@ the default run:
 - **Scans fetched the same objects again and again.** The repair scan started from the top with a
   small queue and the check scan returned copies at places that were away. The scan wish now names
   the attached places, and the index returns only objects a wish could help.
+
+## Places, sealing and the drill
+
+Each break below was made in a throwaway copy of the workspace by `scripts/deliberate-breaks.sh`
+(on the build machine, with the local MinIO server of `scripts/s3-test.sh`), and the named
+attack test was run against it. The real sources were never changed. Each was caught.
+
+| Break | Change | Caught by |
+|---|---|---|
+| S3 create without condition | `s3/put.rs`: the `PUT` is sent without `If-None-Match: *` | `s3_contract.rs`: `the_s3_place_passes_the_whole_contract`, `the_s3_place_with_legal_holds_passes_the_whole_contract`, `the_sealed_s3_place_passes_the_whole_contract` (contract `create_only`: the original was replaced) |
+| S3 removal leaves the bytes | `s3/lock.rs`: delete without the version id (a bare delete hides the object behind a marker, past its lock) | `a_retention_lock_refuses_removal_even_after_a_restart_until_it_passes`, `a_legal_hold_of_another_instance_refuses_removal` |
+| S3 listing in the store's order | `s3/list.rs`: a level's names are not sorted | `the_listing_is_in_component_order_not_the_stores_byte_order` and the three whole-contract tests (contract `listing`) |
+| Seal key on the place | `seal/key.rs`: the key file's location is not checked | `sealed_contract.rs`: `a_key_file_inside_the_place_is_refused` |
+| Seal without the last-chunk flag | `seal/stream.rs`: every chunk is sealed as not last | `seal::stream::tests::changes_cuts_and_wrong_keys_are_refused` (a cut at a chunk boundary opened as a whole file) |
+| Seal compares sealed bytes | `seal/mod.rs`: on `Exists`, the sealed bytes' comparison is trusted instead of the plain hash | `the_sealed_folder_passes_the_whole_contract` (contract `create_only`: the same plain bytes offered again were reported as other bytes) |
+| External trusts any digest header | `external/mod.rs`: a digest header always matches | `external_place.rs`: `checks_use_the_digest_header_or_hash_the_whole_object` |
+| External writes through | `external/mod.rs`: `hold` sends a `PUT` before refusing | `every_write_hold_and_removal_is_refused_and_never_sent` (the server saw a request) |
+| Drill trusts the record's verdicts | `drill/record.rs`: verdicts are not recomputed from the results | `drill.rs`: `a_changed_or_falsely_signed_record_does_not_verify` |
+| Drill sample ignores the seed | `drill/sample.rs`: objects are taken in id order | `drill::sample::tests::the_same_seed_gives_the_same_sample_whatever_the_order` |
+| Drill proves a damaged copy | `drill/mod.rs`: a copy with another hash counts as restored | `damage_loss_and_an_unknown_object_are_typed_results_and_a_sealed_place_is_proved` |

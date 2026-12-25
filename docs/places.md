@@ -1,0 +1,119 @@
+# Places beyond folders, sealing and the restore drill: public signatures
+
+For the CLI and the control API. Everything here is additive: the `Place` trait is unchanged,
+and every new place implements it. Errors are `PlaceError` (new variants `Remote(RemoteFault)`
+and `Sealing(SealFault)`; new refusals `Refusal::ReadOnly`, `LockedAtStore`, `NotOffered`) or,
+for the drill, `EngineError` and `DrillVerifyError`. Every set is a closed enum.
+
+## S3-compatible place (`smriti_store`)
+
+```rust
+pub struct S3Config { pub endpoint: String, pub region: String, pub bucket: String,
+                      pub root: Prefix, pub credentials: Credentials }
+pub struct Credentials { pub access_key: String, pub secret_key: String } // Debug hides the secret
+pub enum StoreLock { Off, LegalHold, Retention { mode: RetentionMode, margin: Duration } }
+pub enum RetentionMode { Governance, Compliance }
+pub struct S3Limits { entries_per_level_max: u32, page_keys: u32, holds_max: u32,
+                      buffer_bytes: u32, timeout: Duration, probe_samples: u32 } // Default
+pub struct S3Setup { clock, wall, faults, instance: u64, spool: PathBuf, lock: StoreLock,
+                     limits: S3Limits }
+impl S3Setup { pub fn new(instance: u64, spool: PathBuf) -> S3Setup }
+
+impl S3Place {
+    pub fn create(config: &S3Config, id: PlaceId, setup: S3Setup) -> Result<S3Place, PlaceError>;
+    pub fn open(config: &S3Config, setup: S3Setup) -> Result<S3Place, PlaceError>;
+    pub fn probe_store(&self) -> Result<StoreCapabilities, PlaceError>;
+    pub fn sweep_spool(&self) -> Result<u64, PlaceError>;
+}
+impl Place for S3Place { .. }
+pub struct StoreCapabilities { pub conditional_create: Capability, pub object_lock: Capability,
+                               pub versioning: Capability }
+pub fn create_bucket(config: &S3Config, object_lock: bool, wall: Arc<dyn WallClock>)
+    -> Result<(), PlaceError>;
+```
+
+- `endpoint` is `http://host:port`; `https://` answers `RemoteFault::SchemeNotSupported` (put a
+  TLS terminator in front).
+- `open`/`create` refuse a store without conditional create: `RemoteFault::NoConditionalCreate`.
+- `spool` is a local folder, one per place; `sweep_spool` clears what a crash left.
+- Removal under a store lock answers `Refused(LockedAtStore)`; with `StoreLock::Retention`, the
+  store keeps the object until the hold's end plus `margin`, after a restart too.
+- Store errors: `RemoteFault::Status { status, code: StoreCode }`, `StoreCode` a closed list
+  (`AccessDenied`, `SignatureDoesNotMatch`, `InvalidAccessKeyId`, `NoSuchBucket`, ..., `Other`).
+
+## Sealing (`smriti_store`)
+
+```rust
+pub enum PlaceLocation<'a> { Folder(&'a Path), Remote }
+impl SealKey { pub fn load(path: &Path, place: PlaceLocation<'_>) -> Result<SealKey, PlaceError>;
+               pub fn from_bytes(bytes: [u8; 32]) -> SealKey; pub fn id(&self) -> [u8; 8] }
+pub fn write_new_key_file(path: &Path) -> Result<(), PlaceError>;   // "smriti-seal-key 1\n<hex>\n"
+impl<P: Place> SealedPlace<P> {
+    pub fn new(inner: P, key: SealKey) -> SealedPlace<P>;
+    pub fn inner(&self) -> &P;
+    pub fn plain_digest(&self, key: &Key) -> Result<(u64, Sha256Bytes), PlaceError>;
+}
+impl<P: Place> Place for SealedPlace<P> { .. }
+pub fn plain_size(sealed: u64) -> Option<u64>;
+```
+
+`SealFault`: `KeyOnSamePlace`, `KeyUnreadable`, `KeyMalformed`, `NotSealed`, `WrongKey`,
+`Tampered`, `Truncated`, `NoRandomness`. Off by default: a place is sealed only when wrapped.
+
+## Read-only external place (`smriti_store`)
+
+```rust
+pub struct ExternalConfig { pub id: PlaceId, pub base: String, pub template: String,
+                            pub listing: Option<String>, pub digest: DigestHeader,
+                            pub domain: String }
+pub enum DigestHeader { None, HexSha256(String), ReprDigest }
+pub struct ExternalLimits { timeout: Duration, listing_entries_max: u32,
+                            listing_bytes_max: u64, buffer_bytes: u32 } // Default
+impl ExternalPlace {
+    pub fn new(config: ExternalConfig, limits: ExternalLimits) -> Result<Self, PlaceError>;
+    pub fn with_clock(self, clock: Arc<dyn MonotonicClock>) -> Self;
+    pub fn domain(&self) -> &str;
+    pub fn check(&self, key: &Key, expected: &Sha256Bytes, mode: CheckMode)
+        -> Result<ExternalCheck, PlaceError>;
+}
+pub enum CheckMode { DigestHeader, FullGet }
+pub enum ExternalCheck { Matches(CheckedBy), Differs(CheckedBy), Missing, NoDigestHeader }
+pub enum CheckedBy { DigestHeader, FullHash }
+pub struct CheckSchedule { pub every: Duration, pub full_every: u32 }
+impl CheckSchedule { pub fn due(&self, last: Option<Mono>, now: Mono) -> bool;
+                     pub fn mode(&self, number: u64) -> CheckMode }
+```
+
+`put_new`, `hold`, `hold_status`, `remove` answer `Refused(ReadOnly)` without sending anything;
+`list` without a listing address answers `Refused(NotOffered)`.
+
+## Restore drill (`smriti_engine::drill`)
+
+```rust
+pub enum Selection { Seeded { seed: u64, count: u32 }, Chosen(Vec<ObjectId>) }
+pub struct DrillSource<'a> { pub place: &'a dyn Place }
+pub struct DrillRequest<'a> { pub selection: Selection, pub scratch: &'a Path,
+                              pub key: &'a DrillKey, pub extra: Vec<DrillSource<'a>>,
+                              pub clock: &'a dyn HostClock }
+impl Engine { pub fn drill(&self, request: DrillRequest<'_>) -> Result<SignedDrill, EngineError> }
+pub struct SignedDrill { pub record: DrillRecord, pub bytes: Vec<u8>, pub key: Key }
+pub fn verify_drill(bytes: &[u8], public: &[u8; 32]) -> Result<DrillRecord, DrillVerifyError>;
+pub fn read_drill_records(place: &dyn Place) -> Result<Vec<Vec<u8>>, PlaceError>;
+pub fn run_drill(plan: &DrillPlan<'_>, candidates: impl Iterator<Item = ObjectId>) -> DrillRecord;
+pub fn sign_record(record: &DrillRecord, key: &DrillKey) -> Vec<u8>;
+impl DrillKey { pub fn load(path: &Path) -> Result<DrillKey, DrillKeyError>;
+                pub fn write_new(path: &Path) -> Result<DrillKey, DrillKeyError>;
+                pub fn public(&self) -> [u8; 32] }
+pub struct DrillRecord { selection, started_ms, finished_ms, journal_head: Option<JournalHead>,
+                         objects, places, results: Vec<DrillResult>, verdicts: Vec<PlaceVerdict> }
+pub enum Outcome { Restored, Missing, Damaged, Failed(DrillFailure) }
+pub enum DrillFailure { Unreachable, Refused, Sealing, Io, Scratch }
+pub enum Verdict { ProvedRestorable, NotProved, NothingTried }
+pub enum DrillVerifyError { NotARecord, WrongSigner, BadSignature, Malformed(u32),
+                            VerdictsDisagree }
+```
+
+The record is plain lines (`smriti-drill-record 1`, `selection`, `started`, `finished`,
+`journal`, `object`, `place`, `result`, `verdict`, `signer`, `signature`), kept at every place of
+the engine as `drills/<started ms, 20 digits>-<16 hex of its SHA-256>.drill`. The drill key file
+is `smriti-drill-key 1\n<64 hex of the ed25519 seed>\n`.
