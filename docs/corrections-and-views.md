@@ -19,6 +19,11 @@ A person says that object B supersedes object A.
   it holds after a restore (guarantee 7) and after a rebuild from the files (guarantee 6).
 - The first correction of an object stands. The engine refuses a second, and refuses to name a
   retired object as a successor, so no chain of corrections can loop.
+- A person may revoke the correction that stands (`Engine::revoke_correction`, the fact
+  `Fact::CorrectionRevoked`, tag 31, with who and why): the retired object is current again and
+  may be corrected anew (A to B, undone, A to C). A revocation naming another successor than the
+  one standing is refused (`CorrectionRefusal::NotStanding`). Both facts stay in the journal, so
+  the history of who decided what is kept, and an old copy of a journal put back changes nothing.
 
 ```rust
 // smriti-core

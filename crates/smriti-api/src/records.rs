@@ -95,6 +95,7 @@ pub fn record_json(record: &ObjectRecord, rule: &Rule<'_>, holds: u64) -> Value 
         "found": true,
         "size": record.size.0,
         "derived_from": record.derived_from.map(object_text),
+        "superseded_by": record.superseded_by.map(object_text),
         "withdrawn": record.withdrawn,
         "held": record.held,
         "valid_copies": rule.valid(record),

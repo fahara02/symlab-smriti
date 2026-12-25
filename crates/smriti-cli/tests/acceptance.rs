@@ -539,6 +539,107 @@ fn p8_p11_the_places_alone_give_back_the_index() {
     }
 }
 
+// covers: REQ-ACCEPT-010
+/// P10: corrections survive. A is superseded by B, the copies reach a volume, and a copy of
+/// the volume is kept; the correction is revoked (A current again) and A is corrected to C.
+/// The old volume, made before the revocation, is put back and attached: the current state
+/// (A superseded by C, B current) still holds, after a restart too, and the index rebuilt from
+/// the files equals the live one.
+#[test]
+fn p10_corrections_survive_an_old_volume_put_back() {
+    let mut work = Work::with_volume("p10", 4);
+    work.start();
+    label_vault(&work);
+    let kept = offered(&work, 3, 4);
+    let (a, b, c) = (&kept[0].0, &kept[1].0, &kept[2].0);
+    let correct = |work: &Work, key: &str, path: &str, retired: &str, by: &str| {
+        let body = json!({ "retired": retired, "by": by, "person": "tester", "reason": key });
+        let (status, answer) = work.call("POST", path, Some((key, &body)));
+        assert_eq!(status, 200, "{key}: {answer}");
+    };
+    correct(&work, "a-by-b", "/v1/corrections", a, b);
+    assert_eq!(work.record(a)["superseded_by"], json!(b));
+    let (status, refused) = work.call(
+        "POST",
+        "/v1/corrections",
+        Some((
+            "a-by-c-early",
+            &json!({ "retired": a, "by": c, "person": "tester", "reason": "x" }),
+        )),
+    );
+    assert!(
+        (400..500).contains(&status),
+        "the first correction stands: {refused}"
+    );
+    // The volume as it is now, kept aside.
+    let (status, _) = work.call(
+        "POST",
+        "/v1/volumes/detach",
+        Some(("detach", &json!({ "place": place_id(3) }))),
+    );
+    assert_eq!(status, 200);
+    let vault = work.root.join("volumes").join("vault");
+    let old = work.root.join("old-vault");
+    copy_tree(&vault, &old);
+    let path = vault.display().to_string();
+    let (status, _) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("attach", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200);
+    // Undo, then a new correction.
+    correct(&work, "undo", "/v1/corrections/revoke", a, b);
+    assert_eq!(
+        work.record(a)["superseded_by"],
+        Value::Null,
+        "A is current again"
+    );
+    let wrong = json!({ "retired": a, "by": b, "person": "tester", "reason": "again" });
+    let (status, _) = work.call(
+        "POST",
+        "/v1/corrections/revoke",
+        Some(("undo-twice", &wrong)),
+    );
+    assert!((400..500).contains(&status), "nothing stands to revoke");
+    correct(&work, "a-by-c", "/v1/corrections", a, c);
+    // The old volume is put back.
+    let (status, _) = work.call(
+        "POST",
+        "/v1/volumes/detach",
+        Some(("detach-2", &json!({ "place": place_id(3) }))),
+    );
+    assert_eq!(status, 200);
+    fs::remove_dir_all(&vault).unwrap();
+    copy_tree(&old, &vault);
+    let (status, back) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("attach-old", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200, "{back}");
+    for round in ["live", "after a restart"] {
+        assert_eq!(
+            work.record(a)["superseded_by"],
+            json!(c),
+            "{round}: A superseded by C"
+        );
+        assert_eq!(
+            work.record(b)["superseded_by"],
+            Value::Null,
+            "{round}: B current"
+        );
+        work.stop();
+        work.start();
+    }
+    work.stop();
+    assert_eq!(
+        exit_code(&work.smriti(&["rebuild-index"])),
+        0,
+        "rebuilt equals live"
+    );
+}
+
 // covers: REQ-ACCEPT-012
 /// P12: a removal without its proof does not happen. With the other places away, an approved
 /// removal waits and the copy stays; with them back, it is carried out with witnesses.
@@ -702,6 +803,18 @@ fn p12_each_wrong_removal_is_refused_with_its_own_reason() {
         );
     }
     work.stop();
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
 }
 
 fn wait_file(path: &std::path::Path) {

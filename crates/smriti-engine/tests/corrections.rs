@@ -199,3 +199,49 @@ fn corrections_the_index_or_the_core_does_not_allow_are_refused_typed() {
     );
     assert!(engine.record(third).unwrap().unwrap().is_current());
 }
+
+// covers: REQ-CORR-006
+#[test]
+fn a_revoked_correction_makes_the_object_current_and_lets_it_be_corrected_anew() {
+    let work = fresh_folder("revoke");
+    let config = three_places(&work);
+    let mut engine = open(&config);
+    let a = offer_bytes(&mut engine, &work, "reading-a", b"first reading of the lot");
+    let b = offer_bytes(
+        &mut engine,
+        &work,
+        "reading-b",
+        b"second reading of the lot",
+    );
+    let c = offer_bytes(&mut engine, &work, "reading-c", b"third reading of the lot");
+    assert_eq!(engine.correct(correction(a, b)).unwrap(), Answer::Taken);
+    // Only the correction that stands can be revoked.
+    let wrong = engine.revoke_correction(correction(a, c));
+    assert!(matches!(
+        wrong,
+        Err(EngineError::Correction(
+            CorrectionRefusal::NotStanding { .. }
+        ))
+    ));
+    assert_eq!(
+        engine.revoke_correction(correction(a, b)).unwrap(),
+        Answer::Taken
+    );
+    let current = engine.record(a).unwrap().unwrap();
+    assert_eq!(current.superseded_by, None);
+    assert!(current.is_current());
+    assert!(engine.record(b).unwrap().unwrap().supersedes.is_empty());
+    assert_eq!(engine.correct(correction(a, c)).unwrap(), Answer::Taken);
+    assert_eq!(engine.record(a).unwrap().unwrap().superseded_by, Some(c));
+    let rebuilt = rebuild_index(&config.places, &config.settings).unwrap();
+    assert_eq!(
+        rebuilt.bytes(),
+        engine.index().bytes(),
+        "the files give the same links"
+    );
+    engine.close().unwrap();
+    let engine = open(&config);
+    assert_eq!(engine.record(a).unwrap().unwrap().superseded_by, Some(c));
+    assert_eq!(engine.record(c).unwrap().unwrap().supersedes, vec![a]);
+    assert!(engine.record(b).unwrap().unwrap().supersedes.is_empty());
+}
