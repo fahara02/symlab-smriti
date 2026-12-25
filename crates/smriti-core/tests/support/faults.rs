@@ -66,11 +66,20 @@ impl World {
     pub fn atlas_allows(&self, stores: &[Store]) -> bool {
         let proven = self.witnessing.proven.iter().map(|(_, object)| object);
         let objects = self.accepted.iter().chain(proven).all(|object| {
-            stores
-                .iter()
-                .any(|store| !store.lost && store.intact_durable(*object))
+            stores.iter().any(|store| {
+                !store.lost && store.intact_durable(*object) && !self.removed_at(*object, store)
+            })
         });
         objects && self.records_survive(stores) && journals_agree(stores)
+    }
+
+    /// True when the index holds the object's copy at `store` as removed by decision: a file
+    /// there (an old disk brought it back) is no copy of the archive.
+    fn removed_at(&self, object: ObjectId, store: &Store) -> bool {
+        self.index
+            .objects
+            .get(&object)
+            .is_some_and(|record| record.copy_at(store.id()) == Some(CopyState::Removed))
     }
 
     fn records_survive(&self, stores: &[Store]) -> bool {
