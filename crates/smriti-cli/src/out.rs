@@ -49,6 +49,12 @@ pub enum ErrorClass {
     AlreadyResolved,
     /// 18: a label change the archive refuses.
     Label,
+    /// 19: the journal does not reach the head file anchored outside; a person decides.
+    Head,
+    /// 20: the files changed after the person looked; look again.
+    HeadChanged,
+    /// 21: a correction the archive refuses.
+    Correction,
 }
 
 impl ErrorClass {
@@ -70,6 +76,9 @@ impl ErrorClass {
             ErrorClass::RestoreSourceUnfit => 16,
             ErrorClass::AlreadyResolved => 17,
             ErrorClass::Label => 18,
+            ErrorClass::Head => 19,
+            ErrorClass::HeadChanged => 20,
+            ErrorClass::Correction => 21,
         }
     }
 
@@ -87,6 +96,10 @@ impl ErrorClass {
             }
             EngineError::Resolve(error) => ErrorClass::of_resolve(error),
             EngineError::Labels(_) => ErrorClass::Label,
+            EngineError::Head(_) => ErrorClass::Head,
+            EngineError::HeadChoiceNotAllowed { .. } => ErrorClass::NotAllowed,
+            EngineError::HeadChanged { .. } => ErrorClass::HeadChanged,
+            EngineError::Correction(_) => ErrorClass::Correction,
         }
     }
 
@@ -124,7 +137,12 @@ impl ErrorClass {
             | ErrorClass::NoSoundReading
             | ErrorClass::RestoreSourceUnfit
             | ErrorClass::AlreadyResolved
-            | ErrorClass::Label => "",
+            | ErrorClass::Label
+            | ErrorClass::Correction => "",
+            ErrorClass::Head => {
+                " Nothing was written: the journal is behind the head file kept outside the places."
+            }
+            ErrorClass::HeadChanged => " The files changed meanwhile; look at the situation again.",
         }
     }
 }
@@ -269,6 +287,9 @@ mod tests {
             ErrorClass::RestoreSourceUnfit,
             ErrorClass::AlreadyResolved,
             ErrorClass::Label,
+            ErrorClass::Head,
+            ErrorClass::HeadChanged,
+            ErrorClass::Correction,
         ];
         let mut codes: Vec<u8> = all.iter().map(|class| class.code()).collect();
         codes.sort_unstable();
