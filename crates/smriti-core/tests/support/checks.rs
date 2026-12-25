@@ -186,6 +186,88 @@ impl World {
         );
     }
 
+    /// No Remove leaves before the facts it rests on are durable: at every Remove wish, the
+    /// index a restart would rebuild from the durable journal records already holds the
+    /// removal's approval, its witnesses, and the witness copies as checked. Checked against
+    /// the records in the files, never against the archive's own counter of pending facts.
+    pub fn check_removal_rests_on_durable_facts(&mut self, object: ObjectId, place: PlaceId) {
+        *self
+            .faults
+            .entry("remove checked against the durable journal")
+            .or_insert(0) += 1;
+        if self.journal_answer {
+            *self
+                .faults
+                .entry("remove released by a journal answer")
+                .or_insert(0) += 1;
+        }
+        let Some(live) = self.index.objects.get(&object).cloned() else {
+            return;
+        };
+        let durable = self.durable_index();
+        let seed = self.cfg.seed;
+        let Some(kept) = durable.objects.get(&object) else {
+            panic!("seed {seed}: Remove of {object:?} at {place:?} before the object is durable");
+        };
+        assert!(
+            kept.approvals.contains(&place),
+            "seed {seed}: Remove of {object:?} at {place:?} before its approval is durable"
+        );
+        for (witness, removal) in live.witnesses.iter().filter(|(_, at)| *at == place) {
+            assert!(
+                kept.witnesses.contains(&(*witness, *removal)),
+                "seed {seed}: Remove of {object:?} at {place:?} before witness {witness:?} is durable"
+            );
+        }
+        for copy in live.copies.iter().filter(|copy| copy.place != place) {
+            let durable_copy = kept.copies.iter().find(|other| other.place == copy.place);
+            assert_eq!(
+                durable_copy.map(|other| &other.state),
+                Some(&copy.state),
+                "seed {seed}: Remove of {object:?} at {place:?} before the check of the copy at \
+                 {:?} is durable",
+                copy.place
+            );
+        }
+    }
+
+    /// The index a restart would rebuild: the journal records that are durable at some place
+    /// still at hand (or that only places lying about their flush hold, as the archive cannot
+    /// tell), in order, up to the first record that is not.
+    pub fn durable_index(&self) -> Index {
+        let mut draft = self.cfg.settings.clone();
+        draft.writer = super::setup::writer(251);
+        let (mut fresh, _) = Archive::open(check(&draft), StandHash, TimeMs(0), Epoch(1));
+        let mut rebuilt = Index::default();
+        for round in self.journal_rounds() {
+            let MergeInput::Round { number, writer, .. } = &round else {
+                continue;
+            };
+            if !self.durable_somewhere((number.0, *writer)) {
+                break;
+            }
+            let step = fresh.step(TimeMs(0), &Command::Merge(round));
+            if fresh.stop().is_some() {
+                break;
+            }
+            rebuilt.take_step(&step);
+        }
+        rebuilt
+    }
+
+    /// True when a restart would read record `key`.
+    fn durable_somewhere(&self, key: (u64, PlaceId)) -> bool {
+        let holders: Vec<&super::store::Store> = self
+            .stores
+            .iter()
+            .filter(|store| !store.lost && store.journal.contains_key(&key))
+            .collect();
+        holders.iter().any(|store| {
+            store.journal.get(&key).is_some_and(|record| record.durable)
+                || store.medium.lies_about_flush
+        })
+    }
+
     /// The index rebuilt from the journals in the files alone, up to the writer's head.
     pub fn rebuilt_index(&self) -> Index {
         let archive = self.archive.as_ref().unwrap();

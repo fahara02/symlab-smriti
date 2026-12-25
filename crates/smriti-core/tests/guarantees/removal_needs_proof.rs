@@ -442,3 +442,69 @@ fn two_engines_racing_to_remove_never_leave_fewer_copies_than_the_rule() {
 // `next_witness_step`, "if can_hold && !hold_in_force(st, witness.hold) {" becomes
 // "if false && can_hold && !hold_in_force(st, witness.hold) {".
 // Result recorded in docs/deliberate-breaks.md.
+
+fn is_append(kind: &WishKind) -> bool {
+    matches!(kind, WishKind::AppendJournal { .. })
+}
+
+// covers: REQ-REMOVE-007
+#[test]
+fn no_remove_leaves_before_the_facts_it_rests_on_are_durable() {
+    let mut bench = three_copies(five_places());
+    approve(&mut bench, 1);
+    // Every wish is answered well, except that the journal's answers are held back: the
+    // witnesses are held and checked, the facts wait.
+    let mut held: Vec<PlaceId> = Vec::new();
+    let mut checked_after_hold: Vec<PlaceId> = Vec::new();
+    for _ in 0..400 {
+        let Some(index) = bench.pending.iter().position(|wish| !is_append(&wish.kind)) else {
+            break;
+        };
+        let wish = bench.pending[index].clone();
+        assert!(
+            !is_remove(&wish.kind),
+            "a Remove left while the facts it rests on were not yet durable"
+        );
+        match &wish.kind {
+            WishKind::Hold { place, .. } => held.push(*place),
+            WishKind::Check { place, .. } if held.contains(place) => {
+                checked_after_hold.push(*place);
+            }
+            _ => {}
+        }
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(index);
+            }
+        }
+    }
+    assert!(held.len() >= 2, "the witnesses were held: {held:?}");
+    for witness in &held {
+        assert!(
+            checked_after_hold.contains(witness),
+            "{witness:?} checked after its hold"
+        );
+    }
+    assert!(
+        bench.pending.iter().any(|wish| is_append(&wish.kind)),
+        "facts were waiting for the journal"
+    );
+    // The journal answers: now the removal leaves, while the holds still run.
+    run_except(&mut bench, 400, is_remove);
+    let remove = bench
+        .pending
+        .iter()
+        .find(|wish| is_remove(&wish.kind))
+        .cloned()
+        .expect("the removal leaves once its facts are durable");
+    let WishKind::Remove { not_after, .. } = remove.kind else {
+        unreachable!()
+    };
+    assert!(
+        not_after.0 > bench.now,
+        "the holds still run when it leaves"
+    );
+}

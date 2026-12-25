@@ -268,6 +268,10 @@ pub struct World {
     pub next_tick: Option<u64>,
     pub faults: BTreeMap<&'static str, u64>,
     pub removal_wishes: BTreeMap<WishId, ObjectId>,
+    /// Journal appends not yet answered, to know which answers release what.
+    pub journal_wishes: BTreeSet<WishId>,
+    /// True while the archive takes the answer to a journal append.
+    pub journal_answer: bool,
     pub rebuild_checks: u64,
     pub trace: bool,
     /// Removals the world expects a stop for (attack tests).
@@ -324,6 +328,8 @@ impl World {
             next_tick: None,
             faults: BTreeMap::new(),
             removal_wishes: BTreeMap::new(),
+            journal_wishes: BTreeSet::new(),
+            journal_answer: false,
             rebuild_checks: 0,
             trace: std::env::var("SMRITI_TRACE").is_ok(),
             stops_allowed: false,
@@ -699,6 +705,11 @@ impl World {
         for event in &step.events {
             self.note_event(&event.kind);
         }
+        for wish in &step.wishes {
+            if let WishKind::Remove { place, object, .. } = wish.kind {
+                self.check_removal_rests_on_durable_facts(object, place);
+            }
+        }
         for wish in step.wishes.clone() {
             self.schedule_wish(wish);
         }
@@ -777,6 +788,9 @@ impl World {
         let name = format!("{:?}", wish.kind);
         let name = name.split([' ', '{', '(']).next().unwrap_or("").to_owned();
         *self.wish_counts.entry(name).or_insert(0) += 1;
+        if matches!(wish.kind, WishKind::AppendJournal { .. }) {
+            self.journal_wishes.insert(wish.id);
+        }
         match &wish.kind {
             WishKind::Forget { wish: forgotten } => {
                 self.removal_wishes.remove(forgotten);
@@ -851,7 +865,9 @@ impl World {
         if epoch != self.epoch || self.archive.is_none() {
             return;
         }
+        self.journal_answer = self.journal_wishes.remove(&wish);
         let step = self.step(Command::Answer { wish, answer });
+        self.journal_answer = false;
         if doubled {
             assert_eq!(
                 step.answer,

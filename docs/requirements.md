@@ -46,6 +46,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-REMOVE-004 | A witness place that cannot hold is checked in the removal and journaled as a witness before the removal is asked; a copy that is a witness is not removed. |
 | REQ-REMOVE-005 | Removal from a place declared offline-only is refused at the door. |
 | REQ-REMOVE-006 | Two removals that race at places that hold never leave fewer copies than the rule. |
+| REQ-REMOVE-007 | No Remove wish leaves before every fact it rests on (the approval, the witnesses, the witness copies as checked) is durable in the journal: a power cut at that moment never leaves a copy gone without the journal saying why. Proved by a directed test that holds back the journal's answers, and in the simulator at every Remove wish against the durable journal records in the files (not the archive's own counter). |
 
 ## 6 The files are enough
 | Id | Requirement |
