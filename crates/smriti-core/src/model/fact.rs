@@ -345,7 +345,8 @@ fn encode_attribute(fact: &Fact, out: &mut Encoder) {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. } => {}
+        | Fact::Removed { .. }
+        | Fact::Corrected(_) => {}
     }
 }
 
