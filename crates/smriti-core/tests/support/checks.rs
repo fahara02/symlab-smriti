@@ -289,17 +289,29 @@ impl World {
         let now = self.now;
         let seed = self.cfg.seed;
         let record = &self.witnessing_record;
-        for (&(held_object, witness), &(granted, until)) in &record.granted {
-            let outside = granted < since || granted > until_next;
-            if held_object != object || witness == place || outside || until <= now {
+        for (&(held_object, witness), grants) in &record.granted {
+            if held_object != object || witness == place {
+                continue;
+            }
+            // This removal's holds at the witness that still run now.
+            let running: Vec<u64> = grants
+                .iter()
+                .filter(|&&(granted, until)| {
+                    granted >= since && granted <= until_next && until > now
+                })
+                .map(|&(granted, _)| granted)
+                .collect();
+            if running.is_empty() {
                 continue;
             }
             let checked = record.checked.get(&(object, witness)).copied();
             assert!(
-                checked.is_some_and(|asked| asked > granted),
-                "seed {seed}: Remove of {object:?} at {place:?} rests on witness {witness:?}, \
-                 not checked after its hold was granted at {granted} (last check asked at \
-                 {checked:?})"
+                running
+                    .iter()
+                    .any(|&granted| checked.is_some_and(|asked| asked > granted)),
+                "seed {seed}: Remove of {object:?} at {place:?} rests on witness {witness:?}, whose \
+                 running holds {running:?} were none checked after they began (last check asked \
+                 at {checked:?})"
             );
         }
     }
@@ -477,8 +489,8 @@ pub struct WitnessRecord {
     order: u64,
     /// Hold and check wishes not yet answered: (is a hold, object, place, asked at, duration).
     asked: BTreeMap<WishId, (bool, ObjectId, PlaceId, u64, u64)>,
-    /// The latest hold granted at each place: (its order, runs until on the clock).
-    pub granted: BTreeMap<(ObjectId, PlaceId), (u64, u64)>,
+    /// Every hold granted at each place that may still run: (its order, until on the clock).
+    pub granted: BTreeMap<(ObjectId, PlaceId), Vec<(u64, u64)>>,
     /// The order in which the latest good check of each copy was asked.
     pub checked: BTreeMap<(ObjectId, PlaceId), u64>,
     /// The order of a person's approval of removing each copy.
@@ -516,16 +528,10 @@ impl WitnessRecord {
         };
         match answer {
             WishAnswer::Held { .. } if hold => {
-                // A renewal while the hold still runs keeps the copy held throughout, so it keeps
-                // the first grant's order; a hold taken after the last one ended starts afresh.
                 self.order += 1;
-                let order = match self.granted.get(&(object, place)) {
-                    Some(&(first, until)) if until > now => first,
-                    _ => self.order,
-                };
-                let _earlier = self
-                    .granted
-                    .insert((object, place), (order, now + duration));
+                let grants = self.granted.entry((object, place)).or_default();
+                grants.retain(|&(_, until)| until > now);
+                grants.push((self.order, now + duration));
             }
             WishAnswer::Hashed(found) if !hold && *found == object => {
                 let _earlier = self.checked.insert((object, place), asked);
