@@ -7,6 +7,7 @@ use crate::archive::state::{Expect, Owner};
 use crate::archive::stepper::Stepper;
 use crate::base::ids::PlaceId;
 use crate::base::units::PartsPerBillion;
+use crate::model::attributes::{DeviceGroup, PlaceAttributes};
 use crate::model::command::PlaceChange;
 use crate::model::defaults::CHECK_AGE_MAX_MS;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
@@ -134,6 +135,32 @@ pub fn declare_place(st: &mut Stepper<'_>, place: &PlaceDeclaration) {
         let _known = st.state.presence.entry(place.place).or_default();
     }
     record_declaration(st, checked, Fact::PlaceDeclared(*place));
+}
+
+/// A person declares a place's medium and offline mark. The same as before changes nothing.
+pub fn describe_place(st: &mut Stepper<'_>, attributes: &PlaceAttributes) {
+    if !can_record(st) {
+        return;
+    }
+    if st.state.places.place(attributes.place).is_none() {
+        st.answer(Answer::Refused(Refused::UnknownPlace));
+        return;
+    }
+    if st.state.places.attributes(attributes.place) == *attributes {
+        st.answer(Answer::AlreadyHad);
+        return;
+    }
+    let checked = st.state.places.check_attributes(attributes);
+    record_declaration(st, checked, Fact::PlaceDescribed(*attributes));
+}
+
+/// A person declares that several disks form one device.
+pub fn group_devices(st: &mut Stepper<'_>, group: &DeviceGroup) {
+    if !can_record(st) {
+        return;
+    }
+    let checked = st.state.places.check_group(group);
+    record_declaration(st, checked, Fact::DevicesGrouped(group.clone()));
 }
 
 /// Applies and journals a checked declaration, or refuses it.

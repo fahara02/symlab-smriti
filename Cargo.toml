@@ -5,6 +5,7 @@ members = [
     "crates/smriti-store",
     "crates/smriti-layout",
     "crates/smriti-sync",
+    "crates/smriti-engine",
     "xtask",
 ]
 

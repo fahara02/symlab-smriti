@@ -4,6 +4,7 @@ use crate::base::fault::InternalFault;
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::WishId;
 use crate::model::answer::WishFailure;
+use crate::model::label::LabelProblem;
 use crate::model::places::DeclarationProblem;
 use crate::model::record::RecordError;
 
@@ -59,6 +60,8 @@ pub enum Refused {
     WrongAnswer,
     /// A comparison with another engine runs already; one runs at a time.
     Comparing,
+    /// Labels that do not keep their limits.
+    Label(LabelProblem),
 }
 
 /// The answer to a command.
