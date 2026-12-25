@@ -180,6 +180,55 @@ fn p2_the_original_and_a_derived_object_are_both_kept() {
     work.stop();
 }
 
+// covers: REQ-ACCEPT-003
+/// P3: two places declared on disks that turn out to form one striped device count once:
+/// three copies become two valid ones, and a removal that would leave the copies on that one
+/// device as its only witnesses is not carried out.
+#[test]
+fn p3_disks_of_one_striped_device_count_once() {
+    let mut work = Work::new("p3", 3);
+    work.start();
+    let kept = offered(&work, 2, 3);
+    let (status, places) = work.call("GET", "/v1/places", None);
+    assert_eq!(status, 200, "{places}");
+    let device_of = |n: usize| {
+        places["places"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["place"] == json!(place_id(n)))
+            .map(|row| row["device"].as_u64().unwrap())
+            .unwrap()
+    };
+    let group = json!({ "group": device_of(0), "disks": [device_of(1)], "arrangement": "striped" });
+    let (status, answer) = work.call("POST", "/v1/devices/group", Some(("group", &group)));
+    assert_eq!(status, 200, "{answer}");
+    for (object, _) in &kept {
+        let record = work.record(object);
+        assert_eq!(
+            record["valid_copies"], 2,
+            "one striped device counts once: {record}"
+        );
+        let counted = record["copies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|copy| copy["counts"] == true)
+            .count();
+        assert_eq!(counted, 2, "{record}");
+    }
+    let (object, bytes) = &kept[0];
+    let approval = json!({ "object": object, "place": place_id(2), "approvers": ["tester"], "reason": "acceptance" });
+    let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
+    assert_eq!(status, 200, "{answer}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        work.copy_on("three", bytes).is_some(),
+        "no removal with witnesses on one device only"
+    );
+    work.stop();
+}
+
 // covers: REQ-ACCEPT-004
 /// P4: a copy deleted by hand is noticed by the check, written again from a good copy, and
 /// the object is whole again.
@@ -240,6 +289,94 @@ fn p5_p9_damage_is_found_set_aside_and_repaired_both_ways() {
         assert_eq!(work.record(object)["valid_copies"], 3);
         work.stop();
     }
+}
+
+// covers: REQ-ACCEPT-007
+/// P7: a hard kill in the middle of a fetch, a check with repairs, and a removal. After the
+/// restart the fetch job goes on and every file comes out whole; the check run again finds and
+/// repairs everything; the removal is either done or still waiting, with every other copy
+/// whole; and the index rebuilt from the files equals the live one.
+#[test]
+fn p7_a_hard_kill_in_every_kind_of_job_leaves_nothing_half_done() {
+    let mut rng = Rng::new(seed() ^ 7);
+    let mut work = Work::new("p7", 3);
+    work.start();
+    let kept = offered(&work, 12, 3);
+    // A fetch of every object, killed while it runs.
+    let items: Vec<Value> = kept
+        .iter()
+        .enumerate()
+        .map(|(n, (object, _))| {
+            let destination = work.root.join("out").join(format!("f{n}.out"));
+            json!({ "object": object, "destination": destination.display().to_string() })
+        })
+        .collect();
+    let body = json!({ "items": items });
+    let (status, job) = work.call("POST", "/v1/fetch", Some(("p7-fetch", &body)));
+    assert_eq!(status, 200, "{job}");
+    std::thread::sleep(Duration::from_millis(rng.below(30)));
+    work.kill_hard();
+    work.start();
+    for (n, (_, bytes)) in kept.iter().enumerate() {
+        let destination = work.root.join("out").join(format!("f{n}.out"));
+        wait_file(&destination);
+        assert_eq!(
+            &fs::read(&destination).unwrap(),
+            bytes,
+            "fetched file {n} is whole"
+        );
+    }
+    // A removal approved, then a kill at once.
+    let (object, bytes) = &kept[0];
+    let approval = json!({ "object": object, "place": place_id(0), "approvers": ["tester"], "reason": "acceptance" });
+    let (status, answer) = work.call(
+        "POST",
+        "/v1/removals/approve",
+        Some(("p7-approve", &approval)),
+    );
+    assert_eq!(status, 200, "{answer}");
+    std::thread::sleep(Duration::from_millis(rng.below(50)));
+    work.kill_hard();
+    assert!(work.copy_on("two", bytes).is_some() && work.copy_on("three", bytes).is_some());
+    // A check with repairs, killed while it runs, then run again.
+    age_past_scan_pause();
+    for (_, bytes) in &kept[1..5] {
+        let copy = work.copy_on("two", bytes).unwrap();
+        let mut damaged = bytes.clone();
+        damaged[3] ^= 0x10;
+        fs::write(&copy, &damaged).unwrap();
+    }
+    let mut checking = std::process::Command::new(env!("CARGO_BIN_EXE_smriti"))
+        .arg("--config")
+        .arg(&work.config)
+        .args(["check", "--all"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(rng.below(80)));
+    checking.kill().unwrap();
+    let _status = checking.wait().unwrap();
+    age_past_scan_pause();
+    let again = work.smriti(&["--json", "check", "--all"]);
+    let census = &stdout_json(&again)["census"];
+    assert_eq!(
+        census["copies"]["damaged"], 0,
+        "the check run again repairs all: {census}"
+    );
+    assert_eq!(census["copies"]["missing"], 0, "{census}");
+    assert!(
+        census["below_target"].as_u64() <= Some(1),
+        "only the removed object: {census}"
+    );
+    for (_, bytes) in &kept[1..] {
+        for place in ["one", "two", "three"] {
+            assert!(
+                work.copy_on(place, bytes).is_some(),
+                "a whole copy on {place}"
+            );
+        }
+    }
+    assert_eq!(exit_code(&work.smriti(&["rebuild-index"])), 0);
 }
 
 // covers: REQ-ACCEPT-008, REQ-ACCEPT-011
