@@ -163,6 +163,35 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
 
+## The S3-compatible place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/s3_contract.rs` and
+`crates/smriti-layout/tests/native_s3.rs`; they run against a local MinIO server started by
+`scripts/s3-test.sh`, with a plain bucket and a bucket with object lock. Unit tests of the
+signing, dates, XML and HTTP framing are in `crates/smriti-store/src/remote/`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-S3-001 | A bucket (or a folder of one) is a place known by the UUID written in its bookkeeping object; it cannot be made a place twice; a folder without the id is not a place. Opening refuses a store that does not refuse a second create (`RemoteFault::NoConditionalCreate`). | `the_s3_place_passes_the_whole_contract`; `a_place_is_known_by_its_id_and_cannot_be_made_twice` |
+| REQ-S3-002 | `put_new` follows the recipe: spool written, hashed and fsynced â†’ `PUT` with `If-None-Match: *` (412 is `Exists`, with the existing bytes compared) â†’ `HEAD` confirms the size â†’ a fresh `GET` reads back and compares the SHA-256; the receipt comes after the last step. A crash after any step, and a failed spool fsync or confirmation, behave as at a folder: the whole contract passes. | `the_s3_place_passes_the_whole_contract` (all eight contract checks) |
+| REQ-S3-003 | A listing pages through each level (`delimiter=/`), holds at most one level's names per depth, and visits keys in component-wise byte order, not the store's whole-name order; a level larger than the bound is refused. | `the_listing_is_in_component_order_not_the_stores_byte_order`; contract `listing` |
+| REQ-S3-004 | Holds are durations in the instance's table, on its monotonic clock; with `StoreLock::LegalHold` the store also holds the object, and this instance lifts only its own legal hold after its hold ended; with `StoreLock::Retention` the store keeps it until the hold's end plus a margin. Removal deletes the exact version; a store-side lock refuses it with `Refusal::LockedAtStore`, also after a restart, until the lock passes. | `the_s3_place_with_legal_holds_passes_the_whole_contract`; `a_retention_lock_refuses_removal_even_after_a_restart_until_it_passes`; `a_legal_hold_of_another_instance_refuses_removal` |
+| REQ-S3-005 | A probe measures, with a typed answer, whether the store refuses a second create, whether the bucket has object lock and whether it keeps versions; the place's capabilities report no reflink, rename, folder fsync or cache advice, and time small conditional creates. | `the_probe_tells_what_each_bucket_can_do` |
+| REQ-S3-006 | Every request is signed with AWS SigV4, written in the crate (the documented example signature is reproduced); a wrong secret is a typed `RemoteFault::Status { status: 403, .. }`; `https://` is a typed `SchemeNotSupported`. | `the_documented_get_object_example`; `a_wrong_secret_is_a_typed_refusal`; `bad_endpoints_are_refused` |
+| REQ-S3-007 | The native layout's keys are the object names verbatim under the place's root: an object laid out on the store sits at its OCFL path, deterministic from its SHA-256, and reads back committed. | `ocfl_paths_are_the_object_names_in_the_bucket` |
+
+## Sealing: encryption per place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/sealed_contract.rs` (folder) and `s3_contract.rs`
+(S3), and the format's unit tests in `crates/smriti-store/src/seal/stream.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SEAL-001 | Sealing is off unless a place is wrapped in `SealedPlace`; a sealed folder place and a sealed S3 place each pass the whole contract. | `the_sealed_folder_passes_the_whole_contract`; `the_sealed_s3_place_passes_the_whole_contract` |
+| REQ-SEAL-002 | Each object is sealed on its own by XChaCha20-Poly1305 in 64 KiB chunks (STREAM: nonce prefix, chunk number, last flag; the header as associated data). The identity stays the SHA-256 of the plain bytes: receipts, `head` and listings give plain sizes and hashes; the read-back opens the sealed object and compares the plain hash; the place holds no plain bytes. | `the_identity_is_the_plain_hash_and_the_place_holds_only_sealed_bytes`; `round_trips_at_chunk_edges` |
+| REQ-SEAL-003 | The key comes from a host-given file that must not lie inside the place: a key file inside it, reached through `..` or through a link from outside, is refused with `SealFault::KeyOnSamePlace`; a malformed file with `KeyMalformed`. | `a_key_file_inside_the_place_is_refused`; `key_text_is_read_strictly` |
+| REQ-SEAL-004 | A changed byte, a cut at a chunk boundary, or a wrong key is refused by type (`Tampered`, `WrongKey`, `NotSealed`), never returned as plain bytes. | `damage_and_a_wrong_key_are_refused_by_type`; `changes_cuts_and_wrong_keys_are_refused` |
+
 ## The engine (smriti-engine)
 
 Tests are in `crates/smriti-engine/tests/end_to_end.rs` and `large.rs`; they run on real folder

@@ -24,7 +24,7 @@ pub fn failure_of(error: &PlaceError) -> WishFailure {
     match error {
         PlaceError::FsyncFailed { .. } => WishFailure::FlushFailed,
         PlaceError::Refused(_) => WishFailure::Refused,
-        PlaceError::NotAPlace => WishFailure::Unreachable,
+        PlaceError::NotAPlace | PlaceError::Remote(_) => WishFailure::Unreachable,
         PlaceError::Io { error, .. } if error.kind() == io::ErrorKind::StorageFull => {
             WishFailure::Full
         }
@@ -36,6 +36,7 @@ pub fn failure_of(error: &PlaceError) -> WishFailure {
         | PlaceError::CloneRefused { .. }
         | PlaceError::DirectoryTooLarge { .. }
         | PlaceError::Crashed { .. }
+        | PlaceError::Sealing(_)
         | PlaceError::Internal(_) => WishFailure::Io,
     }
 }

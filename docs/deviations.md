@@ -27,6 +27,9 @@ reader takes the plan for what is built.
 | Plan | Built | Why |
 |---|---|---|
 | A crate `smriti-sim` | The simulator lives in `crates/smriti-core/tests/support`, as Shruti's does | It is test code: it may index, unwrap and do plain arithmetic, which library code may not. No second user yet (the store and layout crates come later); it moves to a crate when one needs it |
+| S3-compatible place over HTTPS | `http://` only is built in (a small HTTP/1.1 client over `std::net`); `https://` is refused with `RemoteFault::SchemeNotSupported`. Run a local TLS terminator in front of a remote store | A TLS stack (rustls with its crypto provider) is several times the size of the rest of the crate; it can be added behind a feature without changing the place |
+| S3 capabilities in `Capabilities` | `Capabilities` keeps its folder fields (reported `No` for an object store); the store's own (conditional create, object lock, versioning) are in `S3Place::probe_store() -> StoreCapabilities` | Adding fields to `Capabilities` would break every other place's code that builds one |
+| MinIO downloaded from `dl.min.io` | `scripts/s3-test.sh` takes a community build of the MinIO server source from GitHub, pinned by SHA-256 | `dl.min.io` answers 410 Gone for community server binaries |
 | Six queue classes | Four: new work, a person's requests, repair, routine checks | Sync between engines is not built yet; journal shipping is not object work and has one slot per place |
 | Copy state `listed` | Not built | Listing a place is not built yet; a copy is known by its receipt and its checks |
 | Wishes "list a place", "clone into a view", "compare with another engine" | Not built | They belong to the store, views and sync, later in the order of work |

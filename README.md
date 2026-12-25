@@ -86,6 +86,23 @@ and the file system, not of a disk. On an image on the build machine's disk, the
 4 KiB write and fsync took 2.7 to 9.5 ms (median 5.8 ms), which would make a fill many times
 slower. The rebuild only reads.
 
+## Places beyond folders
+
+`smriti-store` has, besides the folder place:
+
+- **An S3-compatible place** (`S3Place`): create-only by `If-None-Match: *` (a store that does
+  not refuse a second create is refused as a place), read back by a fresh `GET`, listings paged
+  one level at a time in the folder's order, holds backed by the store's object lock (a legal
+  hold or a retention) where configured, removal of the exact version and refused under a lock,
+  and a probe of conditional create, object lock and versioning. Requests are signed with SigV4
+  written in the crate, over a small HTTP/1.1 client (`http://` only; see
+  [docs/deviations.md](docs/deviations.md)). It passes the whole contract against a local MinIO
+  server, plain, with legal holds, and sealed (`scripts/s3-test.sh`).
+- **Sealing** (`SealedPlace`): encryption per place, off unless a place is wrapped, by
+  XChaCha20-Poly1305 in 64 KiB chunks. The identity stays the SHA-256 of the plain file; the key
+  file must not lie inside the place. The sealed folder and the sealed S3 place pass the whole
+  contract.
+
 ## Building
 
 Rust 1.85 or newer. `cargo xtask check` runs the formatting check, clippy with every warning an

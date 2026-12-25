@@ -25,6 +25,15 @@ pub enum Refusal {
     HoldsFull,
     /// The ticket was made by another place.
     ForeignTicket,
+    /// The place is read-only to Smriti (an external store): it is never written, held or
+    /// removed by this crate.
+    ReadOnly,
+    /// The store itself locks the object (object lock: a retention period or a legal hold this
+    /// running instance did not place): it cannot be removed now.
+    LockedAtStore,
+    /// This kind of place does not offer the operation as configured (for example a listing of
+    /// an external store without a listing address).
+    NotOffered,
 }
 
 /// Why a clone was refused. A refused clone never falls back to copying.
@@ -48,6 +57,100 @@ pub enum CloneRefusal {
     NotByThisPlace,
     /// Another error from the system; its code is in the error.
     Other,
+}
+
+/// What a remote store did wrong, or what the client refused to do with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RemoteFault {
+    /// The endpoint or URL is not of the form `http://host[:port][/path]`.
+    BadEndpoint,
+    /// Only `http://` is built in; `https://` needs a TLS terminator in front (see the docs).
+    SchemeNotSupported,
+    /// The response could not be read as HTTP/1.1.
+    MalformedResponse,
+    /// The response's head or body was larger than the configured bound.
+    ResponseTooLarge,
+    /// The store answered with an error status.
+    Status {
+        /// The HTTP status.
+        status: u16,
+        /// The store's error code, when its body named one.
+        code: StoreCode,
+    },
+    /// The store does not refuse a second create of the same name (`If-None-Match: *`): it
+    /// could replace an original, so it is refused as a place.
+    NoConditionalCreate,
+    /// The object answered with a size that differs from the bytes just written.
+    SizeMismatch,
+}
+
+/// The error codes of an S3-compatible store this crate tells apart. A closed set: every other
+/// code is [`StoreCode::Other`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoreCode {
+    /// `AccessDenied`: also what a store answers when object lock forbids a removal.
+    AccessDenied,
+    /// `SignatureDoesNotMatch`.
+    SignatureDoesNotMatch,
+    /// `InvalidAccessKeyId`.
+    InvalidAccessKeyId,
+    /// `NoSuchBucket`.
+    NoSuchBucket,
+    /// `NoSuchKey`.
+    NoSuchKey,
+    /// `PreconditionFailed`.
+    PreconditionFailed,
+    /// `InvalidRequest`.
+    InvalidRequest,
+    /// `ObjectLockConfigurationNotFoundError`.
+    ObjectLockNotConfigured,
+    /// `NoSuchObjectLockConfiguration`.
+    NoLockOnObject,
+    /// `BucketAlreadyOwnedByYou`.
+    BucketAlreadyOwned,
+    /// No body, or a code not in this list.
+    Other,
+}
+
+impl StoreCode {
+    /// The code named by an error body's `<Code>`.
+    pub fn from_name(name: &str) -> StoreCode {
+        match name {
+            "AccessDenied" => StoreCode::AccessDenied,
+            "SignatureDoesNotMatch" => StoreCode::SignatureDoesNotMatch,
+            "InvalidAccessKeyId" => StoreCode::InvalidAccessKeyId,
+            "NoSuchBucket" => StoreCode::NoSuchBucket,
+            "NoSuchKey" => StoreCode::NoSuchKey,
+            "PreconditionFailed" => StoreCode::PreconditionFailed,
+            "InvalidRequest" => StoreCode::InvalidRequest,
+            "ObjectLockConfigurationNotFoundError" => StoreCode::ObjectLockNotConfigured,
+            "NoSuchObjectLockConfiguration" => StoreCode::NoLockOnObject,
+            "BucketAlreadyOwnedByYou" => StoreCode::BucketAlreadyOwned,
+            _other => StoreCode::Other,
+        }
+    }
+}
+
+/// Why sealing (encryption at a place) failed or was refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SealFault {
+    /// The key file lies inside the place it would seal: the key must never be on the same
+    /// place as what it opens.
+    KeyOnSamePlace,
+    /// The key file could not be read.
+    KeyUnreadable,
+    /// The key file is not `smriti-seal-key 1` followed by 64 hexadecimal digits.
+    KeyMalformed,
+    /// The sealed file does not start with this crate's header.
+    NotSealed,
+    /// The sealed file was made with another key.
+    WrongKey,
+    /// A chunk failed authentication: the bytes were changed, cut, reordered or extended.
+    Tampered,
+    /// The sealed file ends before its last chunk.
+    Truncated,
+    /// The system gave no random bytes for a nonce.
+    NoRandomness,
 }
 
 /// A failure at a place.
@@ -103,6 +206,10 @@ pub enum PlaceError {
         /// The error.
         error: io::Error,
     },
+    /// A remote store (S3-compatible or HTTP) answered in a way that is not a success.
+    Remote(RemoteFault),
+    /// Sealing (encryption at a place) failed or was refused.
+    Sealing(SealFault),
     /// A rule of this crate's own code broke (for example a poisoned lock). A bug, reported.
     Internal(&'static str),
 }
