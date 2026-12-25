@@ -443,6 +443,23 @@ named holds and removals at the end of retention in its mix. See [governance.md]
 | REQ-GOV-022 | Every governance limit and threshold is a named setting (`governance.holds_max`, `governance.approvers_max`, `governance.rules_max`, `governance.picture_copies_min`, `governance.picture_media_min`, `governance.picture_off_site_min`, `governance.allow_unreachable_override`) with a documented default and range; a change is a journaled decision (who, why, when) that takes effect at the next step, a value out of range is a typed refusal, and the journal replays to the same settings. |
 | REQ-GOV-023 | An authorized removal first waits in a holding area for the setting `governance.purge_wait_ms` (default 30 days, live-changeable): its copies stay on disk, out of every count and view (`removal_view_state` gives `HeldForPurge`), and a person may cancel it (journaled), restoring them; once the wait ends, `PurgeDue` begins the purge only if its proof holds again, and the certificate names the approval and purge times. |
 | REQ-GOV-024 | At the purge, guarantee 5's witnesses are held and checked afresh by the core: a witness damaged during the hold refuses the removal until the witnesses are intact again. |
+## Acceptance against the daemon (smriti-cli)
+
+The suite in `crates/smriti-cli/tests/acceptance.rs` runs the `smriti` program as the daemon
+that serves the control API, on invented files, as an operator's acceptance asks. The numbers
+are the operator's proof numbers; proofs not listed here are not in the suite yet.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-ACCEPT-001 | P1: objects offered while the daemon is killed with SIGKILL at random moments: every object that got a receipt is found after the restart with a whole copy, the check after finds nothing wrong, and the index rebuilt from the files equals the live one. | `p1_every_receipt_survives_hard_kills_during_intake` |
+| REQ-ACCEPT-002 | P2: an object offered with the sender's own digest is kept with it (a wrong digest is refused), a derived object names its origin, and both come back byte for byte. | `p2_the_original_and_a_derived_object_are_both_kept` |
+| REQ-ACCEPT-004 | P4: a copy deleted by hand is noticed by the check and written again from a good copy in the same check; the object is whole again. | `p4_a_copy_deleted_by_hand_is_noticed_and_written_again` |
+| REQ-ACCEPT-005 | P5: a damaged copy is repaired from a good one, and then the other way round. | `p5_p9_damage_is_found_set_aside_and_repaired_both_ways` |
+| REQ-ACCEPT-008 | P8: with the home folder (index, run counter) deleted, the places alone give back every record, field for field. | `p8_p11_the_places_alone_give_back_the_index` |
+| REQ-ACCEPT-009 | P9: one flipped byte is found by the check, that copy is set aside, and a fetch never serves the damaged bytes. | `p5_p9_damage_is_found_set_aside_and_repaired_both_ways` |
+| REQ-ACCEPT-011 | P11: `rebuild-index` with the live index present finds them equal. | `p8_p11_the_places_alone_give_back_the_index` |
+| REQ-ACCEPT-012 | P12: an approved removal waits while the other places are away and the copy stays; with them back it is carried out, the other copies kept. | `p12_a_removal_waits_for_its_proof` |
+
 ## Removable volumes (smriti-store, smriti-engine)
 
 A removable volume is a disk that is carried away and brought back. Store tests are in

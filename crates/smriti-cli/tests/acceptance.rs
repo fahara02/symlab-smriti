@@ -1,0 +1,345 @@
+//! The acceptance suite: the program run as the daemon that serves the control API, on
+//! invented files in fresh folders, attacked the way an operator's acceptance asks: hard kills
+//! during intake, a copy deleted or damaged by hand, the home folder deleted, the index
+//! rebuilt, and removals asked without their proof. Scale with `SMRITI_ACCEPT_OBJECTS` and
+//! `SMRITI_ACCEPT_KILLS`; repeat a run with `SMRITI_ACCEPT_SEED`.
+#![cfg(unix)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::print_stderr,
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    missing_docs,
+    unused_results
+)]
+
+mod daemon;
+
+use std::fs;
+use std::time::Duration;
+
+use daemon::{Rng, Work, call_at, invented_bytes, place_id};
+use serde_json::{Value, json};
+
+fn env_number(name: &str, default: u64) -> u64 {
+    std::env::var(name)
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(default)
+}
+
+fn seed() -> u64 {
+    env_number("SMRITI_ACCEPT_SEED", 1)
+}
+
+fn exit_code(output: &std::process::Output) -> i32 {
+    output.status.code().unwrap()
+}
+
+fn stdout_json(output: &std::process::Output) -> Value {
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// Offers `count` invented objects and waits until each has `copies` valid copies.
+fn offered(work: &Work, count: u64, copies: u64) -> Vec<(String, Vec<u8>)> {
+    (0..count)
+        .map(|n| {
+            let bytes = invented_bytes(1_000 + n, 4_096 + (n as usize % 7) * 997);
+            let path = work.invented(&format!("kept-{n}.bin"), &bytes);
+            let object = work.offer(&path, &format!("kept-{n}")).expect("a receipt");
+            work.wait_copies(&object, copies, 60);
+            (object, bytes)
+        })
+        .collect()
+}
+
+// covers: REQ-ACCEPT-001
+/// P1: a receipt is given only for what is safe. Objects are offered while the daemon is
+/// killed with SIGKILL at random moments; every object that got a receipt is found after the
+/// restart with a whole copy, the check finds nothing wrong, and the index rebuilt from the
+/// files equals the live one.
+#[test]
+fn p1_every_receipt_survives_hard_kills_during_intake() {
+    let objects = env_number("SMRITI_ACCEPT_OBJECTS", 120);
+    let kills = env_number("SMRITI_ACCEPT_KILLS", 20);
+    let mut rng = Rng::new(seed());
+    let mut work = Work::new("p1", 3);
+    let files: Vec<(std::path::PathBuf, Vec<u8>)> = (0..objects)
+        .map(|n| {
+            let size = 1_024 + rng.below(256 * 1_024) as usize;
+            let bytes = invented_bytes(n, size);
+            (work.invented(&format!("p1-{n}.bin"), &bytes), bytes)
+        })
+        .collect();
+    let mut receipts: Vec<(String, usize)> = Vec::new();
+    let mut next = 0_usize;
+    for round in 0..kills {
+        if next >= files.len() {
+            break;
+        }
+        work.start();
+        let socket = work.socket();
+        let batch: Vec<(usize, std::path::PathBuf)> = (next..files.len())
+            .map(|n| (n, files[n].0.clone()))
+            .collect();
+        let offering = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            let mut tried = 0_usize;
+            for (n, path) in batch {
+                tried += 1;
+                let body = json!({ "path": path.display().to_string() });
+                let key = format!("p1-{round}-{n}");
+                match call_at(&socket, "POST", "/v1/offer", Some((&key, &body))) {
+                    Some((200, answer)) => {
+                        got.push((answer["object"].as_str().unwrap().to_owned(), n));
+                    }
+                    Some((status, answer)) => panic!("offer {n}: {status} {answer}"),
+                    None => break,
+                }
+            }
+            (got, tried)
+        });
+        std::thread::sleep(Duration::from_millis(20 + rng.below(400)));
+        work.kill_hard();
+        let (got, tried) = offering.join().unwrap();
+        eprintln!(
+            "round {round}: {} receipts of {tried} offers before the kill",
+            got.len()
+        );
+        receipts.extend(got);
+        next += tried;
+    }
+    work.start();
+    for (object, n) in &receipts {
+        let record = work.record(object);
+        assert_eq!(record["found"], true, "receipted {object} is lost");
+        let whole = ["one", "two", "three"]
+            .iter()
+            .any(|place| work.copy_on(place, &files[*n].1).is_some());
+        assert!(whole, "receipted {object} has no whole copy");
+    }
+    work.stop();
+    let checked = work.smriti(&["--json", "check", "--all"]);
+    assert_eq!(
+        exit_code(&checked),
+        0,
+        "the check after the kills finds nothing wrong"
+    );
+    assert_eq!(exit_code(&work.smriti(&["rebuild-index"])), 0);
+    eprintln!(
+        "P1: {} receipts over {kills} hard kills, all kept",
+        receipts.len()
+    );
+    assert!(!receipts.is_empty());
+}
+
+// covers: REQ-ACCEPT-002
+/// P2: the original is kept with the sender's own digest, and a derived object names its
+/// origin; both come back byte for byte.
+#[test]
+fn p2_the_original_and_a_derived_object_are_both_kept() {
+    let mut work = Work::new("p2", 3);
+    work.start();
+    let original = invented_bytes(7, 20_000);
+    let derived = invented_bytes(8, 5_000);
+    let path = work.invented("original.bin", &original);
+    let sha = sha256_hex(&original);
+    let body = json!({ "path": path.display().to_string(), "sha256": sha });
+    let (status, answer) = work.call("POST", "/v1/offer", Some(("p2-a", &body)));
+    assert_eq!(status, 200, "{answer}");
+    let first = answer["object"].as_str().unwrap().to_owned();
+    let wrong = json!({ "path": path.display().to_string(), "sha256": "00".repeat(32) });
+    let (status, answer) = work.call("POST", "/v1/offer", Some(("p2-b", &wrong)));
+    assert_eq!(status, 422, "a wrong sender digest is refused: {answer}");
+    let path = work.invented("derived.bin", &derived);
+    let body = json!({ "path": path.display().to_string(), "derived_from": first });
+    let (status, answer) = work.call("POST", "/v1/offer", Some(("p2-c", &body)));
+    assert_eq!(status, 200, "{answer}");
+    let second = answer["object"].as_str().unwrap().to_owned();
+    work.wait_copies(&first, 3, 60);
+    let record = work.wait_copies(&second, 3, 60);
+    assert_eq!(record["derived_from"], json!(first));
+    for (object, bytes, name) in [(&first, &original, "a.out"), (&second, &derived, "b.out")] {
+        let destination = work.root.join("out").join(name);
+        let items = json!({ "items": [{ "object": object, "destination": destination.display().to_string() }] });
+        let key = format!("p2-fetch-{name}");
+        let (status, job) = work.call("POST", "/v1/fetch", Some((&key, &items)));
+        assert_eq!(status, 200, "{job}");
+        wait_file(&destination);
+        assert_eq!(
+            &fs::read(&destination).unwrap(),
+            bytes,
+            "{name} comes back byte for byte"
+        );
+    }
+    work.stop();
+}
+
+// covers: REQ-ACCEPT-004
+/// P4: a copy deleted by hand is noticed by the check, written again from a good copy, and
+/// the object is whole again.
+#[test]
+fn p4_a_copy_deleted_by_hand_is_noticed_and_written_again() {
+    let mut work = Work::new("p4", 3);
+    work.start();
+    let kept = offered(&work, 5, 3);
+    work.stop();
+    age_past_scan_pause();
+    let (object, bytes) = &kept[2];
+    let copy = work.copy_on("two", bytes).expect("a copy on place two");
+    fs::remove_file(&copy).unwrap();
+    let checked = work.smriti(&["--json", "check", "--all"]);
+    assert_eq!(exit_code(&checked), 0, "repaired in the same check");
+    assert!(stdout_json(&checked)["rewritten"].as_u64() >= Some(1));
+    assert!(
+        work.copy_on("two", bytes).is_some(),
+        "the copy is back, byte for byte"
+    );
+    work.start();
+    let record = work.record(object);
+    assert_eq!(record["valid_copies"], 3, "{record}");
+    work.stop();
+}
+
+// covers: REQ-ACCEPT-005, REQ-ACCEPT-009
+/// P5 and P9: one byte flipped in a copy is found by the check, that copy is set aside and
+/// written again from a good copy; then the same on the other place, from the first. A fetch
+/// never serves the damaged bytes.
+#[test]
+fn p5_p9_damage_is_found_set_aside_and_repaired_both_ways() {
+    let mut work = Work::new("p5", 3);
+    work.start();
+    let kept = offered(&work, 3, 3);
+    work.stop();
+    let (object, bytes) = &kept[1];
+    for place in ["one", "two"] {
+        age_past_scan_pause();
+        let copy = work.copy_on(place, bytes).expect("a copy");
+        let mut damaged = bytes.clone();
+        damaged[bytes.len() / 2] ^= 0x01;
+        fs::write(&copy, &damaged).unwrap();
+        let checked = work.smriti(&["--json", "check", "--all"]);
+        assert_eq!(exit_code(&checked), 0, "repaired in the same check");
+        assert!(work.copy_on(place, bytes).is_some(), "{place}: whole again");
+        work.start();
+        let destination = work.root.join("out").join(format!("{place}.out"));
+        let items = json!({ "items": [{ "object": object, "destination": destination.display().to_string() }] });
+        let (status, job) = work.call("POST", "/v1/fetch", Some((&format!("p5-{place}"), &items)));
+        assert_eq!(status, 200, "{job}");
+        wait_file(&destination);
+        assert_eq!(
+            &fs::read(&destination).unwrap(),
+            bytes,
+            "never the damaged bytes"
+        );
+        assert_eq!(work.record(object)["valid_copies"], 3);
+        work.stop();
+    }
+}
+
+// covers: REQ-ACCEPT-008, REQ-ACCEPT-011
+/// P8 and P11: the index rebuilt from the files matches the live one; then the whole home
+/// folder (index and run counter) is deleted, and the places alone give back every record.
+#[test]
+fn p8_p11_the_places_alone_give_back_the_index() {
+    let mut work = Work::new("p8", 3);
+    work.start();
+    let kept = offered(&work, 6, 3);
+    work.stop();
+    assert_eq!(
+        exit_code(&work.smriti(&["rebuild-index"])),
+        0,
+        "P11: rebuilt equals live"
+    );
+    let before: Vec<Value> = kept
+        .iter()
+        .map(|(object, _)| stdout_json(&work.smriti(&["--json", "show", object])))
+        .collect();
+    fs::remove_dir_all(work.root.join("home")).unwrap();
+    // Opening the archive with no home merges the places' journals into a new index, which
+    // a check writes as the live index file.
+    assert_eq!(exit_code(&work.smriti(&["check"])), 0);
+    assert_eq!(
+        exit_code(&work.smriti(&["rebuild-index"])),
+        0,
+        "rebuilt equals the new live"
+    );
+    for ((object, _), was) in kept.iter().zip(&before) {
+        let now = stdout_json(&work.smriti(&["--json", "show", object]));
+        assert_eq!(&now, was, "{object} after the home was deleted");
+    }
+}
+
+// covers: REQ-ACCEPT-012
+/// P12: a removal without its proof does not happen. With the other places away, an approved
+/// removal waits and the copy stays; with them back, it is carried out with witnesses.
+#[test]
+fn p12_a_removal_waits_for_its_proof() {
+    let mut work = Work::new("p12", 3);
+    work.start();
+    let kept = offered(&work, 1, 3);
+    let (object, bytes) = &kept[0];
+    for n in [1, 2] {
+        let (status, _) = work.call(
+            "POST",
+            "/v1/places/detach",
+            Some((&format!("away-{n}"), &json!({ "place": place_id(n) }))),
+        );
+        assert_eq!(status, 200);
+    }
+    let approval = json!({ "object": object, "place": place_id(0), "approvers": ["tester"], "reason": "acceptance" });
+    let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
+    assert_eq!(status, 200, "{answer}");
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(
+        work.copy_on("one", bytes).is_some(),
+        "no removal without checked copies elsewhere"
+    );
+    for n in [1, 2] {
+        let (status, _) = work.call(
+            "POST",
+            "/v1/places/attach",
+            Some((&format!("back-{n}"), &json!({ "place": place_id(n) }))),
+        );
+        assert_eq!(status, 200);
+    }
+    let started = std::time::Instant::now();
+    while work.copy_on("one", bytes).is_some() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the removal with proof never ran"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(work.copy_on("two", bytes).is_some() && work.copy_on("three", bytes).is_some());
+    work.stop();
+}
+
+/// `check --all` reads every copy not checked within the last scan pause (one second in
+/// these configurations): copies written just now are let age past it first.
+fn age_past_scan_pause() {
+    std::thread::sleep(Duration::from_millis(1_500));
+}
+
+fn wait_file(path: &std::path::Path) {
+    let started = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{} never came",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(200));
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let (_, digest) = smriti_store::sha256_of(&mut &bytes[..], 65_536).unwrap();
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
