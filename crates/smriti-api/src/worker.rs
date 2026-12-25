@@ -148,6 +148,10 @@ pub enum Command {
     Pause(Value),
     /// `POST /v1/read_only`.
     ReadOnly(Value),
+    /// `POST /v1/readback`: verify-only, allowed in read-only mode.
+    Readback(Value),
+    /// `GET /v1/readback?place=`.
+    ReadbackSeen(String),
     /// `POST /v1/places/describe`.
     Describe(Value),
     /// `POST /v1/devices/group`.

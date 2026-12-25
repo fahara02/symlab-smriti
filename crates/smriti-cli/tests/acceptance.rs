@@ -929,10 +929,45 @@ fn s9_read_only_serves_reads_and_refuses_every_change() {
         .unwrap()
         .replace("[api]\n", "[api]\nread_only = true\n");
     fs::write(&work.config, text).unwrap();
+    // A copy damaged by hand before the read-back.
+    let (damaged_object, damaged_bytes) = &kept[1];
+    let copy = work.copy_on("two", damaged_bytes).expect("a copy on two");
+    let mut damaged = damaged_bytes.clone();
+    damaged[7] ^= 0x40;
+    fs::write(&copy, &damaged).unwrap();
     work.start();
     let before = work.file_list();
     let (_, status_now) = work.call("GET", "/v1/status", None);
     assert_eq!(status_now["state"], "read_only", "{status_now}");
+    // The verify-only read-back runs, reports the damage, and repairs nothing.
+    let readback = json!({ "place": place_id(1), "person": "tester" });
+    let (status, report) = work.call("POST", "/v1/readback", Some(("readback", &readback)));
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["copies"], 3, "{report}");
+    assert_eq!(report["counts"]["ok"], 2, "{report}");
+    assert_eq!(
+        report["not_ok"],
+        json!([{ "object": damaged_object, "result": "damaged" }]),
+        "{report}"
+    );
+    let (status, seen) = work.call("GET", &format!("/v1/readback?place={}", place_id(1)), None);
+    assert_eq!(status, 200, "{seen}");
+    let row = seen["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["object"] == json!(damaged_object))
+        .unwrap()
+        .clone();
+    assert_eq!(
+        row["result"], "damaged",
+        "kept for the last-checked view: {seen}"
+    );
+    assert_eq!(
+        fs::read(&copy).unwrap(),
+        damaged,
+        "nothing repaired while read-only"
+    );
     for path in ["/v1/places", "/v1/objects", "/v1/policy", "/v1/due"] {
         let (status, answer) = work.call("GET", path, None);
         assert_eq!(status, 200, "{path} is served: {answer}");

@@ -63,6 +63,7 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/pause", Command::Pause),
     ("/v1/resume", Command::Resume),
     ("/v1/read_only", Command::ReadOnly),
+    ("/v1/readback", Command::Readback),
     ("/v1/places/describe", Command::Describe),
     ("/v1/devices/group", Command::GroupDevices),
     ("/v1/volumes/attach", Command::VolumeAttach),
@@ -118,6 +119,7 @@ const READS: &[&str] = &[
     "/v1/volumes/custody",
     "/v1/policy",
     "/v1/due",
+    "/v1/readback",
 ];
 
 /// The answer to one request.
@@ -175,6 +177,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
         ),
         "/v1/volumes/custody" => custody(sender, request),
         "/v1/due" => due(sender, request),
+        "/v1/readback" => readback(sender, request),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
@@ -202,6 +205,15 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
             None => Err(ApiError::new(Code::NotFound, "no such endpoint")),
         },
     }
+}
+
+/// `GET /v1/readback?place=`.
+fn readback(sender: &Sender<Msg>, request: &Request) -> Result<Value, ApiError> {
+    let place = request
+        .query("place")
+        .ok_or_else(|| ApiError::field("place", "required"))?
+        .to_owned();
+    call(sender, Command::ReadbackSeen(place), Meta::default())
 }
 
 /// `GET /v1/due?today_ms=`.

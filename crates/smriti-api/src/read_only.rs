@@ -29,7 +29,9 @@ impl Command {
             | Command::ConfigGet
             | Command::Conflicts
             | Command::ConflictPreview(_)
-            | Command::ReadOnly(_) => false,
+            | Command::ReadOnly(_)
+            | Command::Readback(_)
+            | Command::ReadbackSeen(_) => false,
             Command::Volume(command) => command.changes(),
             Command::Governed(command) => command.changes(),
             Command::Offer(_)

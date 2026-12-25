@@ -25,6 +25,7 @@ mod lines_file;
 mod live_config;
 mod media;
 mod read_only;
+mod readback;
 mod reads;
 mod records;
 mod routes;

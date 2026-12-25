@@ -121,6 +121,8 @@ impl Worker {
             Command::Pause(body) => self.pause(body, meta, true),
             Command::Resume(body) => self.pause(body, meta, false),
             Command::ReadOnly(body) => self.set_read_only(body, meta),
+            Command::Readback(body) => self.readback(body, meta),
+            Command::ReadbackSeen(place) => self.readback_seen(&place),
             Command::Describe(body) => self.describe_place(body, meta),
             Command::GroupDevices(body) => self.group_devices(body, meta),
             Command::VolumeAttach(body) => self.attach_volume(body, meta),
