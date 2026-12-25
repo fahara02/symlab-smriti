@@ -7,6 +7,7 @@ use crate::model::attributes::{DeviceGroup, PlaceAttributes};
 use crate::model::compare::PeerId;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
+use crate::model::governance::fact::GovernanceFact;
 use crate::model::label::LabelChange;
 
 /// An object offered at the pick-up place, to be accepted or derived.
@@ -141,4 +142,7 @@ pub enum Command {
         /// The other engine.
         peer: PeerId,
     },
+    /// A governance fact the host decided: policy, a hold, retention, a removal authorized,
+    /// a certificate. The core checks its limits and journals it.
+    Govern(GovernanceFact),
 }

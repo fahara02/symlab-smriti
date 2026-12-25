@@ -30,6 +30,18 @@
 - Place telemetry: used, free and total bytes per place (statvfs or GetDiskFreeSpaceExW
   through `fs4`, or the place's own probe), growth per day from a bounded ring of samples, the
   last error per place, and a linear "full in N days" forecast with its window.
+### Governance: placement policy, holds, retention, removal flows
+
+- Placement policy as journaled facts: ordered rules of a label selector and a target (copies per
+  domain level and medium, offline and off-site minimums, retention, a place to leave from a
+  moment on); protective rules win; guarantee 5's floor is never lowered.
+- Dry runs of any command set: counts, bytes, the objects left out with closed reasons and the
+  3-2-1 picture before and after, with no effect.
+- Named holds on objects or selectors, set and released by a person with a reason; retention ends
+  per object; the due list.
+- Removal at the end of retention (everywhere) and leaving a place, with distinct approvers,
+  refused while a copy is unreachable unless a person decides; ed25519 removal certificates,
+  journaled forever and verified offline (`smriti-engine` now depends on `ed25519-dalek`).
 
 ### smriti-core 0.1.0 (first code, not released)
 

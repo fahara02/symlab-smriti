@@ -144,6 +144,9 @@ impl Engine {
                 copies::hold(folder, *object, *duration, u64::from(self.epoch.0))
             }
             WishKind::Hold { .. } => WishAnswer::Failed(WishFailure::Refused),
+            WishKind::Remove { object, .. } if self.removal_held(*object) => {
+                WishAnswer::Failed(WishFailure::Refused)
+            }
             WishKind::Remove {
                 object, not_after, ..
             } => copies::remove(folder, *object, self.core.remaining(*not_after)),

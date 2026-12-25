@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use smriti_core::{
-    Answer, Archive, Command, Decision, Epoch, MergeInput, ObjectId, ObjectRecord, PlaceChange,
-    PlaceId, PlaceTable, Refused, Settings, Source, Step, TimeMs, Wish, WishAnswer, WishId,
-    WishKind,
+    Answer, Archive, Command, Decision, Epoch, GovernanceBook, LabelLookup, MergeInput, ObjectId,
+    ObjectRecord, PlaceChange, PlaceId, PlaceTable, Refused, Settings, Source, Step, TimeMs, Wish,
+    WishAnswer, WishId, WishKind,
 };
 use smriti_layout::LayoutError;
 use smriti_layout::adopted::{self, AdoptConfig, ForeignDigestChecker, Found};
@@ -69,6 +69,8 @@ pub(crate) struct Core {
     pub queue: VecDeque<Wish>,
     /// What happened.
     pub report: Report,
+    /// The governance book, folded from committed facts.
+    pub book: GovernanceBook,
     clock: Box<dyn HostClock>,
     last_ms: u64,
     next_deadline: Option<TimeMs>,
@@ -110,6 +112,7 @@ impl Core {
             return Err(EngineError::Fault(fault));
         }
         self.index.take_step(&step)?;
+        crate::governance::fold_book(&mut self.book, &step);
         for event in &step.events {
             self.report.note(&event.kind);
             self.pickup.note(&event.kind);
@@ -180,6 +183,9 @@ pub struct Engine {
     pub(crate) epoch: Epoch,
     home: PathBuf,
     offers_since_run: u64,
+    /// Labels for the selectors of rules and holds, when the host gives its own; otherwise the
+    /// index's labels.
+    pub(crate) label_override: Option<Box<dyn LabelLookup>>,
 }
 
 impl Engine {
@@ -209,6 +215,7 @@ impl Engine {
             staged: BTreeMap::new(),
             queue: VecDeque::new(),
             report: Report::default(),
+            book: GovernanceBook::default(),
             clock,
             last_ms: now.0,
             next_deadline: None,
@@ -220,6 +227,7 @@ impl Engine {
             epoch,
             home: config.home.clone(),
             offers_since_run: 0,
+            label_override: None,
         };
         engine.start(step, &decisions)?;
         Ok(engine)

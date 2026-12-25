@@ -12,6 +12,7 @@ use crate::model::defaults::{
     FOREIGN_DIGESTS_MAX, FOREIGN_METHOD_BYTES_MAX, FOREIGN_VALUE_BYTES_MAX,
 };
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
+use crate::model::governance::fact::GovernanceFact;
 use crate::model::label::LabelChange;
 
 /// A hash a sender computed by its own method, such as over the data part only. Kept by name,
@@ -126,6 +127,8 @@ pub enum Fact {
         /// The place.
         place: PlaceId,
     },
+    /// Placement policy, holds, retention, removal authorizations and certificates.
+    Governance(Box<GovernanceFact>),
     /// A person declared a place's medium and offline mark; it replaces an earlier one.
     PlaceDescribed(PlaceAttributes),
     /// A person declared that several disks form one device.
@@ -155,6 +158,7 @@ impl Fact {
             | Fact::RemovalApproved { object, .. }
             | Fact::Witnessed { object, .. }
             | Fact::Removed { object, .. } => Some(*object),
+            Fact::Governance(fact) => fact.object(),
         }
     }
 }
@@ -232,6 +236,8 @@ mod tag {
     pub const APPROVED: u8 = 10;
     pub const WITNESSED: u8 = 11;
     pub const REMOVED: u8 = 12;
+    /// From the range 23..=29 set aside for governance, so parallel work keeps its own tags.
+    pub const GOVERNANCE: u8 = 23;
     pub const DESCRIBED: u8 = 20;
     pub const GROUPED: u8 = 21;
     pub const LABELLED: u8 = 22;
@@ -270,6 +276,10 @@ impl Encode for Fact {
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
             | Fact::Removed { .. } => encode_decision(self, out),
+            Fact::Governance(fact) => {
+                out.tag(tag::GOVERNANCE);
+                fact.encode(out);
+            }
             Fact::PlaceDescribed(_) | Fact::DevicesGrouped(_) | Fact::Labelled(_) => {
                 encode_attribute(self, out);
             }
@@ -304,7 +314,8 @@ fn encode_attribute(fact: &Fact, out: &mut Encoder) {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. } => {}
+        | Fact::Removed { .. }
+        | Fact::Governance(_) => {}
     }
 }
 
@@ -340,6 +351,7 @@ fn encode_copy_fact(fact: &Fact, out: &mut Encoder) {
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
         | Fact::Removed { .. }
+        | Fact::Governance(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -378,6 +390,7 @@ fn encode_decision(fact: &Fact, out: &mut Encoder) {
         | Fact::Stored { .. }
         | Fact::Checked { .. }
         | Fact::SetAside { .. }
+        | Fact::Governance(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -406,6 +419,9 @@ impl Decode for Fact {
             tag::ACCEPTED => decode_accepted(input),
             tag::STORED | tag::CHECKED | tag::SET_ASIDE => decode_copy_fact(found, input),
             tag::LINKED..=tag::REMOVED => decode_decision(found, input),
+            tag::GOVERNANCE => {
+                GovernanceFact::decode(input).map(|fact| Fact::Governance(Box::new(fact)))
+            }
             tag::DESCRIBED => PlaceAttributes::decode(input).map(Fact::PlaceDescribed),
             tag::GROUPED => DeviceGroup::decode(input).map(Fact::DevicesGrouped),
             tag::LABELLED => LabelChange::decode(input).map(Fact::Labelled),

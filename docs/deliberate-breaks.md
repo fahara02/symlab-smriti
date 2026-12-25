@@ -28,6 +28,24 @@ The exact change is also written at the end of each attack file, under "Delibera
 | 15 | Idempotent | `archive/answers.rs`: an answered wish stays in flight | `idempotent.rs`: `answers_and_offers_sent_twice_count_once` (1 of 1) |
 | 16 | One step at a time | `journal/chain.rs`: a record takes the clock's number instead of the next | `one_step_at_a_time.rs`: `answers_in_random_orders_commit_in_number_order_with_receipts_after_commits` (1 of 1) |
 
+## Governance (placement policy, holds, retention, removal flows)
+
+Each break below was applied in a throwaway copy on the build machine (the remote run copies the
+tree, applies the change with `sed`/`perl`, runs the attack files, then restores the copy); the
+real source was never changed. Core tests are in
+`crates/smriti-core/tests/guarantees/governance_rules.rs`, engine tests in
+`crates/smriti-engine/tests/governance.rs`.
+
+| Promise | Change | Caught by (failed / tests in the file) |
+|---|---|---|
+| Holds block removal | `ledger/governance/book.rs`: `blocking_holds` starts from no names (object holds ignored, selector holds still read); `archive/removal.rs`: `wanted` ignores named holds; `smriti-engine/src/carry.rs`: the removal wish is never refused for a hold | `governance_rules.rs`: `a_hold_by_object_or_by_selector_refuses_authorization` (1 of 7); `governance.rs`: `named_holds_block_removal_by_object_and_by_selector_until_released` (1 of 7); the simulator, 24 seeds: "seed 20: removal of object:06000000 asked while held by {HoldName("h2")}" |
+| A dry run has no effect | `smriti-engine/src/governance/mod.rs`: `dry_run` takes `&mut self` and first governs the first command of the set | `governance.rs`: `a_dry_run_reports_counts_bytes_reasons_and_the_picture_and_changes_nothing` ("the dry run had an effect"), `approvers_are_counted_once_each_and_recorded`, `named_holds_block_removal_by_object_and_by_selector_until_released` (3 of 7) |
+| Approvers are distinct | `ledger/governance/authorize.rs`: approvers counted by the length of the list, not as a set | `governance_rules.rs`: `one_approver_named_twice_counts_once` (1 of 7); `governance.rs`: `a_dry_run_reports_counts_bytes_reasons_and_the_picture_and_changes_nothing`, `approvers_are_counted_once_each_and_recorded` (2 of 7) |
+| A certificate cannot be edited | `smriti-engine/src/governance/certify.rs`: sign and verify over the object id only, not the whole body | `governance.rs`: `a_certificate_is_deterministic_kept_in_the_journal_and_fails_after_any_edit` (an edited size still verified) (1 of 7) |
+
+The breaks were run on the code before the unreachable-override setting, the settings and the
+holding area were added (commit `af3a012`); those later tests were not broken on purpose yet.
+
 ## Faults the simulator found in the core
 
 Found while the simulator was written, each fixed, with the simulator seed that found it still in

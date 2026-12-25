@@ -2,6 +2,7 @@
 
 use crate::archive::answers;
 use crate::archive::comparing;
+use crate::archive::governing;
 use crate::archive::opening;
 use crate::archive::presence;
 use crate::archive::stepper::Stepper;
@@ -26,6 +27,7 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::Merge(input) => opening::merge(st, input),
         Command::Tick => {}
         Command::Compare { peer } => comparing::start(st, *peer),
+        Command::Govern(fact) => governing::record(st, fact),
     }
 }
 

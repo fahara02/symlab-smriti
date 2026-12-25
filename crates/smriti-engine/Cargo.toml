@@ -13,6 +13,8 @@ categories.workspace = true
 smriti-core = { path = "../smriti-core", version = "1.0.0" }
 smriti-store = { path = "../smriti-store", version = "1.0.0" }
 smriti-layout = { path = "../smriti-layout", version = "1.0.0" }
+# Removal certificates: ed25519 signatures (RFC 8032), deterministic, verified offline.
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "zeroize"] }
 
 [lints]
 workspace = true

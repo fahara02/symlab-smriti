@@ -31,6 +31,7 @@ mod decisions;
 mod engine;
 mod entries;
 mod error;
+mod governance;
 mod home;
 mod ids;
 mod index;
@@ -51,6 +52,11 @@ pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
 pub use engine::Engine;
 pub use error::EngineError;
+pub use governance::certify::{
+    CertificateError, CertificateKey, KeyFileError, verify_certificate, verify_certificate_bytes,
+};
+pub use governance::rebuild::rebuild_governance;
+pub use governance::{GovernOutcome, GovernanceError};
 /// The engine's one error type: every failure is one of its variants, with its data.
 pub type SmritiError = EngineError;
 pub use conflicts::{Conflict, FactView, ReadingView, conflict_id};

@@ -24,6 +24,7 @@
 pub mod checks;
 pub mod edge;
 pub mod faults;
+pub mod governing;
 pub mod index;
 pub mod rng;
 pub mod setup;

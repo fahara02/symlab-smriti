@@ -74,6 +74,7 @@ fn kind_of(fact: &Fact) -> (&'static str, Option<PlaceId>, String) {
             format!(": {} set, {} unset", change.set.len(), change.unset.len()),
         ),
         Fact::Accepted { .. } => ("accepted", None, String::new()),
+        Fact::Governance(_) => ("governance decision", None, String::new()),
         Fact::Stored { place, .. } => ("copy stored", Some(*place), String::new()),
         Fact::Checked { place, outcome, .. } => {
             let outcome = match outcome {

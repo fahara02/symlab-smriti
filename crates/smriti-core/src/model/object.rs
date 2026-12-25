@@ -9,6 +9,7 @@ use crate::base::units::{ByteCount, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::fact::{CheckOutcome, Fact, ForeignDigest};
+use crate::model::governance::object::ObjectGovernance;
 
 /// The state of one copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -77,6 +78,8 @@ pub struct ObjectRecord {
     pub approvals: Vec<PlaceId>,
     /// Open witnesses of removals: (witness, removal), sorted.
     pub witnesses: Vec<(PlaceId, PlaceId)>,
+    /// Named holds, retention, the removal authorized and the certificates.
+    pub governance: Box<ObjectGovernance>,
 }
 
 impl ObjectRecord {
@@ -93,6 +96,7 @@ impl ObjectRecord {
             copies: Vec::new(),
             approvals: Vec::new(),
             witnesses: Vec::new(),
+            governance: Box::default(),
         }
     }
 
@@ -149,6 +153,7 @@ impl ObjectRecord {
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_) => self.decided(fact),
+            Fact::Governance(governance) => self.governance.apply(governance),
         }
     }
 
@@ -170,6 +175,7 @@ impl ObjectRecord {
             | Fact::Checked { .. }
             | Fact::SetAside { .. }
             | Fact::Removed { .. }
+            | Fact::Governance(_)
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_) => {}
@@ -337,6 +343,7 @@ impl Encode for ObjectRecord {
             .map(|(witness, removal)| WitnessPair(*witness, *removal))
             .collect();
         out.list(&pairs);
+        self.governance.encode(out);
     }
 }
 
@@ -352,6 +359,7 @@ impl Decode for ObjectRecord {
         let approvals = input.ordered_list(|place: &PlaceId| *place)?;
         let pairs = input.ordered_list(|pair: &WitnessPair| *pair)?;
         let witnesses = pairs.into_iter().map(|pair| (pair.0, pair.1)).collect();
+        let governance = Box::new(ObjectGovernance::decode(input)?);
         Ok(ObjectRecord {
             object,
             size,
@@ -362,6 +370,7 @@ impl Decode for ObjectRecord {
             copies,
             approvals,
             witnesses,
+            governance,
         })
     }
 }
