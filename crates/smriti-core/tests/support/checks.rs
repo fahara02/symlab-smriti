@@ -503,8 +503,8 @@ pub struct WitnessRecord {
     /// The order of the latest Remove wish of each object: a hold granted before it belonged
     /// to that removal, not to a later one.
     pub last_remove: BTreeMap<ObjectId, u64>,
-    /// The order in which the archive last forgot a check it had asked at a place: the place
-    /// was dropped as a witness (its holder restarted, say), and a later removal does not rest
+    /// The order in which a check asked at a place was forgotten, or came back other than
+    /// intact: the place was dropped as a witness, and a later removal does not rest
     /// on it unless it is held and checked again.
     pub dropped: BTreeMap<(ObjectId, PlaceId), u64>,
 }
@@ -554,6 +554,11 @@ impl WitnessRecord {
             }
             WishAnswer::Hashed(found) if !hold && *found == object => {
                 let _earlier = self.checked.insert((object, place), asked);
+            }
+            _ if !hold => {
+                // Damaged, missing or failed: the archive drops this witness.
+                self.order += 1;
+                let _earlier = self.dropped.insert((object, place), self.order);
             }
             _ => {}
         }
