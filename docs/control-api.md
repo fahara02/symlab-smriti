@@ -243,37 +243,81 @@ is final, and a final job never runs again. To try again, queue a new job.
 
 ### 3.7 Conflicts (R in 1.0.0, feature `conflicts`)
 
-When the journals of the places disagree, the archive stops for a person. The daemon lists the
-conflicts and takes a choice for each.
+When the journals of the places disagree, the archive stops for a person (guarantee 7). The
+daemon lists the disagreements, previews a choice, and carries it out. The kinds, choices and
+rules are the engine's own (`ConflictKind`, `Choice` in `smriti-engine`, explained in
+[conflicts.md](conflicts.md)); the strings here are their stable wire forms.
+
+**Not a conflict**: an older disk's shorter journal (a prefix: the newest wins and the daemon
+brings it up to date), and a record present at some places and not others.
 
 | Method and path | Request | Result |
 |---|---|---|
-| `GET /v1/conflicts` | | `conflicts`, sorted by (`number`, `writer`): `conflict` (an id string), `kind`, `number` (record number), `writer` (place id), `places` (the places involved, sorted), `summary`, `choices` (allowed, in the order to show), `recommended` |
-| `POST /v1/conflicts/resolve` | `conflict`, `choice` (`{ "kind": "<choice>", "place": <id or omitted> }`), `person`, `reason` | `conflict`, `resolved: true`, or `409 conflict_choice_not_allowed` |
+| `GET /v1/conflicts` | | `conflicts`: every open or deferred conflict, sorted by (`number`, `writer`) |
+| `POST /v1/conflicts/preview` | `conflict`, `choice` | the preview (below); writes nothing; no idempotency key needed |
+| `POST /v1/conflicts/resolve` | `conflict`, `choice`, `person` (required), `reason` | the resolution (below) |
 
-Choices: `keep_reading` (with `place`: keep the reading from that place), `keep_both` (keep
-both, as two facts, for a person to sort later), `resume_as_new_writer` (leave the held records
-untouched on disk and write from now on under a new writer id), `defer` (leave it open; what it
-blocks stays blocked), `restore_from_place` (with `place`: take that place's journal as right
-for this range).
+**A conflict**:
 
-Conflict kinds known so far (a closed set; completed from the engine's own list before
-release; a host shows `choices` and `recommended` as given and must accept a kind it does not
-know by showing its `summary`):
+| Field | Meaning |
+|---|---|
+| `id` | `"c"` and 12 hex digits of a hash of the record's number, its writer and its readings: the same journals always give the same ids |
+| `kind` | one of the kinds below |
+| `words` | the kind in plain words |
+| `blocks_opening` | true when the archive cannot open until it is decided or deferred |
+| `choices` | the allowed choice kinds, recommended first |
+| `recommended` | the recommended choice, with its `place` or `path` when it names one |
+| `number`, `writer` | the disputed record: its number and its writer (a place id) |
+| `before`, `after` | the numbers of the writer's records before and after it, or null |
+| `held` | how many of the writer's later records wait behind it |
+| `readings` | each place's reading, sorted by place: `place`, `sha256`, `size`, `sound` (its seal matches), `written_at` (ms, or null when unreadable), `previous` (the number it links to, or null), `facts`: `{kind, object, name, place, words}` (object id, the object's name from its manifest, a place id, each or null; `words` in plain words) |
+| `decision` | null while open; else the latest decision: `seq`, `choice`, `place`, `person`, `reason`, `at_ms`, `new_writer` |
 
-| `kind` | When | Allowed choices | Recommended |
+**A choice**: `{ "kind": "<choice kind>" }`, with `"place": "<place id>"` for `keep_reading`
+and `"path": "<folder of a place>"` for `restore_from_place` (that folder is only read; it
+lies under the offer roots).
+
+| Choice kind | What it does |
+|---|---|
+| `keep_reading` | that place's sound reading becomes the record at every place; the other readings are set aside, kept |
+| `keep_both` | the earliest reading is kept, and the corrections the others add are given to the archive again, once, in the order written; refused if a reading adds anything but corrections |
+| `resume_as_new_writer` | the record and its writer's later records are set aside, kept; the daemon writes under a new writer |
+| `defer` | nothing changes on disk; the record and its writer's later records stay out until decided; the daemon writes under a new writer meanwhile |
+| `restore_from_place` | a sound reading is copied from the folder at `path` (an old disk, a copy) and written at every place |
+
+**The kinds** (a closed set):
+
+| `kind` | When | `blocks_opening` | Choices, recommended first |
 |---|---|---|---|
-| `same_number_different_content` | Two places hold different records under one (number, writer). | keep_reading{place}, keep_both, resume_as_new_writer, defer | keep_reading{the place whose reading is sealed and followed by its writer's next record} |
-| `gap` | A writer's record before this one is missing everywhere. | restore_from_place{place}, resume_as_new_writer, defer | restore_from_place when a place not attached may hold it, else resume_as_new_writer |
-| `two_writers_one_run` | Two engines claim one writer id and run. | resume_as_new_writer, defer | resume_as_new_writer |
-| `removal_vs_check_or_correction` | A removal and a check or correction of the same copy cross. | keep_both, keep_reading{place}, defer | keep_both |
-| `two_corrections_one_fact` | Two corrections of one fact differ. | keep_reading{place}, keep_both, defer | defer |
-| `withdrawal_vs_link` | A withdrawal and a link correction of one object cross. | keep_both, keep_reading{place}, defer | keep_both |
-| `old_journal_vs_newer` | An old disk's journal is behind a newer one and differs in its range. | restore_from_place{place}, keep_reading{place}, defer | keep_reading{the newer place} |
-| `damaged_record` | A record's seal does not match: torn, cut or edited. | restore_from_place{place}, keep_reading{place}, defer | restore_from_place{a place with a sound reading} |
+| `corrections_differ` | sound readings differ only by corrections that can all stand | yes | keep_both, keep_reading, resume_as_new_writer, defer |
+| `correction_against_correction` | two corrections of the same object's origin disagree | yes | keep_both, keep_reading, resume_as_new_writer, defer |
+| `withdrawal_against_link` | one reading withdraws an object another links | yes | keep_both, keep_reading, resume_as_new_writer, defer |
+| `removal_against_other` | one reading records a removal (or its witness) the other does not | yes | keep_reading, resume_as_new_writer, defer |
+| `observations_differ` | sound readings differ in what was stored or checked | yes | keep_reading, resume_as_new_writer, defer |
+| `chain_break` | the places agree on a record that does not follow its writer's previous one; this covers two engines writing under one writer id in one run | yes | resume_as_new_writer, defer |
+| `gap` | a record is missing at every place and later ones depend on it | yes | resume_as_new_writer, restore_from_place, defer |
+| `damaged_everywhere` | every reading of a record is damaged and later ones depend on it | yes | resume_as_new_writer, restore_from_place, defer |
+| `damaged_tail` | every reading of the writer's last record is damaged; nothing depends on it (its facts are lost unless restored) | no | resume_as_new_writer, restore_from_place, defer |
+| `damaged_reading` | one place's reading is damaged; the others are sound and agree | no | keep_reading, defer |
 
-In 1.0.0 a stopped merge keeps the daemon from opening the archive; it then answers every
-command with `409 stopped_for_person` and `details.stop` (`kind`, `number`, `writer`).
+**A preview**, and the `preview` field of a resolution: `conflict`, `choice`, `written` and
+`set_aside` (record files, each `{place, number, writer}`), `left_out` (records left out of the
+merge), `replayed` (facts given again, as in `readings.facts`), `objects_affected` (object ids
+whose history changes), `new_writer` (or null), `chain_follows` (whether the writer's next
+record follows the kept reading; null when it does not apply).
+
+**A resolution**: `conflict`, `decision` (as in the conflict), `preview`, `already` (true when
+the same choice had been carried out before: nothing was done again).
+
+Errors of resolve and preview: `no_such_conflict` (404; `details.open` lists the open ids),
+`conflict_choice_not_allowed` (409; `details.allowed`), `not_only_corrections` (409: keep_both
+with a reading that adds other facts), `no_sound_reading` (409: the chosen place has no sound
+reading; `details.sound_at`), `restore_source_unfit` (409: the folder has no sound reading of
+the record, or is not a place), `already_resolved` (409: resolved before with another choice).
+
+In 1.0.0 a merge that stops keeps the daemon from opening the archive; it then answers every
+command with `409 stopped_for_person` and `details.stop` (`kind`, `number`, `writer`), and the
+conflicts are resolved with the engine's own tools until feature `conflicts` is built.
 
 ## 4 Error codes
 
@@ -303,6 +347,11 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `job_finished` | 409 | no | The job had ended. | Nothing to cancel. |
 | `stopped_for_person` | 409 | no | The journals' merge stopped for a person. | Resolve the conflicts (section 3.7). |
 | `conflict_choice_not_allowed` | 409 | no | Not one of the conflict's choices. | Pick from `choices`. |
+| `no_such_conflict` | 404 | no | No open conflict has this id; `details.open`. | List the conflicts. |
+| `not_only_corrections` | 409 | no | `keep_both` where a reading adds facts other than corrections. | Pick another choice. |
+| `no_sound_reading` | 409 | no | The chosen place has no sound reading; `details.sound_at`. | Pick a place in `sound_at`. |
+| `restore_source_unfit` | 409 | no | The folder to restore from has no sound reading of the record, or is not a place. | Give another folder. |
+| `already_resolved` | 409 | no | Resolved before with another choice. | Read the conflict's `decision`. |
 | `cursor_too_old` | 410 | no | The cursor is not in the kept window: older than `oldest_seq`, ahead of `last_seq`, or from another `stream`; `details.reason` is `older`, `ahead` or `other_stream`. Never a partial list. | Read `GET /v1/status` and follow from its `last_seq`. |
 | `busy` | 503 | yes | Full for now (queues full, or the request waited 30 s without starting; it was not carried out). `details.retry_after_ms`. | Send again later, same key. |
 | `unavailable` | 503 | yes | The archive is not open (starting, or stopped by a fault). | Wait; read status. |
@@ -364,7 +413,7 @@ background work carry neither.
 | `job.finished` | B | `job`, `state`, `counts` |
 | `archive.counts` | B | the `counts` of status, written when they change after background work |
 | `copy.verified`, `copy.damaged`, `copy.missing`, `copy.removed` | R | `object`, `place`, `checked_ms` |
-| `conflict.opened`, `conflict.resolved` | R | `conflict`, `kind`, `choice` |
+| `conflict.opened`, `conflict.resolved` | R | `conflict`, `kind`, `choice`, `already` |
 | `volume.recognized`, `volume.unknown` | R | `place` or `path` |
 | `policy.applied` | R | `policy`, `dry_run` |
 | `drill.finished` | R | `job`, `record` |

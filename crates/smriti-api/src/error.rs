@@ -46,6 +46,16 @@ pub enum Code {
     StoppedForPerson,
     /// Not one of a conflict's choices.
     ConflictChoiceNotAllowed,
+    /// No open conflict has this id.
+    NoSuchConflict,
+    /// Keeping both readings where one adds facts other than corrections.
+    NotOnlyCorrections,
+    /// The chosen place has no sound reading.
+    NoSoundReading,
+    /// The folder to restore from is not fit.
+    RestoreSourceUnfit,
+    /// Resolved before with another choice.
+    AlreadyResolved,
     /// The cursor is not in the kept window.
     CursorTooOld,
     /// Full for now; the request was not carried out.
@@ -187,6 +197,41 @@ const SPECS: &[(Code, &str, u16, bool, &str)] = &[
         409,
         false,
         "pick one of the choices",
+    ),
+    (
+        Code::NoSuchConflict,
+        "no_such_conflict",
+        404,
+        false,
+        "list the conflicts",
+    ),
+    (
+        Code::NotOnlyCorrections,
+        "not_only_corrections",
+        409,
+        false,
+        "pick another choice",
+    ),
+    (
+        Code::NoSoundReading,
+        "no_sound_reading",
+        409,
+        false,
+        "pick a place in sound_at",
+    ),
+    (
+        Code::RestoreSourceUnfit,
+        "restore_source_unfit",
+        409,
+        false,
+        "give another folder",
+    ),
+    (
+        Code::AlreadyResolved,
+        "already_resolved",
+        409,
+        false,
+        "read the conflict's decision",
     ),
     (
         Code::CursorTooOld,

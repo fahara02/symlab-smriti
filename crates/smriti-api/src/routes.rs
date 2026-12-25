@@ -40,6 +40,7 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("GET", "/v1/health", "health_gate"),
     ("GET", "/v1/telemetry", "telemetry"),
     ("GET", "/v1/conflicts", "conflicts"),
+    ("POST", "/v1/conflicts/preview", "conflicts"),
     ("POST", "/v1/conflicts/resolve", "conflicts"),
 ];
 
