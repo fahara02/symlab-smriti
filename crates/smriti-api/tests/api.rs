@@ -423,3 +423,91 @@ fn object_lists_are_paged_in_a_stated_order() {
     );
     server.stop();
 }
+
+// covers: REQ-API-024
+#[test]
+fn media_volumes_and_corrections_are_taken_through_the_api() {
+    let work = fresh_folder("media");
+    let server = Server::start(config(&work)).unwrap();
+    let client = Client::new(&server);
+    let status = client.get("/v1/status").body;
+    for feature in ["media", "volumes", "corrections"] {
+        assert_eq!(status["features"][feature], true, "{feature}");
+    }
+    // A place's medium: changed once, the same again is no change.
+    let place_one = place_text(place(1));
+    let describe = json!({ "place": place_one, "media_kind": "spinning_disk", "offline": false });
+    let first = client.post("/v1/places/describe", "describe-1", describe.clone());
+    assert_eq!(first.status, 200, "{:?}", first.body);
+    assert_eq!(first.body["changed"], true);
+    let again = client.post("/v1/places/describe", "describe-2", describe);
+    assert_eq!(again.body["changed"], false);
+    let unknown_kind = json!({ "place": place_one, "media_kind": "floppy", "offline": false });
+    assert_eq!(
+        code(&client.post("/v1/places/describe", "describe-3", unknown_kind)),
+        "bad_request"
+    );
+    // Disks that form one device: an unknown arrangement is a field error, and disks of two
+    // sites are refused by the archive, typed.
+    let striped_nonsense = json!({ "group": 900, "disks": [201, 202], "arrangement": "woven" });
+    assert_eq!(
+        code(&client.post("/v1/devices/group", "group-1", striped_nonsense)),
+        "bad_request"
+    );
+    let two_sites = json!({ "group": 201, "disks": [202], "arrangement": "striped" });
+    let refused = client.post("/v1/devices/group", "group-2", two_sites);
+    assert!(
+        (400..500).contains(&refused.status),
+        "two sites are refused: {:?}",
+        refused.body
+    );
+    // A folder with no volume label is not recognised and not attached; a folder place is
+    // not a volume to detach.
+    let blank = work.join("blank-volume");
+    std::fs::create_dir_all(&blank).unwrap();
+    let path = blank.to_str().unwrap();
+    let attached = client.post("/v1/volumes/attach", "volume-1", json!({ "path": path }));
+    assert_eq!(attached.status, 200, "{:?}", attached.body);
+    assert_eq!(attached.body["recognized"], false);
+    assert_eq!(attached.body["attached"], false);
+    assert_eq!(
+        code(&client.post("/v1/volumes/attach", "volume-2", json!({ "path": "rel/x" }))),
+        "bad_request"
+    );
+    let not_a_volume = client.post(
+        "/v1/volumes/detach",
+        "volume-3",
+        json!({ "place": place_one }),
+    );
+    assert!(
+        (400..500).contains(&not_a_volume.status),
+        "{:?}",
+        not_a_volume.body
+    );
+    // One object supersedes another; an unknown object is a typed error.
+    let a = invented_file(&work, "a.bin", b"first version");
+    let b = invented_file(&work, "b.bin", b"second version");
+    let a = client.offer(&a, "offer-a").body["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b = client.offer(&b, "offer-b").body["object"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let correction = json!({ "retired": a, "by": b, "person": "tester", "reason": "newer" });
+    let corrected = client.post("/v1/corrections", "correct-1", correction);
+    assert_eq!(corrected.status, 200, "{:?}", corrected.body);
+    assert_eq!(corrected.body["retired"], a);
+    let missing = "00".repeat(32);
+    let unknown = json!({ "retired": missing, "by": b, "person": "tester", "reason": "x" });
+    assert_eq!(
+        code(&client.post("/v1/corrections", "correct-2", unknown)),
+        "unknown_object"
+    );
+    let kinds = kinds(&client.events(0).body["events"]);
+    for kind in ["place.described", "object.corrected"] {
+        assert!(kinds.iter().any(|seen| seen == kind), "{kind} in {kinds:?}");
+    }
+    server.stop();
+}

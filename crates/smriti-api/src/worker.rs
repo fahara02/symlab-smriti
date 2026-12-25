@@ -108,6 +108,16 @@ pub enum Command {
     Cancel(Value),
     /// `POST /v1/pause`.
     Pause(Value),
+    /// `POST /v1/places/describe`.
+    Describe(Value),
+    /// `POST /v1/devices/group`.
+    GroupDevices(Value),
+    /// `POST /v1/volumes/attach`.
+    VolumeAttach(Value),
+    /// `POST /v1/volumes/detach`.
+    VolumeDetach(Value),
+    /// `POST /v1/corrections`.
+    Correct(Value),
     /// `GET /v1/config`.
     ConfigGet,
     /// `PATCH /v1/config`.

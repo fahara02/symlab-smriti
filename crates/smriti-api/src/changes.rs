@@ -140,7 +140,7 @@ pub fn object_field(text: &str, field: &str) -> Result<ObjectId, ApiError> {
 }
 
 /// A reason field: 1 to 1,024 bytes.
-fn reason_field(reason: &str) -> Result<(), ApiError> {
+pub(crate) fn reason_field(reason: &str) -> Result<(), ApiError> {
     if reason.is_empty() || reason.len() > REASON_BYTES_MAX {
         return Err(ApiError::field("reason", "1 to 1,024 bytes"));
     }
@@ -255,7 +255,7 @@ impl Worker {
     }
 
     /// A configured place.
-    fn known_place(&self, text: &str) -> Result<PlaceId, ApiError> {
+    pub(crate) fn known_place(&self, text: &str) -> Result<PlaceId, ApiError> {
         let place = parse_place(text).ok_or_else(|| ApiError::field("place", "not a UUID"))?;
         if !self
             .shared

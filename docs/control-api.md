@@ -147,10 +147,10 @@ journaled. In 1.0.0 labels are checked and recorded in the event `object.offered
 | B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `unknown`, `spinning_disk`, `solid_state`, `tape`, `optical_disc`, `object_store`, `removable_disk`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
 | B | `POST /v1/places/attach` | `place` | `place`, `attached: true` |
 | B | `POST /v1/places/detach` | `place` | `place`, `attached: false`. Its copies are away, never missing. |
-| R | `POST /v1/places/describe` | `place`, `media_kind`, `offline` (bool) | `place`, `changed` (false when the same as before). Feature `media` (the engine's `describe_place`) |
-| R | `POST /v1/devices/group` | `group` (a node number), `disks` (device node numbers), `arrangement` (`striped` \| `mirrored` \| `parity` \| `spanned`) | `group`, `changed`. Feature `media` (the engine's `group_devices`); a group counts as one device |
-| R | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
-| R | `POST /v1/volumes/detach` | `place` | `place`, `attached: false`, `safe_to_unplug` (bool) |
+| B | `POST /v1/places/describe` | `place`, `media_kind`, `offline` (bool) | `place`, `changed` (false when the same as before). Feature `media` (the engine's `describe_place`) |
+| B | `POST /v1/devices/group` | `group` (a node number), `disks` (device node numbers), `arrangement` (`striped` \| `mirrored` \| `parity` \| `spanned`) | `group`, `changed`. Feature `media` (the engine's `group_devices`); a group counts as one device |
+| B | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
+| B | `POST /v1/volumes/detach` | `place` | `place`, `attached: false`, `safe_to_unplug` (bool) |
 | R | `POST /v1/places/add` | `kind` (`folder` \| `s3` \| `http`), `settings`, `domain` | `place`. Features `places_s3`, `places_http` |
 
 A place the daemon was not opened with gets `404 unknown_place`.
@@ -164,7 +164,7 @@ A place the daemon was not opened with gets `404 unknown_place`.
 | B | `GET /v1/holds?object=<id>&after=<cursor>&limit=<n>` | `object` optional | `holds` (open ones, ascending `hold`), `next` |
 | B | `POST /v1/removals/approve` | `object`, `place`, `approvers` (list of persons, at least one), `reason` | `object`, `place`, `approved: true`. The removal runs only with proof (two other checked copies on different devices, one at another site, held); approval alone removes nothing. |
 | R | `POST /v1/removals/approve` with `approvers_required` > 1 | | use `POST /v1/removals/request` (3.8); feature `approvals_n` |
-| R | `POST /v1/corrections` | `object`, `derived_from` or `withdraw: true`, `person`, `reason` | feature `corrections` |
+| B | `POST /v1/corrections` | `retired`, `by` (object ids), `person`, `reason` | `retired`, `by`, `person`, `reason`: `by` supersedes `retired`, which is hidden from views and kept; undone by the reverse correction. A changed origin is `Link`, hiding is `Withdraw` (people's decisions). Feature `corrections` |
 | R | `GET /v1/head` | | the journal head anchor: `number`, `hash`, `signed`. Feature `head_anchor` |
 
 Holds map to the engine's named holds with feature `holds_named` (3.8). A hold is kept until
@@ -562,7 +562,8 @@ background work carry neither.
 |---|---|
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
 | `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts`, `config` | built |
-| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `places_live`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `media`, `volumes`, `corrections` | built |
+| `labels`, `at_risk`, `query_labels`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `head_anchor`, `views`, `share_lock`, `places_live`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
 `features.allow_unreachable_override` is a setting, not a feature: true only when the operator
 allows a removal to go on with unreachable copies (default false).
