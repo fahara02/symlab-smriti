@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### smriti-control 0.1.0 (new crate)
+
+- Process control: jobs (adopt, fetch-back, repair sweep, sync, check sweep) with ids, progress
+  in items and bytes, and an ETA from the rate measured while they ran.
+- Pause, resume and cancel per job, per class and for everything; cancel hands back queued
+  tickets, lets running ones finish and keeps what finished.
+- Five priority classes mapped onto the core's scheduler classes (sync last), one cycle of
+  shares with a stated wait bound per class, shown with the worst wait seen.
+- A bandwidth cap (token bucket on the engine's clock, global and per place), time windows per
+  class or per place in local time, and a health gate (a host-supplied probe with typed
+  reasons) that holds only its classes.
+- A control log of checksummed lines, flushed before each command is answered, from which the
+  controller is rebuilt after a power cut.
+
 ### smriti-core 0.1.0 (first code, not released)
 
 - The archive as a pure state machine: `Archive::open(settings, chain_hash, now, epoch)` and

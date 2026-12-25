@@ -1,0 +1,16 @@
+[package]
+name = "smriti-control"
+description = "Process control and place telemetry for Smriti: jobs with progress and an ETA, pause, resume and cancel, priority classes with stated wait bounds, a bandwidth cap, time windows, a health gate, a control log that survives a power cut, and per-place space, growth and a full-in forecast."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+smriti-core = { path = "../smriti-core", version = "0.1.0" }
+
+[lints]
+workspace = true

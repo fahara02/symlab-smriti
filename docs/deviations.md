@@ -40,6 +40,10 @@ reader takes the plan for what is built.
 | Run on the ARM box (aarch64) | Checked only: the workspace type-checks for `aarch64-unknown-linux-gnu`; nothing was linked or run on aarch64 | No aarch64 machine was at hand |
 | Damaged copies are moved aside (a rename) | Copied to `aside/<object>/<wish>` by `put_new`, then removed from the object folder | `Place` has no rename; the bytes are kept either way |
 | Records merged by (record number, place id) | By (record number, writer), the writer being the engine's id; the number is a logical clock | Several places hold copies of one engine's records; the writer is what orders them |
+| One scheduler with classes, sync among them | The core's scheduler keeps its four classes; `smriti-control` adds a second, outer turn order over five (sync last), built the same way, with its own stated bound | The core has no sync queue yet; the controller orders the host's work (wishes) across jobs, which the core does not see |
+| The engine carries out wishes as the core gives them | `smriti-control` decides which ticket starts next, but `smriti-engine`'s own loop is not routed through it yet: the host (the daemon) submits wishes as tickets | Kept additive while the engine is changed by other work in parallel; the wiring is one call before and one after each wish |
+| A health gate "or a command the host runs" | A trait (`HealthProbe`) only; a host that runs a command wraps it in a probe | The library runs no processes; a trait keeps it deterministic under test |
+| Job state in the journal | In the control log beside the journal (`control.log`), from which the controller is rebuilt; progress can be raised from the index (`reconcile`) | Control decisions are not facts about objects; the core's journal format stays as it is |
 
 ## Decisions taken in this code
 
