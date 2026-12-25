@@ -191,6 +191,10 @@ Job kinds, a closed set: `fetch` (B), `adopt` (B), `copy` (to a place or volume)
 (read back a set), `repair`, `view_build`, `drill`, `import`, `removal`, `sync` (all R; a
 request that would make one answers `not_built`).
 
+For an adopt, `counts.sent` counts files accepted or already accepted, `counts.refused` files
+held back (their manifest states another hash than the file has), `counts.failed` files not
+accepted.
+
 Job states: `queued` → `running` → one of `done` (every item sent or accepted), `partly_failed`
 (at least one item refused or failed, at least one done), `failed` (no item done),
 `cancelled`. A job waits in `queued` while the daemon is paused.
@@ -291,6 +295,7 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `unknown_object` | 404 | no | No such object. | Check the id; offer it first. |
 | `unknown_place` | 404 | no | The daemon was not opened with this place. | Check the id or the daemon's configuration. |
 | `unknown_job` | 404 | no | No such job. | List jobs. |
+| `unknown_hold` | 404 | no | No open hold has this number. | List holds. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |

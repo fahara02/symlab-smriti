@@ -1,0 +1,22 @@
+[package]
+name = "smriti-api"
+description = "The control API of the Smriti daemon: HTTP/1.1 and JSON on a unix socket or loopback TCP, with a bearer token, idempotent commands, jobs and a resumable event stream."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+smriti-core = { path = "../smriti-core", version = "0.1.0" }
+smriti-engine = { path = "../smriti-engine", version = "0.1.0" }
+smriti-store = { path = "../smriti-store", version = "0.1.0" }
+smriti-layout = { path = "../smriti-layout", version = "0.1.0" }
+# Request and result bodies. MIT OR Apache-2.0.
+serde = { version = "=1.0.228", default-features = false, features = ["std", "derive"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

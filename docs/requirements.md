@@ -177,3 +177,31 @@ places on the build machine.
 | REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
+
+## The control API (smriti-api)
+
+The wire contract is [control-api.md](control-api.md). Tests are the unit tests of
+`crates/smriti-api/src` and `crates/smriti-api/tests/api.rs`, which start the server on a
+temporary unix socket in front of an invented archive of two folder places.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-API-001 | Requests are HTTP/1.1 with a body only by `Content-Length`, a head of at most 16 KiB and a body of at most 1 MiB (`body_too_large`); every answer is JSON and closes the connection. | `a_request_is_read_with_its_query_headers_and_body` |
+| REQ-API-002 | Object ids are 64 lowercase hex characters and place ids canonical lowercase UUIDs on the wire, both ways; other forms are refused. | `ids_read_back_and_refuse_other_forms` |
+| REQ-API-003 | Every error is one of a closed set of codes, each with a fixed HTTP status, a `retryable` flag, a message, a path forward and details. | `every_code_has_a_status_and_a_path_forward` |
+| REQ-API-004 | Every request carries the bearer token read from a file the operator made (refused at start if group or others can read it); a missing or wrong token is answered `401 unauthorized`; the comparison takes the same time wherever it differs; the token is never shown. | `only_the_exact_token_is_admitted`; `a_wrong_or_missing_token_is_refused` |
+| REQ-API-005 | An offer reads and hashes the file, gives it to the archive, runs until the archive decided, and answers `accepted`, `already_accepted` or `not_accepted` with the copies. | `an_offer_shows_in_status_and_in_the_events_after_a_cursor` |
+| REQ-API-006 | Offered files and adopted trees lie under the offer roots, fetch destinations under the fetch roots; other paths are refused (`path_not_allowed`, or `path_invalid` when not absolute or with `..`). | `reserved_endpoints_and_paths_outside_the_roots_answer_typed_errors`; `a_fetch_with_one_file_refused_ends_partly_failed_with_per_file_results` |
+| REQ-API-007 | Every command carries an idempotency key; the answer to the first request with a key is kept on disk, across restarts, and given again (`Idempotent-Replay: true`) to the same key and body without carrying the command out again; the same key with another body is `idempotency_key_reused`; an answer that may succeed later is not kept. | `a_restart_goes_on_from_the_cursor_and_keeps_answers`; `a_paused_daemon_refuses_changes_until_resumed` |
+| REQ-API-008 | Reserved endpoints answer `501 not_built` naming their feature; unknown paths `not_found`; a known path with the wrong method `method_not_allowed`. | `reserved_endpoints_and_paths_outside_the_roots_answer_typed_errors` |
+| REQ-API-010 | Status answers the stream, the window of numbers, the state, the places, the counts, the 3-2-1 picture and which features are built. | `an_offer_shows_in_status_and_in_the_events_after_a_cursor` |
+| REQ-API-011 | Events are numbered from 1 without holes; a read after a cursor answers the events after it in order; with none, it waits up to `wait_ms` for the next one; every event a command caused carries its idempotency key and person. | `an_offer_shows_in_status_and_in_the_events_after_a_cursor` |
+| REQ-API-012 | The event stream survives a restart: the same stream id, numbers going on from the last, never renumbered, so a host reads on from its cursor. | `a_restart_goes_on_from_the_cursor_and_keeps_answers` |
+| REQ-API-013 | A cursor older than the kept window, or ahead of the last number, is answered `410 cursor_too_old` with the window, never a partial list. | `a_cursor_outside_the_kept_window_is_a_typed_error` |
+| REQ-API-015 | A fetch is a queued job; each item ends `sent` (a new file, never over another, every byte hashed to the object id; a destination already holding exactly those bytes counts as sent), `refused` (final at once) or `failed` (after at most three tries); the job ends `done`, `partly_failed` or `failed` and never runs again. | `a_fetch_with_one_file_refused_ends_partly_failed_with_per_file_results` |
+| REQ-API-016 | A job answers its progress (items and bytes done and in all, rate, time left), counts, per-item results and reasons; a finished job cannot be cancelled (`job_finished`). | `a_fetch_with_one_file_refused_ends_partly_failed_with_per_file_results` |
+| REQ-API-017 | While paused the daemon starts no background work and refuses commands that change the archive with `paused`; resume lets them through. | `a_paused_daemon_refuses_changes_until_resumed` |
+| REQ-API-018 | A hold has a number, kind, reason, person and moments; the archive holds the object while any hold on it is open; holds are listed in number order. | `holds_places_and_approvals_are_taken_and_shown` |
+| REQ-API-019 | Attach and detach reach the archive for configured places only; the places list shows each place's tree nodes and whether it is attached, in place id order. | `holds_places_and_approvals_are_taken_and_shown` |
+| REQ-API-020 | An approval names its approvers and reason and reaches the archive as a person's decision; an unknown place is `unknown_place`. | `holds_places_and_approvals_are_taken_and_shown` |
+| REQ-API-021 | Object lists are paged with an opaque cursor in a stated order (ascending id, or oldest check first) and filtered by state; a cursor the list did not give is `bad_request`. | `object_lists_are_paged_in_a_stated_order`; `holds_places_and_approvals_are_taken_and_shown` |

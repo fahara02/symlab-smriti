@@ -40,6 +40,9 @@ reader takes the plan for what is built.
 | Run on the ARM box (aarch64) | Checked only: the workspace type-checks for `aarch64-unknown-linux-gnu`; nothing was linked or run on aarch64 | No aarch64 machine was at hand |
 | Damaged copies are moved aside (a rename) | Copied to `aside/<object>/<wish>` by `put_new`, then removed from the object folder | `Place` has no rename; the bytes are kept either way |
 | Records merged by (record number, place id) | By (record number, writer), the writer being the engine's id; the number is a logical clock | Several places hold copies of one engine's records; the writer is what orders them |
+| The control API in the daemon, over HTTP with idempotent commands (docs/control-api.md) | `smriti-api` serves it with a blocking server on the standard library and one worker thread that alone drives the engine | The engine is driven by one thread anyway; connections are few and local, one exchange each. An async runtime would add many dependencies and no throughput. gRPC is left for later |
+| Each adopted file a journal record of its own when adopted through the API | An adopt job runs the archive until idle after every file, so each item has its final result | Per-item results need the archive's decision on each file; the engine's batch of 256 offers is kept for `Engine::adopt_tree` |
+| A person, a reason and the approvers of a decision in the journal | In 1.0.0 they are in the API's event stream and kept answers; the journal records the decision itself | The core's decisions carry no person yet; feature `decision_audit` moves them into the journal |
 
 ## Decisions taken in this code
 
