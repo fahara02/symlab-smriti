@@ -349,7 +349,7 @@ passes its own.
 | R | `GET /v1/policy` | | `policy` (as below) and `set_ms`, `person`, `reason` of the last change | `policy` |
 | R | `POST /v1/retention/set` | `object`, `until_ms`, `person`, `dry_run` | an outcome | `retention` |
 | R | `POST /v1/retention/apply` | `person`, `dry_run` (sets each object's retention end from the first matching rule) | an outcome | `retention` |
-| R | `POST /v1/removals/request` | `object`, `cause` (`{ "kind": "end_of_retention" }` or `{ "kind": "leave_place", "place": <id> }`), `approvers` (persons, distinct, at least the policy's `approvers_min`), optional `unreachable_override` (`{person, reason}`: go on although some copies are unreachable; they are left and listed), `dry_run` | an outcome | `approvals_n` |
+| R | `POST /v1/removals/request` | `object`, `cause` (`{ "kind": "end_of_retention" }` or `{ "kind": "leave_place", "place": <id> }`), `approvers` (persons, distinct, at least the policy's `approvers_min`), optional `unreachable_override` (`{person, reason}`: go on although some copies are unreachable; they are left and listed; allowed only while `features.allow_unreachable_override` is true, else `409 override_not_allowed`), `dry_run` | an outcome | `approvals_n` |
 | R | `GET /v1/due?today_ms=&after=<cursor>&limit=` | | `rows`: `{until_ms, object, held, authorized}`, by `until_ms` then object; `next` | `due_list` |
 | R | `POST /v1/certificates/issue` | `person` | `certificates`: those issued for removals finished since the last issue | `removal_certificates` |
 | R | `GET /v1/certificates?object=<id>` | | `certificates` of the object, oldest first | `removal_certificates` |
@@ -432,6 +432,7 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `certificate_bad_signature` | 422 | no | The signature does not match. | The certificate was changed. |
 | `certificate_untrusted_key` | 422 | no | Signed by another key than the trusted one. | Check the trusted key. |
 | `certificate_key_unfit` | 503 | yes | The daemon's signing key file is missing, unreadable, on a place, or of the wrong form. | The operator fixes the key file. |
+| `override_not_allowed` | 409 | no | `unreachable_override` was sent while `features.allow_unreachable_override` is false. | Bring the copies back, or ask the operator to allow overrides. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
@@ -521,6 +522,9 @@ background work carry neither.
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
 | `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts` | built |
 | `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+
+`features.allow_unreachable_override` is a setting, not a feature: true only when the operator
+allows a removal to go on with unreachable copies (default false).
 
 For `adopt`, `progress.total` and `bytes_total` stay null while the tree is walked.
 
