@@ -16,7 +16,7 @@ lie, torn and misdirected writes) and checks that the core still never claims mo
 | 1 | No silent loss | An accepted object's entry and its copy records are never dropped by any fact; a copy's state changes only by a fact, and only a newer read replaces an older one; away is never missing; removal is a permanent tombstone | `no_silent_loss.rs` |
 | 2 | Accepted means durable | The receipt follows temp, flush, no-replace publish, folder flush, read back, and the commit of the journal record by enough places; a failed flush means writing again from the source | `accepted_means_durable.rs` |
 | 3 | The original is never replaced | No wish writes over a file; a name with other bytes is a mismatch, recorded as damage; damaged files are moved aside, kept; derived objects are new objects | `original_never_replaced.rs` |
-| 4 | Copies counted by what fails together | One count per distinct node at the counting level, only for copies verified within their place's age; repair writes only where it raises that count | `copies_counted_by_domain.rs` |
+| 4 | Copies counted by what fails together | One count per distinct node at the counting level, only for copies verified within their place's age; disks declared as one device (a striped or mirrored set) are one node; repair writes only where it raises that count | `copies_counted_by_domain.rs` |
 | 5 | Removal needs proof | Approval; witnesses on two other devices, one at another site (by default, never weaker); holds measured by the holder, counted conservatively from when they were asked, less a margin; checks after the hold; a restart makes a hold unknown; witnesses that cannot hold are journaled first; nothing removed automatically from offline-only places | `removal_needs_proof.rs` |
 | 6 | The files are enough | The index is the fold of committed facts; it equals, byte for byte, the fold of the journals read back from the places | `files_are_enough.rs` |
 | 7 | History survives a restore | Records merge by (number, writer); a shorter journal is a prefix; readings that differ and gaps stop for a person; resuming writes under a new writer past every number seen | `history_survives_restore.rs` |
@@ -29,6 +29,21 @@ lie, torn and misdirected writes) and checks that the core still never claims mo
 | 14 | Atomic | A broken rule of the core's own gives out nothing; the archive opens again from its files | `atomic.rs` |
 | 15 | Idempotent | Answers count once; offers are written once | `idempotent.rs` |
 | 16 | One step at a time | Records commit in number order; receipts follow commits, whatever the order of answers | `one_step_at_a_time.rs` |
+
+## What "bounded" covers
+
+Guarantee 10 is first a promise of the core: its tables and queues are fixed at start, and its
+heap does not grow with the objects accepted. `bounded.rs` measures it by sending objects
+through an edge that keeps nothing (1,000,000 objects: 1.3 MB of heap, peak under 64 MB).
+
+The engine (`smriti-engine`) keeps its index within fixed budgets too: changed records wait in
+a table in memory (8 MiB by default), then merge into one sorted run of pages on disk (64 KiB
+pages, each with its SHA-256), read through a page cache of 16 MiB; scans and the canonical
+bytes stream in id order. Measured on the build machine with generated entries
+(`the_index_of_100k_and_1m_objects_stays_under_64_mb`): 100,000 objects peaked at 16,968 KiB,
+1,000,000 at 30,264 KiB, whole processes; with 3 labels per object, which lie in the same
+pages as the records, 1,000,000 objects peaked at 30,600 KiB. The index's disk use grows with the archive (about
+82 MB of records for the million generated objects, twice that during a merge).
 
 ## The waiting bound
 
@@ -44,3 +59,21 @@ places answer, and every wish is given up at its deadline (60 s by default). The
 declared yearly rates of its places and domain nodes and the time since each copy's check;
 `nines` shows it. No planning code reads it: `copies_counted_by_domain.rs` runs the same script
 with wildly different rates and gets the same wishes.
+
+## Media, offline marks and groups of disks
+
+A place declares, beside its site, device and volume, the kind of medium it keeps copies on
+(`SpinningDisk`, `SolidState`, `Tape`, `OpticalDisc`, `ObjectStore`, `RemovableDisk`, or
+`Unknown`, which never counts as a kind) and whether it is kept offline. Several disks, each
+declared as a device, can be declared one device (`Striped`, `Mirrored`, `Parity`, `Spanned`):
+copies on them count once, as guarantee 4 says of a striped box. These are journaled facts of
+their own; a journal written before they existed reads back with every medium unknown and no
+place offline.
+
+`spread` gives the 3-2-1 picture of an object, counted as guarantee 4 counts: copies verified
+within their place's age, once per distinct node at the counting level. A node gives one kind of
+medium (the lowest declared kind among its places), so two folders on one disk declared as
+different media are one kind. The parts are: at least 3 copies; at least 2 kinds; at least one
+copy at a place declared offline, or copies at two sites or more (one of them is then off-site).
+`offline_only`, the removal rule of guarantee 5, is a separate declaration and does not make a
+copy count as offline.

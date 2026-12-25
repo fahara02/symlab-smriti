@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use smriti_core::*;
 
 use super::index::Index;
-use super::setup::StandHash;
+use super::setup::{StandHash, grouped_device};
 use super::world::World;
 
 impl World {
@@ -127,7 +127,7 @@ impl World {
                 if now.0.saturating_sub(at.0) <= spot.check_age_ms {
                     let node = match values.count_level {
                         DomainLevel::Site => spot.site,
-                        DomainLevel::Device => spot.device,
+                        DomainLevel::Device => grouped_device(&self.cfg.groups, spot.device),
                         DomainLevel::Volume => spot.volume,
                     };
                     nodes.insert(node);
@@ -140,6 +140,13 @@ impl World {
                 self.cfg.seed,
                 record.object
             );
+            let spread = spread(record, &self.index.places, values.count_level, now);
+            assert!(
+                spread.copies == core && spread.media_kinds <= core && spread.offline <= core,
+                "seed {}: 3-2-1 picture of {:?} counts more than its nodes: {spread:?}",
+                self.cfg.seed,
+                record.object
+            );
         }
     }
 
@@ -147,6 +154,7 @@ impl World {
     /// distinct devices, one at another site.
     pub fn check_removal(&self, index: usize, object: ObjectId) {
         let removed = &self.stores[index].spot;
+        let removed_device = grouped_device(&self.cfg.groups, removed.device);
         let values = self.settings.values();
         let mut devices = BTreeSet::new();
         let mut other_sites = BTreeSet::new();
@@ -155,12 +163,13 @@ impl World {
             .iter()
             .filter(|store| !store.lost && store.intact(object))
         {
-            if store.spot.device == removed.device {
+            let device = grouped_device(&self.cfg.groups, store.spot.device);
+            if device == removed_device {
                 continue;
             }
-            devices.insert(store.spot.device);
+            devices.insert(device);
             if store.spot.site != removed.site {
-                other_sites.insert(store.spot.device);
+                other_sites.insert(device);
             }
         }
         assert!(
@@ -273,7 +282,7 @@ impl World {
             let unreadable = store.files.get(&object).is_some_and(|file| file.unreadable);
             let removed = record.copy_at(store.id()) == Some(CopyState::Removed);
             if !unreadable && !removed {
-                reachable_devices.insert(store.spot.device);
+                reachable_devices.insert(grouped_device(&self.cfg.groups, store.spot.device));
             }
         }
         let expected = values.copies_target.min(reachable_devices.len() as u64);

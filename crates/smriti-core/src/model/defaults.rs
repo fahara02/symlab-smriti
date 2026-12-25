@@ -216,3 +216,11 @@ pub const FOREIGN_METHOD_BYTES_MAX: u64 = 32;
 pub const FOREIGN_VALUE_BYTES_MAX: u64 = 64;
 /// Pending facts the journal holds, as a multiple of one record's facts. New work waits beyond.
 pub const PENDING_RECORDS_MAX: u64 = 4;
+/// Disks one device group may join: more than any striped or mirrored box we have heard of.
+pub const GROUP_DISKS_MAX: u64 = 64;
+/// Labels one object may carry, and keys one change may set or unset.
+pub const LABELS_MAX: u64 = 32;
+/// The longest label key.
+pub const LABEL_KEY_BYTES_MAX: u64 = 64;
+/// The longest label value.
+pub const LABEL_VALUE_BYTES_MAX: u64 = 256;
