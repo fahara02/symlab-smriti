@@ -5,13 +5,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/smriti-layout"
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
+publish = true
 
 [dependencies]
-smriti-store = { path = "../smriti-store", version = "0.1.0" }
+smriti-store = { path = "../smriti-store", version = "1.0.0" }
 # Reads the adopted tree's own JSON manifests, which this crate does not define. MIT OR Apache-2.0.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 
