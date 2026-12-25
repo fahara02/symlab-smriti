@@ -9,7 +9,10 @@
 //! - lookups go through the first id of every page, kept in memory, and a cache of pages with
 //!   a fixed byte budget; scans and the canonical bytes stream through both in id order.
 //!
-//! Each record is kept in its canonical encoding. The canonical bytes of the whole index (the
+//! Each entry holds an object's record in its canonical encoding (when the object was
+//! accepted) and its labels (when it has any; labels may be set before the object is
+//! accepted, so the fold does not depend on the order of the facts). The canonical bytes of
+//! the whole index (the
 //! place table, then every record in id order) are the same however the records lie in pages,
 //! so a live index and a rebuilt one compare byte for byte (guarantee 6). The run is a cache
 //! made in this run of the engine: every page carries its SHA-256, a torn or changed page is
@@ -18,20 +21,22 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::collections::btree_map::Range;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::iter::Peekable;
 use std::ops::Bound;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use smriti_core::{
-    Decode, DecodeError, Decoder, DomainLevel, DurationMs, Encode, Encoder, EventKind, Fact,
+    DecodeError, DomainLevel, DurationMs, Encode, Encoder, EventKind, Fact, Label, LabelChange,
     ObjectId, ObjectRecord, PlaceId, PlaceTable, RepairRank, ScanOrder, Step, TimeMs, WishAnswer,
-    wants_check_scan, wants_repair_scan,
+    changed_labels, wants_check_scan, wants_repair_scan,
 };
 
+use crate::entries::{
+    Merged, RunCursor, decode_labels, decode_record, encode_labels, encode_record, pack, unpack,
+    without_version,
+};
 use crate::pages::{self, PageCache, PageRef, RunWriter};
 
 /// What a scan judges by: the counting level, the copies target and the check lead.
@@ -83,10 +88,10 @@ impl Default for IndexLimits {
 
 /// The sorted run on disk.
 #[derive(Debug)]
-struct Run {
+pub(crate) struct Run {
     path: PathBuf,
-    file: File,
-    pages: Vec<PageRef>,
+    pub(crate) file: File,
+    pub(crate) pages: Vec<PageRef>,
     cache: RefCell<PageCache>,
 }
 
@@ -101,6 +106,7 @@ pub struct Index {
     memtable_bytes: usize,
     run: Option<Run>,
     count: usize,
+    labelled: usize,
     folder: Option<PathBuf>,
     made: Option<PathBuf>,
     generation: u64,
@@ -117,6 +123,7 @@ impl Index {
             memtable_bytes: 0,
             run: None,
             count: 0,
+            labelled: 0,
             folder,
             made: None,
             generation: 0,
@@ -127,22 +134,66 @@ impl Index {
     /// Folds one committed fact.
     pub fn apply(&mut self, fact: &Fact) -> Result<(), DecodeError> {
         self.places.apply(fact);
-        if let Some(record) = ObjectRecord::from_accepted(fact) {
-            if self.stored(record.object)?.is_none() {
-                self.count = self.count.saturating_add(1);
-                self.put(record.object, encode_record(&record));
-            }
+        if let Fact::Labelled(change) = fact {
+            self.relabel(change)?;
+        } else if let Some(record) = ObjectRecord::from_accepted(fact) {
+            self.accept(&record)?;
         } else if let Some(object) = fact.object() {
-            if let Some(stored) = self.stored(object)? {
-                let mut record = decode_record(&stored)?;
-                record.apply(fact);
-                self.put(object, encode_record(&record));
-            }
+            self.update(object, fact)?;
         }
         if self.memtable_bytes > self.limits.memtable_bytes {
             self.merge().map_err(|_io| DecodeError::Truncated)?;
         }
         Ok(())
+    }
+
+    /// Adds a newly accepted object's record, keeping any labels set before.
+    fn accept(&mut self, record: &ObjectRecord) -> Result<(), DecodeError> {
+        let (known, labels) = self.parts(record.object)?;
+        if known.is_none() {
+            self.count = self.count.saturating_add(1);
+            self.put(record.object, pack(Some(&encode_record(record)), &labels));
+        }
+        Ok(())
+    }
+
+    /// Folds a fact about a known object into its record.
+    fn update(&mut self, object: ObjectId, fact: &Fact) -> Result<(), DecodeError> {
+        let (Some(stored), labels) = self.parts(object)? else {
+            return Ok(());
+        };
+        let mut record = decode_record(&stored)?;
+        record.apply(fact);
+        self.put(object, pack(Some(&encode_record(&record)), &labels));
+        Ok(())
+    }
+
+    /// Applies a change of labels, unless the fold skips it (see `changed_labels`).
+    fn relabel(&mut self, change: &LabelChange) -> Result<(), DecodeError> {
+        let (record, raw) = self.parts(change.object)?;
+        let current = decode_labels(&raw)?;
+        let Ok(next) = changed_labels(&current, change) else {
+            return Ok(());
+        };
+        if current.is_empty() && !next.is_empty() {
+            self.labelled = self.labelled.saturating_add(1);
+        }
+        if !current.is_empty() && next.is_empty() {
+            self.labelled = self.labelled.saturating_sub(1);
+        }
+        self.put(
+            change.object,
+            pack(record.as_deref(), &encode_labels(&next)),
+        );
+        Ok(())
+    }
+
+    /// The labels of `object`, sorted by key; none when it has none (or its page is damaged).
+    /// Labels set for an object not accepted (yet) are kept too.
+    pub fn labels(&self, object: ObjectId) -> Vec<Label> {
+        self.parts(object)
+            .and_then(|(_, raw)| decode_labels(&raw))
+            .unwrap_or_default()
     }
 
     /// Folds the facts of a step's `Committed` and `Replayed` events.
@@ -161,7 +212,8 @@ impl Index {
 
     /// The record of `object`, if the index has one.
     pub fn record(&self, object: ObjectId) -> Result<Option<ObjectRecord>, DecodeError> {
-        self.stored(object)?
+        self.parts(object)?
+            .0
             .map(|stored| decode_record(&stored))
             .transpose()
     }
@@ -184,7 +236,7 @@ impl Index {
     /// Every object's record, in id order, streamed and decoded one at a time; a damaged page
     /// gives an error.
     pub fn records(&self) -> impl Iterator<Item = Result<ObjectRecord, DecodeError>> + '_ {
-        self.entries(None)
+        self.record_entries(None)
             .map(|entry| entry.and_then(|(_, stored)| decode_record(&stored)))
     }
 
@@ -206,15 +258,27 @@ impl Index {
         self.run.as_ref().and_then(|run| run.path.parent())
     }
 
-    /// Writes the canonical bytes: the place table, then every record in id order.
+    /// Writes the canonical bytes: the place table, every record in id order, then every
+    /// labelled object's labels in id order.
     pub fn write_to(&self, out: &mut dyn Write) -> io::Result<()> {
+        let damaged = |_damaged| io::Error::other("damaged index page");
         let mut head = Encoder::new();
         self.places.encode(&mut head);
         head.u64(u64::try_from(self.count).unwrap_or(u64::MAX));
         out.write_all(head.bytes())?;
+        for entry in self.record_entries(None) {
+            out.write_all(&entry.map_err(damaged)?.1)?;
+        }
+        let mut tail = Encoder::new();
+        tail.u64(u64::try_from(self.labelled).unwrap_or(u64::MAX));
+        out.write_all(without_version(tail.bytes()))?;
         for entry in self.entries(None) {
-            let (_, record) = entry.map_err(|_damaged| io::Error::other("damaged index page"))?;
-            out.write_all(&record)?;
+            let (object, value) = entry.map_err(damaged)?;
+            let (_, labels) = unpack(&value).map_err(damaged)?;
+            if !labels.is_empty() {
+                out.write_all(&object.0)?;
+                out.write_all(labels)?;
+            }
         }
         Ok(())
     }
@@ -254,7 +318,7 @@ impl Index {
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
         let mut ranked: Vec<(RepairRank, ObjectId)> = Vec::new();
         let mut more = false;
-        for entry in self.entries(None) {
+        for entry in self.record_entries(None) {
             let (object, stored) = entry?;
             let record = decode_record(&stored)?;
             let judged = (rule.level, rule.target, request.as_of);
@@ -284,7 +348,7 @@ impl Index {
     ) -> Result<WishAnswer, DecodeError> {
         let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
         let mut wanted: Vec<ObjectId> = Vec::new();
-        for entry in self.entries(request.after) {
+        for entry in self.record_entries(request.after) {
             if wanted.len() > limit {
                 break;
             }
@@ -326,7 +390,34 @@ impl Index {
         pages::find_in(&payload, object).map_err(|_damaged| DecodeError::Truncated)
     }
 
-    /// Puts a record in the table in memory.
+    /// The record (if accepted) and the labels' bytes (empty if none) of `object`.
+    fn parts(&self, object: ObjectId) -> Result<(Option<Vec<u8>>, Vec<u8>), DecodeError> {
+        let Some(value) = self.stored(object)? else {
+            return Ok((None, Vec::new()));
+        };
+        let (record, labels) = unpack(&value)?;
+        let record = (!record.is_empty()).then(|| record.to_vec());
+        Ok((record, labels.to_vec()))
+    }
+
+    /// The entries of accepted objects after `after`, each with its record's bytes.
+    fn record_entries(
+        &self,
+        after: Option<ObjectId>,
+    ) -> impl Iterator<Item = Result<(ObjectId, Vec<u8>), DecodeError>> + '_ {
+        self.entries(after).filter_map(|entry| {
+            let record = entry.and_then(|(object, value)| {
+                let (record, _) = unpack(&value)?;
+                Ok((object, record.to_vec()))
+            });
+            match record {
+                Ok((object, bytes)) => (!bytes.is_empty()).then_some(Ok((object, bytes))),
+                Err(error) => Some(Err(error)),
+            }
+        })
+    }
+
+    /// Puts an entry in the table in memory.
     fn put(&mut self, object: ObjectId, stored: Box<[u8]>) {
         let added = stored.len().saturating_add(ENTRY_OVERHEAD_BYTES);
         self.memtable_bytes = self.memtable_bytes.saturating_add(added);
@@ -411,107 +502,3 @@ impl Drop for Index {
 /// Bytes counted for each entry of the table in memory besides its record: its id, the box
 /// and the tree's share.
 const ENTRY_OVERHEAD_BYTES: usize = 80;
-
-/// A walk through the run's pages in order, one page in memory at a time, read directly
-/// (not through the cache, so a scan does not push out the pages lookups use).
-struct RunCursor<'a> {
-    run: &'a Run,
-    page: usize,
-    payload: Vec<u8>,
-    at: usize,
-    after: Option<ObjectId>,
-}
-
-impl<'a> RunCursor<'a> {
-    fn new(run: &'a Run, after: Option<ObjectId>) -> RunCursor<'a> {
-        let page = after.map_or(0, |after| {
-            run.pages
-                .partition_point(|page| page.first <= after)
-                .saturating_sub(1)
-        });
-        RunCursor {
-            run,
-            page,
-            payload: Vec::new(),
-            at: 0,
-            after,
-        }
-    }
-
-    /// The next entry after the cursor's start, loading pages as needed.
-    fn next_entry(&mut self) -> Option<Result<(ObjectId, Vec<u8>), DecodeError>> {
-        loop {
-            match pages::entry_at(&self.payload, self.at) {
-                Some(Ok((id, record, next))) => {
-                    self.at = next;
-                    if self.after.is_some_and(|after| id <= after) {
-                        continue;
-                    }
-                    return Some(Ok((id, record.to_vec())));
-                }
-                Some(Err(_damaged)) => return Some(Err(DecodeError::Truncated)),
-                None => {}
-            }
-            let page = self.run.pages.get(self.page)?;
-            self.page = self.page.saturating_add(1);
-            self.at = 0;
-            match pages::read_page(&self.run.file, page) {
-                Ok(payload) => self.payload = payload,
-                Err(_damaged) => return Some(Err(DecodeError::Truncated)),
-            }
-        }
-    }
-}
-
-/// The table in memory and the run, merged in id order; the table wins for the same id.
-struct Merged<'a> {
-    memory: Peekable<Range<'a, ObjectId, Box<[u8]>>>,
-    disk: Option<RunCursor<'a>>,
-    disk_next: Option<(ObjectId, Vec<u8>)>,
-}
-
-impl Iterator for Merged<'_> {
-    type Item = Result<(ObjectId, Vec<u8>), DecodeError>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.disk_next.is_none() {
-            if let Some(next) = self.disk.as_mut().and_then(RunCursor::next_entry) {
-                match next {
-                    Ok(entry) => self.disk_next = Some(entry),
-                    Err(error) => return Some(Err(error)),
-                }
-            }
-        }
-        let memory_id = self.memory.peek().map(|(id, _)| **id);
-        let disk_id = self.disk_next.as_ref().map(|(id, _)| *id);
-        match (memory_id, disk_id) {
-            (Some(memory), Some(disk)) if disk < memory => self.disk_next.take().map(Ok),
-            (Some(memory), disk) => {
-                if disk == Some(memory) {
-                    self.disk_next = None;
-                }
-                self.memory
-                    .next()
-                    .map(|(id, stored)| Ok((*id, stored.to_vec())))
-            }
-            (None, Some(_)) => self.disk_next.take().map(Ok),
-            (None, None) => None,
-        }
-    }
-}
-
-/// A record's canonical bytes, without the encoding's version.
-fn encode_record(record: &ObjectRecord) -> Box<[u8]> {
-    let version_bytes = Encoder::new().bytes().len();
-    let mut out = Encoder::new();
-    record.encode(&mut out);
-    out.bytes().get(version_bytes..).unwrap_or_default().into()
-}
-
-/// Reads a record's canonical bytes back, refusing anything else.
-fn decode_record(bytes: &[u8]) -> Result<ObjectRecord, DecodeError> {
-    let mut input = Decoder::new(bytes);
-    let record = ObjectRecord::decode(&mut input)?;
-    input.finish()?;
-    Ok(record)
-}

@@ -147,6 +147,11 @@ impl Core {
         }
     }
 
+    /// The moment queries judge by: the host's clock, never before the last moment given.
+    pub fn moment(&self) -> TimeMs {
+        TimeMs(self.clock.now_ms().max(self.last_ms))
+    }
+
     /// True when the archive's next deadline has come.
     fn deadline_due(&self) -> bool {
         let now = self.clock.now_ms().max(self.last_ms);
@@ -520,6 +525,12 @@ fn declarations(spots: &[Spot], table: &PlaceTable) -> Vec<Command> {
         }
         if table.place(spot.spec.id).is_none() {
             commands.push(Command::DeclarePlace(spot.spec.place_declaration()));
+        }
+    }
+    for spot in spots {
+        let attributes = spot.spec.place_attributes();
+        if table.attributes(spot.spec.id) != attributes {
+            commands.push(Command::DescribePlace(attributes));
         }
     }
     commands

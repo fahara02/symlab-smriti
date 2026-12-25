@@ -179,6 +179,9 @@ fn as_decision(fact: &Fact) -> Option<Decision> {
         }),
         Fact::DomainDeclared(_)
         | Fact::PlaceDeclared(_)
+        | Fact::PlaceDescribed(_)
+        | Fact::DevicesGrouped(_)
+        | Fact::Labelled(_)
         | Fact::Accepted { .. }
         | Fact::Stored { .. }
         | Fact::Checked { .. }

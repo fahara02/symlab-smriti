@@ -67,6 +67,12 @@ writer, defer, restore from another place) and records who decided, why and when
 their choices and a worked example are in [docs/conflicts.md](docs/conflicts.md). End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
+Places also declare their medium and whether they are kept offline, and several disks can be
+declared one device; the engine gives the 3-2-1 picture of each object and of the archive.
+Objects carry opaque labels, and queries count by label and protection, list the objects a lost
+site or device would take, the objects below target and the oldest check by label, all
+streamed. The calls are in [docs/queries.md](docs/queries.md).
+
 ## Measured: engine, rebuild, reflink, aarch64
 
 On the build machine (a 2-CPU build container with 3 GB of memory), release builds. Peak
@@ -80,6 +86,7 @@ memory is the child process's own (`VmHWM`, and `/usr/bin/time -v` for the rebui
 | Index of those 100,000 objects rebuilt from the place's journal, after the index file was deleted | 0.79 s; peak 23,380 KiB (`time -v`; 23,408 KiB by `VmHWM`); the same 14,870,055 bytes as the index before |
 | The engine's paged index, 100,000 generated objects (built, scanned, looked up, streamed whole) | 0.50 s; peak 16,968 KiB (`time -v`); canonical bytes 8,154,056 |
 | The engine's paged index, 1,000,000 generated objects | 44.3 s; peak 30,264 KiB (`time -v`); canonical bytes 81,954,056; page cache full at its 16 MiB budget |
+| The same with 3 labels per object (labels kept in the pages) | 100,000: 0.79 s, peak 21,264 KiB; 1,000,000: 51.6 s, peak 30,600 KiB; canonical bytes 164,398,828 |
 | Reflink | On an XFS file system made with `reflink=1` (a loop-mounted image in the container): the probe finds reflink, a clone of 1 MiB succeeds with the same bytes, and changing the clone leaves the original unchanged (`tests/reflink.rs`). Btrfs was not tried for clones |
 | aarch64 | `cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu` passes. Not linked and not run on aarch64: no aarch64 machine was at hand |
 

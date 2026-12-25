@@ -23,8 +23,8 @@ use std::process::Command;
 use std::time::Instant;
 
 use smriti_core::{
-    ByteCount, CheckOutcome, DecodeError, DomainDeclaration, DomainLevel, DurationMs, Fact,
-    ObjectId, PartsPerBillion, PlaceDeclaration, ScanOrder, TimeMs,
+    ByteCount, CheckOutcome, DecodeError, DomainDeclaration, DomainLevel, DurationMs, Fact, Label,
+    LabelChange, ObjectId, PartsPerBillion, PlaceDeclaration, ScanOrder, TimeMs,
 };
 use smriti_engine::{Index, IndexLimits, ScanRequest, ScanRule};
 use smriti_store::sha256_bytes;
@@ -88,16 +88,53 @@ fn filed(n: u64, at: u64) -> [Fact; 3] {
     ]
 }
 
+/// The first `count` of three labels for object `n`, keys in order.
+fn labels_of(n: u64, count: usize) -> Vec<Label> {
+    let label = |key: &str, value: String| Label {
+        key: key.to_owned(),
+        value,
+    };
+    vec![
+        label("collection", format!("collection-{}", n % 17)),
+        label("series", format!("series-{}", n % 101)),
+        label("year", format!("{}", 2_000 + n % 26)),
+    ]
+    .into_iter()
+    .take(count)
+    .collect()
+}
+
+fn labelled(n: u64, count: usize) -> Fact {
+    Fact::Labelled(LabelChange {
+        object: object(n),
+        set: labels_of(n, count),
+        unset: Vec::new(),
+    })
+}
+
 /// Builds an index of `count` objects with `limits`; every seventh object is checked again
-/// later (after it may have gone to disk), and every eleventh found damaged at place 1.
-fn build(count: u64, limits: IndexLimits) -> Index {
+/// later (after it may have gone to disk), and every eleventh found damaged at place 1. With
+/// `labels` above zero every object gets that many labels, the next object's before it is
+/// accepted, and every thirteenth loses its first label again later.
+fn build(count: u64, limits: IndexLimits, labels: usize) -> Index {
     let mut index = Index::new(None, limits);
     for fact in declarations() {
         index.apply(&fact).unwrap();
     }
     for n in 0..count {
+        if labels > 0 && n + 1 < count {
+            index.apply(&labelled(n + 1, labels)).unwrap();
+        }
         for fact in filed(n, 1_000 + n) {
             index.apply(&fact).unwrap();
+        }
+        if labels > 0 && n % 13 == 0 && n > 20 {
+            let unset = Fact::Labelled(LabelChange {
+                object: object(n - 20),
+                set: Vec::new(),
+                unset: vec!["collection".to_owned()],
+            });
+            index.apply(&unset).unwrap();
         }
         if n % 97 == 0 && n > 0 {
             for back in (0..n).step_by(7).take(20) {
@@ -164,8 +201,8 @@ fn scans(index: &Index) -> Vec<String> {
 // covers: REQ-ENGINE-011
 #[test]
 fn a_paged_index_gives_the_same_bytes_records_and_scans_as_one_in_memory() {
-    let paged = build(3_000, tiny());
-    let whole = build(3_000, roomy());
+    let paged = build(3_000, tiny(), 3);
+    let whole = build(3_000, roomy(), 3);
     assert!(paged.folder().is_some(), "the tiny index went to disk");
     assert!(whole.folder().is_none(), "the roomy one stayed in memory");
     assert!(paged.cached_bytes() <= 8_192);
@@ -182,6 +219,10 @@ fn a_paged_index_gives_the_same_bytes_records_and_scans_as_one_in_memory() {
         );
     }
     assert_eq!(paged.record(object(10_000)).unwrap(), None);
+    for n in (0..3_000).step_by(7) {
+        assert_eq!(paged.labels(object(n)), whole.labels(object(n)));
+    }
+    assert_eq!(paged.labels(object(1)).len(), 3);
     assert_eq!(scans(&paged), scans(&whole));
     let folder = paged.folder().unwrap().to_path_buf();
     drop(paged);
@@ -191,8 +232,8 @@ fn a_paged_index_gives_the_same_bytes_records_and_scans_as_one_in_memory() {
 // covers: REQ-ENGINE-012
 #[test]
 fn a_torn_page_is_found_and_never_trusted() {
-    let paged = build(2_000, tiny());
-    let whole = build(2_000, roomy());
+    let paged = build(2_000, tiny(), 0);
+    let whole = build(2_000, roomy(), 0);
     let folder = paged.folder().unwrap().to_path_buf();
     let run = fs::read_dir(&folder)
         .unwrap()
@@ -243,11 +284,18 @@ fn child_index_build_and_report() {
     let count: u64 = count.parse().unwrap();
     let report = PathBuf::from(std::env::var_os("SMRITI_CHILD_REPORT").unwrap());
     let started = Instant::now();
-    let index = build(count, IndexLimits::default());
+    let labels: usize = std::env::var("SMRITI_INDEX_LABELS")
+        .ok()
+        .filter(|text| !text.is_empty())
+        .map_or(0, |text| text.parse().unwrap());
+    let index = build(count, IndexLimits::default(), labels);
     let built = started.elapsed().as_millis();
     let answers = scans(&index);
     for n in (0..count).step_by((count / 1_000).max(1) as usize) {
         assert!(index.record(object(n)).unwrap().is_some());
+        if labels > 0 && n > 0 {
+            assert!(!index.labels(object(n)).is_empty());
+        }
     }
     let mut counter = Counter(0);
     index.write_to(&mut counter).unwrap();
@@ -299,6 +347,10 @@ fn the_index_of_100k_and_1m_objects_stays_under_64_mb() {
         let status = command
             .args(args)
             .env("SMRITI_INDEX_OBJECTS", count.to_string())
+            .env(
+                "SMRITI_INDEX_LABELS",
+                std::env::var("SMRITI_INDEX_LABELS").unwrap_or_default(),
+            )
             .env("SMRITI_CHILD_REPORT", &report)
             .status()
             .unwrap();

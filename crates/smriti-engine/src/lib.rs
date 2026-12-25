@@ -29,18 +29,22 @@ mod conflicts;
 mod copies;
 mod decisions;
 mod engine;
+mod entries;
 mod error;
 mod home;
 mod ids;
 mod index;
 mod journal;
 mod kinds;
+mod labelling;
 mod pages;
 mod pickup;
 mod plan;
+mod query;
 mod rebuild;
 mod report;
 mod resolve;
+mod status;
 mod words;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
@@ -56,7 +60,13 @@ pub use ids::Sha256Chain;
 pub use index::{Index, IndexLimits, ScanRequest, ScanRule};
 pub use journal::{JOURNAL_ASIDE_FOLDER, JOURNAL_FOLDER, record_key};
 pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
+pub use labelling::label_history;
 pub use pickup::Offer;
+pub use query::{
+    BelowRow, GROUPS_MAX_DEFAULT, LabelRow, LossRow, OldestRow, Protection, QueryError, QueryRule,
+    protection,
+};
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
 pub use resolve::{Decider, Preview, RecordRef, Resolution, conflicts, preview, resolve};
+pub use status::ThreeTwoOneTotals;

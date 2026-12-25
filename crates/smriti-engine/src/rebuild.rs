@@ -24,6 +24,19 @@ const REBUILD_INSTANCE: u64 = 0;
 
 /// Rebuilds the index from the journals at `places`, opened without writing.
 pub fn rebuild_index(places: &[PlaceSpec], settings: &SettingsDraft) -> Result<Index, EngineError> {
+    let mut index = Index::default();
+    replay(places, settings, &mut |step| Ok(index.take_step(step)?))?;
+    Ok(index)
+}
+
+/// Merges the journals at `places`, opened without writing, with a fresh archive, and gives
+/// each merge step to `on_step`; a person's deferred records stay out; a stop, a fault or an
+/// error of `on_step` ends the replay.
+pub(crate) fn replay(
+    places: &[PlaceSpec],
+    settings: &SettingsDraft,
+    on_step: &mut dyn FnMut(&Step) -> Result<(), EngineError>,
+) -> Result<(), EngineError> {
     let folders = open_existing(places)?;
     let mut draft = settings.clone();
     draft.writer = REBUILD_WRITER;
@@ -31,14 +44,13 @@ pub fn rebuild_index(places: &[PlaceSpec], settings: &SettingsDraft) -> Result<I
     let (mut archive, _opening) = Archive::open(checked, Sha256Chain, TimeMs(0), Epoch(1));
     let readers: Vec<&dyn Place> = folders.iter().map(as_place).collect();
     let decisions = Decisions::load(&readers)?;
-    let mut index = Index::default();
     let mut failed: Option<EngineError> = None;
     journal::for_each_round(&readers, &mut |round| {
         if left_out(&decisions, &round) {
             return ControlFlow::Continue(());
         }
         let step = archive.step(TimeMs(0), &Command::Merge(round));
-        match fold(&archive, &mut index, &step) {
+        match checked_step(&archive, &step).and_then(|()| on_step(&step)) {
             Ok(()) => ControlFlow::Continue(()),
             Err(error) => {
                 failed = Some(error);
@@ -47,18 +59,17 @@ pub fn rebuild_index(places: &[PlaceSpec], settings: &SettingsDraft) -> Result<I
         }
     })
     .map_err(EngineError::Journal)?;
-    failed.map_or(Ok(index), Err)
+    failed.map_or(Ok(()), Err)
 }
 
-/// Folds one merge step's replayed facts; a stop or a fault ends the rebuild.
-fn fold(archive: &Archive<Sha256Chain>, index: &mut Index, step: &Step) -> Result<(), EngineError> {
+/// A merge step that met no stop and no fault.
+fn checked_step(archive: &Archive<Sha256Chain>, step: &Step) -> Result<(), EngineError> {
     if let Answer::Fault(fault) = step.answer {
         return Err(EngineError::Fault(fault));
     }
     if let Some(stop) = archive.stop() {
         return Err(EngineError::Stopped(stop));
     }
-    index.take_step(step)?;
     Ok(())
 }
 

@@ -3,7 +3,9 @@
 
 use std::{fmt, io};
 
-use smriti_core::{Answer, DecodeError, InternalFault, PlaceId, SettingsProblem, Stop};
+use smriti_core::{
+    Answer, DecodeError, InternalFault, LabelProblem, PlaceId, SettingsProblem, Stop,
+};
 
 use crate::kinds::{ChoiceKind, ConflictKind};
 use smriti_layout::LayoutError;
@@ -54,6 +56,8 @@ pub enum EngineError {
     Stopped(Stop),
     /// A person's resolution cannot be carried out as asked.
     Resolve(ResolveError),
+    /// Labels that are not valid, or that would leave an object more than it may carry.
+    Labels(LabelProblem),
 }
 
 impl EngineError {
@@ -79,6 +83,7 @@ impl fmt::Display for EngineError {
             EngineError::Index(error) => write!(formatter, "index record: {error:?}"),
             EngineError::Stopped(stop) => write!(formatter, "merge stopped: {stop:?}"),
             EngineError::Resolve(error) => write!(formatter, "cannot resolve: {error}"),
+            EngineError::Labels(problem) => write!(formatter, "labels: {problem:?}"),
         }
     }
 }
