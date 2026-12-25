@@ -37,6 +37,8 @@ every run. A device named at two sites, or a volume on two devices, is refused.
 | `show <id or file> [--json]` | one object's record and copies |
 | `remove <id> --place <name> --approve` | records the approval; the proof rule decides |
 | `rebuild-index` | rebuilds the index from every place's files and compares it with the live file |
+| `conflicts [show <id>] [--json]` | journal conflicts that stopped the merge (lands with the engine's conflict interface) |
+| `resolve <id> --keep <place> \| --both \| --new-writer \| --defer --by <name> [--note <text>] [--preview]` | a person's choice for one conflict |
 | `run` | the daemon: run until idle, sleep to the next deadline, repeat; SIGTERM or Ctrl-C stops it cleanly |
 
 `status` and `show` read the places' journals and write nothing. The commands that write hold a
@@ -48,11 +50,21 @@ before `add` or `adopt`. A lock left by a program that was killed is removed by 
 | Code | Meaning |
 |---|---|
 | 0 | done |
-| 1 | failed: configuration, files or places |
+| 1 | the configuration, or a file named, cannot be used |
 | 2 | usage: unknown command or option, missing argument |
 | 3 | a removal was not carried out: the proof rule refused it for now; the approval waits |
 | 4 | done, and problems found: damaged or missing copies, objects below target, files not kept |
 | 5 | the rebuilt index differs from the live index file, or there is none |
+| 6 | the core's settings are not valid |
+| 7 | a place cannot be opened, or its folder is another place |
+| 8 | storage: the layout, a journal or the home folder cannot be read or written |
+| 9 | the places' journals disagree; the merge stopped for a person (`smriti conflicts`) |
+| 10 | internal: the archive refused a command it had to take; a bug, to report |
+| 11 | another smriti program holds the home folder |
+| 12 | a conflict choice not allowed for that kind |
+
+Every engine error falls in exactly one class by an exhaustive match; nothing panics. The same
+archive gives the same output bytes: no wall-clock reading is printed, lists are sorted.
 
 ## Dependencies
 

@@ -24,6 +24,10 @@ commands:
   remove <id> --place <name> --approve
                                 approve removing one copy; the proof rule still decides
   rebuild-index                 rebuild the index from the places' files and compare
+  conflicts [show <id>]         journal conflicts that stopped the merge
+  resolve <id> --keep <place> | --both | --new-writer | --defer
+          --by <name> [--note <text>] [--preview]
+                                a person's choice for one conflict
   run                           the daemon: work, sleep to the next deadline, repeat;
                                 SIGTERM or Ctrl-C stops it
 
@@ -33,8 +37,9 @@ options:
   -h, --help           this text
   -V, --version        the version
 
-exit codes: 0 done, 1 failed, 2 usage, 3 removal refused for now,
-            4 problems found, 5 index differs";
+exit codes: 0 done, 3 removal refused for now, 4 problems found, 5 index differs;
+errors: 1 configuration, 2 usage, 6 settings, 7 place, 8 storage,
+        9 journals disagree, 10 internal (a bug), 11 home in use, 12 choice not allowed";
 
 /// One command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -66,10 +71,44 @@ pub enum Command {
     RebuildIndex,
     /// The daemon.
     Run,
+    /// List the journal conflicts that stopped the merge.
+    Conflicts,
+    /// Show one conflict's readings side by side.
+    ConflictShow(String),
+    /// A person's choice for one conflict.
+    Resolve(Resolve),
     /// Print the usage.
     Help,
     /// Print the version.
     Version,
+}
+
+/// A person's choice for one journal conflict, as the command line gives it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// `--keep <place>`: keep the reading of this place.
+    Keep(String),
+    /// `--both`: keep both readings.
+    Both,
+    /// `--new-writer`: go on writing under a new UUID.
+    NewWriter,
+    /// `--defer`: decide later.
+    Defer,
+}
+
+/// `smriti resolve <id> <choice> --by <name> [--note <text>] [--preview]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolve {
+    /// The conflict's id.
+    pub conflict: String,
+    /// The choice.
+    pub choice: Choice,
+    /// Who decides; required unless previewing.
+    pub by: Option<String>,
+    /// Why, in the person's words.
+    pub note: Option<String>,
+    /// Show what the choice would do, and record nothing.
+    pub preview: bool,
 }
 
 /// The whole command line.
@@ -94,6 +133,10 @@ struct Raw {
     approve: bool,
     help: bool,
     version: bool,
+    choices: Vec<Choice>,
+    by: Option<String>,
+    note: Option<String>,
+    preview: bool,
 }
 
 /// Reads the command line (without the program's name).
@@ -130,6 +173,15 @@ fn read_raw(mut arguments: impl Iterator<Item = String>) -> Result<Raw, CliError
             "--json" => raw.json = true,
             "--all" => raw.all = true,
             "--approve" => raw.approve = true,
+            "--keep" => raw
+                .choices
+                .push(Choice::Keep(value(&mut arguments, "--keep")?)),
+            "--both" => raw.choices.push(Choice::Both),
+            "--new-writer" => raw.choices.push(Choice::NewWriter),
+            "--defer" => raw.choices.push(Choice::Defer),
+            "--by" => raw.by = Some(value(&mut arguments, "--by")?),
+            "--note" => raw.note = Some(value(&mut arguments, "--note")?),
+            "--preview" => raw.preview = true,
             "-h" | "--help" => raw.help = true,
             "-V" | "--version" => raw.version = true,
             flag if flag.starts_with('-') && flag.len() > 1 => {
@@ -171,6 +223,8 @@ fn command_of(raw: &Raw) -> Result<Command, CliError> {
         },
         "rebuild-index" => none(name, rest, Command::RebuildIndex)?,
         "run" => none(name, rest, Command::Run)?,
+        "conflicts" => conflicts_of(rest)?,
+        "resolve" => Command::Resolve(resolve_of(raw, one(name, rest)?)?),
         "help" => Command::Help,
         other => {
             return Err(CliError::usage(format!(
@@ -179,6 +233,39 @@ fn command_of(raw: &Raw) -> Result<Command, CliError> {
         }
     };
     Ok(command)
+}
+
+/// `conflicts`, or `conflicts show <id>`.
+fn conflicts_of(rest: &[String]) -> Result<Command, CliError> {
+    match rest {
+        [] => Ok(Command::Conflicts),
+        [show, id] if show == "show" => Ok(Command::ConflictShow(id.clone())),
+        _ => Err(CliError::usage(
+            "use: smriti conflicts, or smriti conflicts show <id>",
+        )),
+    }
+}
+
+/// The resolve command: exactly one choice, and who decides unless it is a preview.
+fn resolve_of(raw: &Raw, conflict: String) -> Result<Resolve, CliError> {
+    let [choice] = raw.choices.as_slice() else {
+        return Err(CliError::usage(
+            "resolve needs one choice: --keep <place>, --both, --new-writer or --defer",
+        ));
+    };
+    if raw.by.is_none() && !raw.preview {
+        return Err(CliError::usage(
+            "resolve needs --by <name>: the decision is recorded with who took it \
+             (or add --preview to see what it would do)",
+        ));
+    }
+    Ok(Resolve {
+        conflict,
+        choice: choice.clone(),
+        by: raw.by.clone(),
+        note: raw.note.clone(),
+        preview: raw.preview,
+    })
 }
 
 /// The one word a command takes.
@@ -226,5 +313,20 @@ mod tests {
         assert_eq!(read("--bogus status").unwrap_err().code, 2);
         assert_eq!(read("").unwrap_err().code, 2);
         assert_eq!(read("add").unwrap_err().code, 2);
+        let args = read("resolve c1 --keep one --by ana --preview").unwrap();
+        let Command::Resolve(resolve) = args.command else {
+            panic!("{:?}", args.command);
+        };
+        assert_eq!(resolve.choice, Choice::Keep("one".to_owned()));
+        assert!(resolve.preview);
+        assert_eq!(
+            read("resolve c1 --both --defer --by a").unwrap_err().code,
+            2
+        );
+        assert_eq!(read("resolve c1 --both").unwrap_err().code, 2);
+        assert_eq!(
+            read("conflicts show c1").unwrap().command,
+            Command::ConflictShow("c1".into())
+        );
     }
 }

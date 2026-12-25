@@ -9,7 +9,7 @@ use smriti_core::defaults::CHECK_LEAD_MS;
 use smriti_engine::{Engine, SystemHostClock};
 
 use crate::config::Loaded;
-use crate::out::CliError;
+use crate::out::{CliError, ErrorClass};
 
 /// The lock file's name in the home folder.
 const LOCK_FILE: &str = "lock";
@@ -24,7 +24,8 @@ impl HomeLock {
     /// Takes the home folder, or says which program holds it.
     pub fn take(home: &Path) -> Result<HomeLock, CliError> {
         fs::create_dir_all(home).map_err(|error| {
-            CliError::failed(format!("cannot make home {}: {error}", home.display()))
+            let message = format!("cannot make home {}: {error}", home.display());
+            CliError::of(ErrorClass::Storage, message)
         })?;
         let path = home.join(LOCK_FILE);
         let mut file = OpenOptions::new()
@@ -33,10 +34,13 @@ impl HomeLock {
             .open(&path)
             .map_err(|error| {
                 let shown = path.display();
-                CliError::failed(format!(
-                    "home is in use by another smriti program ({error}); if none runs, \
+                CliError::of(
+                    ErrorClass::Busy,
+                    format!(
+                        "home is in use by another smriti program ({error}); if none runs, \
                      remove {shown}"
-                ))
+                    ),
+                )
             })?;
         let _written = writeln!(file, "{}", std::process::id());
         Ok(HomeLock { path })

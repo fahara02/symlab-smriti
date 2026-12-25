@@ -8,6 +8,7 @@
 mod args;
 mod commands;
 mod config;
+mod conflicts;
 mod daemon;
 mod example;
 mod ids;
@@ -60,5 +61,8 @@ fn run(args: Args) -> Result<u8, CliError> {
         } => commands::remove(&load()?, object, place.as_deref(), *approve),
         Command::RebuildIndex => commands::rebuild(&load()?),
         Command::Run => daemon::run(&load()?),
+        Command::Conflicts => conflicts::list(&load()?, args.json),
+        Command::ConflictShow(id) => conflicts::show(&load()?, id, args.json),
+        Command::Resolve(resolve) => conflicts::resolve(&load()?, resolve),
     }
 }

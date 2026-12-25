@@ -14,7 +14,7 @@ use smriti_engine::{HostClock, Index, SystemHostClock, rebuild_index};
 
 use crate::config::Loaded;
 use crate::ids::{object_text, place_text};
-use crate::out::{self, CliError, EXIT_OK, bytes_text, days};
+use crate::out::{self, CliError, EXIT_OK, bytes_text};
 
 /// Copies by state.
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -73,8 +73,6 @@ pub struct OldestCheck {
     pub place: String,
     /// When it was last read whole, in milliseconds since 1970.
     pub checked_at_ms: u64,
-    /// Whole days since.
-    pub age_days: u64,
 }
 
 /// The loss-risk number of the core, over every object.
@@ -174,7 +172,6 @@ impl Tally<'_> {
     fn finish(self) -> Census {
         let Tally {
             loaded,
-            now,
             mut census,
             oldest,
             worst,
@@ -185,7 +182,6 @@ impl Tally<'_> {
             object: object_text(object),
             place: loaded.place_name(place),
             checked_at_ms: at.0,
-            age_days: days(now.0.saturating_sub(at.0)),
         });
         census
     }
@@ -340,8 +336,8 @@ fn show_domains(census: &Census) {
 fn show_oldest_and_risk(census: &Census) {
     match &census.oldest_check {
         Some(oldest) => out::line(&format!(
-            "oldest check  {} days ago: {} at {}",
-            oldest.age_days, oldest.object, oldest.place
+            "oldest check  {} at {}, read at {} ms",
+            oldest.object, oldest.place, oldest.checked_at_ms
         )),
         None => out::line("oldest check  none"),
     }

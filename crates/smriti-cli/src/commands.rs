@@ -4,7 +4,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use serde::Serialize;
 use smriti_core::{Answer, CopyState, Decision, Failure, TimeMs};
@@ -13,7 +12,7 @@ use smriti_layout::native::manifest::ObjectManifest;
 
 use crate::config::{self, Loaded};
 use crate::ids::object_text;
-use crate::out::{self, CliError, EXIT_DIFFERS, EXIT_OK, EXIT_PROBLEMS, EXIT_REFUSED};
+use crate::out::{self, CliError, EXIT_DIFFERS, EXIT_OK, EXIT_PROBLEMS, EXIT_REFUSED, ErrorClass};
 use crate::session;
 use crate::show::{hash_file, object_named};
 use crate::status::{Census, census, json_error, show_census};
@@ -28,7 +27,7 @@ pub fn verify(loaded: &Loaded) -> Result<u8, CliError> {
         out::line(&format!("note: {note}"));
     }
     if !problems.is_empty() {
-        return Err(CliError::failed(problems.join("; ")));
+        return Err(CliError::of(ErrorClass::Settings, problems.join("; ")));
     }
     out::line(&format!(
         "config ok: {} places, home {}",
@@ -138,15 +137,12 @@ struct CheckReport {
     rewritten: u64,
     /// Faults of the world met during the run.
     failures: u64,
-    /// Milliseconds the run took.
-    took_ms: u64,
     /// The census after the run.
     census: Census,
 }
 
 /// `smriti check [--all]`.
 pub fn check(loaded: &Loaded, all: bool, json: bool) -> Result<u8, CliError> {
-    let started = Instant::now();
     let start_ms = SystemHostClock::new().now_ms();
     let mut session = session::open(loaded, all)?;
     session
@@ -161,7 +157,6 @@ pub fn check(loaded: &Loaded, all: bool, json: bool) -> Result<u8, CliError> {
         verified_this_run: verified_since(engine.index(), TimeMs(start_ms))?,
         rewritten: report.receipts.saturating_sub(report.accepted),
         failures: report.failures,
-        took_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         census,
     };
     let _index = session::close(session)?;
@@ -195,8 +190,8 @@ fn show_check(report: &CheckReport, json: bool) -> Result<(), CliError> {
         return Ok(());
     }
     out::line(&format!(
-        "checked: {} copies read whole, {} written again, {} failures met, in {} ms",
-        report.verified_this_run, report.rewritten, report.failures, report.took_ms
+        "checked: {} copies read whole, {} written again, {} failures met",
+        report.verified_this_run, report.rewritten, report.failures
     ));
     show_census(&report.census);
     Ok(())

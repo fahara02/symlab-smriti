@@ -8,10 +8,6 @@ use smriti_engine::EngineError;
 
 /// The work was done.
 pub const EXIT_OK: u8 = 0;
-/// The work could not be done: configuration, files or places.
-pub const EXIT_FAILED: u8 = 1;
-/// The command line was wrong.
-pub const EXIT_USAGE: u8 = 2;
 /// A removal was not carried out: the proof rule refused it for now.
 pub const EXIT_REFUSED: u8 = 3;
 /// The work was done and found problems: damaged or missing copies, or too few copies.
@@ -19,35 +15,118 @@ pub const EXIT_PROBLEMS: u8 = 4;
 /// The rebuilt index differs from the live index file, or there is no live file.
 pub const EXIT_DIFFERS: u8 = 5;
 
-/// Why a command stopped, with the exit code to stop with.
+/// Every kind of error, each with its own stable exit code. Codes 3 to 5 are not errors but
+/// outcomes of work done (see the constants above).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorClass {
+    /// 1: the configuration file, or a file named on the command line, cannot be used.
+    Config,
+    /// 2: the command line is wrong.
+    Usage,
+    /// 6: the core's settings are not valid.
+    Settings,
+    /// 7: a place cannot be opened, or its folder is another place.
+    Place,
+    /// 8: reading or writing files failed: the layout, the journals, the home folder.
+    Storage,
+    /// 9: the places' journals disagree; the merge stopped for a person.
+    Conflict,
+    /// 10: the archive refused a command the program had to give, or broke its own rule: a bug.
+    Internal,
+    /// 11: another smriti program holds the home folder.
+    Busy,
+    /// 12: a choice not allowed for a conflict of that kind.
+    NotAllowed,
+}
+
+impl ErrorClass {
+    /// Its exit code.
+    pub const fn code(self) -> u8 {
+        match self {
+            ErrorClass::Config => 1,
+            ErrorClass::Usage => 2,
+            ErrorClass::Settings => 6,
+            ErrorClass::Place => 7,
+            ErrorClass::Storage => 8,
+            ErrorClass::Conflict => 9,
+            ErrorClass::Internal => 10,
+            ErrorClass::Busy => 11,
+            ErrorClass::NotAllowed => 12,
+        }
+    }
+
+    /// The class of an engine error.
+    pub const fn of_engine(error: &EngineError) -> ErrorClass {
+        match error {
+            EngineError::Settings(_) => ErrorClass::Settings,
+            EngineError::Place { .. } | EngineError::WrongPlace { .. } => ErrorClass::Place,
+            EngineError::Layout(_) | EngineError::Journal(_) | EngineError::Home { .. } => {
+                ErrorClass::Storage
+            }
+            EngineError::Stopped(_) => ErrorClass::Conflict,
+            EngineError::Refused { .. } | EngineError::Fault(_) | EngineError::Index(_) => {
+                ErrorClass::Internal
+            }
+        }
+    }
+
+    /// What a person can do next, after the message.
+    const fn advice(self) -> &'static str {
+        match self {
+            ErrorClass::Config => "",
+            ErrorClass::Usage => "",
+            ErrorClass::Settings => " Fix [settings] in the config; smriti verify checks it.",
+            ErrorClass::Place => " Check the place's folder and its id in the config.",
+            ErrorClass::Storage => " Check the folder is there, writable and not full.",
+            ErrorClass::Conflict => {
+                " Nothing more was written. See the conflicts with: smriti conflicts"
+            }
+            ErrorClass::Internal => " This is a bug in smriti; please report it with this line.",
+            ErrorClass::Busy => "",
+            ErrorClass::NotAllowed => "",
+        }
+    }
+}
+
+/// Why a command stopped: its class, which gives the exit code, and one plain line.
 #[derive(Debug)]
 pub struct CliError {
-    /// The exit code.
+    /// The exit code, from the class.
     pub code: u8,
     /// One plain line for a person.
     pub message: String,
 }
 
 impl CliError {
-    /// The work could not be done.
-    pub fn failed(message: impl Into<String>) -> CliError {
+    /// An error of `class`.
+    pub fn of(class: ErrorClass, message: impl Into<String>) -> CliError {
         CliError {
-            code: EXIT_FAILED,
+            code: class.code(),
             message: message.into(),
         }
+    }
+
+    /// The configuration or a named file cannot be used.
+    pub fn failed(message: impl Into<String>) -> CliError {
+        CliError::of(ErrorClass::Config, message)
     }
 
     /// The command line was wrong.
     pub fn usage(message: impl Into<String>) -> CliError {
-        CliError {
-            code: EXIT_USAGE,
-            message: message.into(),
-        }
+        CliError::of(ErrorClass::Usage, message)
     }
 
-    /// Wraps an engine error with what was being done.
+    /// Wraps an engine error with what was being done, in its class.
     pub fn engine(doing: &'static str) -> impl FnOnce(EngineError) -> CliError {
-        move |error| CliError::failed(format!("{doing}: {error}"))
+        move |error| {
+            let class = ErrorClass::of_engine(&error);
+            let what = if let EngineError::Stopped(stop) = &error {
+                format!("the places' journals disagree, so the merge stopped ({stop:?}).")
+            } else {
+                format!("{error}.")
+            };
+            CliError::of(class, format!("{doing}: {what}{}", class.advice()))
+        }
     }
 }
 
@@ -90,7 +169,64 @@ pub fn bytes_text(bytes: u64) -> String {
     format!("{bytes} B")
 }
 
-/// Milliseconds as whole days, rounded down.
-pub fn days(ms: u64) -> u64 {
-    ms.checked_div(86_400_000).unwrap_or(0)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smriti_core::{Answer, InternalFault, PlaceId, RecordNo, Stop};
+
+    // covers: REQ-CLI-010
+    #[test]
+    fn every_engine_error_has_a_stable_class_and_code() {
+        let home = || std::io::Error::other("invented");
+        let cases = [
+            (EngineError::Settings(Vec::new()), 6),
+            (
+                EngineError::Home {
+                    operation: "x",
+                    error: home(),
+                },
+                8,
+            ),
+            (
+                EngineError::Refused {
+                    what: "x",
+                    answer: Answer::Taken,
+                },
+                10,
+            ),
+            (EngineError::Fault(InternalFault { rule: "x" }), 10),
+            (
+                EngineError::Stopped(Stop::Conflict {
+                    number: RecordNo(1),
+                    writer: PlaceId([1; 16]),
+                }),
+                9,
+            ),
+        ];
+        for (error, code) in cases {
+            let made = CliError::engine("open")(error);
+            assert_eq!(made.code, code, "{}", made.message);
+        }
+    }
+
+    // covers: REQ-CLI-010
+    #[test]
+    fn the_error_codes_are_distinct_and_apart_from_outcomes() {
+        let all = [
+            ErrorClass::Config,
+            ErrorClass::Usage,
+            ErrorClass::Settings,
+            ErrorClass::Place,
+            ErrorClass::Storage,
+            ErrorClass::Conflict,
+            ErrorClass::Internal,
+            ErrorClass::Busy,
+            ErrorClass::NotAllowed,
+        ];
+        let mut codes: Vec<u8> = all.iter().map(|class| class.code()).collect();
+        codes.sort_unstable();
+        codes.dedup();
+        assert_eq!(codes.len(), all.len());
+        assert!(codes.iter().all(|code| ![0, 3, 4, 5].contains(code)));
+    }
 }

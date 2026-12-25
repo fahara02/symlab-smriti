@@ -322,3 +322,69 @@ fn the_daemon_starts_and_stops_cleanly_on_sigterm() {
     assert_eq!(code(&rebuilt), 0);
     fs::remove_dir_all(&work).unwrap();
 }
+
+// covers: REQ-CLI-010
+#[test]
+fn each_error_class_exits_with_its_own_code() {
+    let work = fresh_folder("codes");
+    invented_tree(&work.join("tree"), 1);
+    let config = two_places(&work);
+    let tree = work.join("tree");
+    assert_eq!(
+        code(&smriti(&config, &["adopt", tree.to_str().unwrap()])),
+        0
+    );
+    // 2: usage.
+    assert_eq!(code(&smriti(&config, &["frobnicate"])), 2);
+    // 1: the configuration cannot be read.
+    assert_eq!(code(&smriti(&work.join("absent.toml"), &["status"])), 1);
+    // 11: another program holds the home.
+    fs::write(work.join("home").join("lock"), "1\n").unwrap();
+    let busy = smriti(&config, &["check"]);
+    assert_eq!(code(&busy), 11);
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("remove"));
+    fs::remove_file(work.join("home").join("lock")).unwrap();
+    // 7: a place folder that is another place.
+    let text = fs::read_to_string(&config).unwrap();
+    let other = work.join("other.toml");
+    fs::write(&other, text.replace("0000000000", "0000000099")).unwrap();
+    assert_eq!(code(&smriti(&other, &["check"])), 7);
+    // 6: settings the core refuses.
+    let bad = work.join("bad.toml");
+    fs::write(&bad, text.replace("copies_target = 2", "copies_target = 0")).unwrap();
+    assert_eq!(code(&smriti(&bad, &["verify"])), 6);
+    assert_eq!(code(&smriti(&bad, &["check"])), 6);
+    // 8: the home folder cannot be made.
+    let blocked = work.join("blocked.toml");
+    fs::write(work.join("a-file"), "invented").unwrap();
+    fs::write(
+        &blocked,
+        text.replace("home = \"home\"", "home = \"a-file/home\""),
+    )
+    .unwrap();
+    assert_eq!(code(&smriti(&blocked, &["check"])), 8);
+    fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-CLI-012
+#[test]
+fn the_same_archive_gives_the_same_output_bytes() {
+    let work = fresh_folder("same");
+    invented_tree(&work.join("tree"), 2);
+    let config = two_places(&work);
+    let tree = work.join("tree");
+    assert_eq!(
+        code(&smriti(&config, &["adopt", tree.to_str().unwrap()])),
+        0
+    );
+    for arguments in [
+        &["status"][..],
+        &["status", "--json"][..],
+        &["rebuild-index"][..],
+    ] {
+        let first = smriti(&config, arguments);
+        let second = smriti(&config, arguments);
+        assert_eq!(first.stdout, second.stdout, "{arguments:?}");
+    }
+    fs::remove_dir_all(&work).unwrap();
+}
