@@ -171,7 +171,7 @@ fn nature(fact: &Fact) -> Nature {
         | Fact::Held { .. }
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
-        | Fact::Governance(_) => Nature::Correction,
+        | Fact::Governance(_)
         | Fact::Corrected(_) => Nature::Correction,
         Fact::Removed { .. } | Fact::Witnessed { .. } => Nature::Removal,
         Fact::DomainDeclared(_)
@@ -231,7 +231,7 @@ fn corrections_kind(differing: &[&Fact]) -> ConflictKind {
             | Fact::SetAside { .. }
             | Fact::Removed { .. }
             | Fact::Witnessed { .. }
-            | Fact::Governance(_) => {}
+            | Fact::Governance(_)
             | Fact::Corrected(_) => {}
         }
     }

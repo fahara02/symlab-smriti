@@ -314,23 +314,18 @@ impl Encode for Fact {
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
             | Fact::Removed { .. } => encode_decision(self, out),
-            Fact::Governance(fact) => {
-                out.tag(tag::GOVERNANCE);
-                fact.encode(out);
-            }
-            Fact::Corrected(correction) => {
-                out.tag(tag::CORRECTED);
-                correction.encode(out);
-            }
-            Fact::PlaceDescribed(_) | Fact::DevicesGrouped(_) | Fact::Labelled(_) => {
-                encode_attribute(self, out);
-            }
+            Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_)
+            | Fact::Governance(_)
+            | Fact::Corrected(_) => encode_addition(self, out),
         }
     }
 }
 
-/// Writes a fact of attributes: a place's medium, a group of disks, a change of labels.
-fn encode_attribute(fact: &Fact, out: &mut Encoder) {
+/// Writes a fact added after the first facts: a place's medium, a group of disks, labels,
+/// governance, a correction.
+fn encode_addition(fact: &Fact, out: &mut Encoder) {
     match fact {
         Fact::PlaceDescribed(attributes) => {
             out.tag(tag::DESCRIBED);
@@ -344,6 +339,14 @@ fn encode_attribute(fact: &Fact, out: &mut Encoder) {
             out.tag(tag::LABELLED);
             change.encode(out);
         }
+        Fact::Governance(fact) => {
+            out.tag(tag::GOVERNANCE);
+            fact.encode(out);
+        }
+        Fact::Corrected(correction) => {
+            out.tag(tag::CORRECTED);
+            correction.encode(out);
+        }
         Fact::DomainDeclared(_)
         | Fact::PlaceDeclared(_)
         | Fact::Accepted { .. }
@@ -356,9 +359,7 @@ fn encode_attribute(fact: &Fact, out: &mut Encoder) {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. }
-        | Fact::Governance(_) => {}
-        | Fact::Corrected(_) => {}
+        | Fact::Removed { .. } => {}
     }
 }
 
