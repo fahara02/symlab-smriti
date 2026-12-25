@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use smriti_core::{
-    Answer, Archive, Command, Decision, Epoch, MergeInput, ObjectId, ObjectRecord, PlaceChange,
-    PlaceId, PlaceTable, Refused, Settings, Source, Step, TimeMs, Wish, WishAnswer, WishId,
-    WishKind,
+    Answer, Archive, Command, Decision, Epoch, GovernanceBook, LabelLookup, MergeInput, NoLabels,
+    ObjectId, ObjectRecord, PlaceChange, PlaceId, PlaceTable, Refused, Settings, Source, Step,
+    TimeMs, Wish, WishAnswer, WishId, WishKind,
 };
 use smriti_layout::LayoutError;
 use smriti_layout::adopted::{self, AdoptConfig, ForeignDigestChecker, Found};
@@ -66,6 +66,8 @@ pub(crate) struct Core {
     pub queue: VecDeque<Wish>,
     /// What happened.
     pub report: Report,
+    /// The governance book, folded from committed facts.
+    pub book: GovernanceBook,
     clock: Box<dyn HostClock>,
     last_ms: u64,
     next_deadline: Option<TimeMs>,
@@ -91,6 +93,11 @@ impl Core {
         self.take(step)
     }
 
+    /// The moment the next command would have, without taking it.
+    pub(crate) fn moment(&self) -> TimeMs {
+        TimeMs(self.clock.now_ms().max(self.last_ms))
+    }
+
     /// Gives a command the archive must take.
     fn expect_taken(&mut self, command: &Command, what: &'static str) -> Result<(), EngineError> {
         match self.step(command)? {
@@ -107,6 +114,7 @@ impl Core {
             return Err(EngineError::Fault(fault));
         }
         self.index.take_step(&step)?;
+        crate::governance::fold_book(&mut self.book, &step);
         for event in &step.events {
             self.report.note(&event.kind);
             self.pickup.note(&event.kind);
@@ -170,6 +178,8 @@ pub struct Engine {
     pub(crate) epoch: Epoch,
     home: PathBuf,
     offers_since_run: u64,
+    /// Where the labels of objects come from, for selectors of rules and holds.
+    pub(crate) labels: Box<dyn LabelLookup>,
 }
 
 impl Engine {
@@ -193,6 +203,7 @@ impl Engine {
             staged: BTreeMap::new(),
             queue: VecDeque::new(),
             report: Report::default(),
+            book: GovernanceBook::default(),
             clock,
             last_ms: now.0,
             next_deadline: None,
@@ -204,6 +215,7 @@ impl Engine {
             epoch,
             home: config.home.clone(),
             offers_since_run: 0,
+            labels: Box::new(NoLabels),
         };
         engine.start(step)?;
         Ok(engine)

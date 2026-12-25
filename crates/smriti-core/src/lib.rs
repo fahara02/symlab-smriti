@@ -99,6 +99,7 @@ pub use model::governance::certificate::{
 };
 pub use model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};
 pub use model::governance::limits::{APPROVERS_MAX, PLACES_MAX};
+pub use model::governance::media::{DeclaredMedia, MediaKind, PlaceMedia};
 pub use model::governance::object::ObjectGovernance;
 pub use model::governance::policy::{
     COPY_WISHES_MAX, CopiesWanted, LeavePlace, PlacementRule, PlacementTarget, Policy,
@@ -109,8 +110,8 @@ pub use model::governance::selector::{
     SelectorProblem,
 };
 pub use model::governance::words::{
-    CalendarMs, HOLD_NAME_BYTES_MAX, HoldName, MediaKind, PERSON_BYTES_MAX, PersonId,
-    REASON_BYTES_MAX, Reason, TextProblem,
+    CalendarMs, HOLD_NAME_BYTES_MAX, HoldName, PERSON_BYTES_MAX, PersonId, REASON_BYTES_MAX,
+    Reason, TextProblem,
 };
 pub use model::object::{CopyRecord, CopyState, ObjectRecord};
 pub use model::outcome::{Answer, Failure, Refused, WorkClass};

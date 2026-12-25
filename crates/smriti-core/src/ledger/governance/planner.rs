@@ -15,7 +15,7 @@ use crate::model::governance::fact::{GovernanceFact, HoldScope, RetentionSource}
 use crate::model::governance::limits::APPROVERS_MAX;
 use crate::model::governance::policy::{Policy, PolicyProblem};
 use crate::model::governance::selector::{LabelLookup, SelectorProblem};
-use crate::model::governance::words::{CalendarMs, HoldName, MediaKind, PersonId, Reason};
+use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 use crate::model::object::{CopyState, ObjectRecord};
 
 /// Where the planner reads object records: the index.
@@ -37,13 +37,6 @@ pub enum GovernanceCommand {
         by: PersonId,
         /// Why.
         reason: Reason,
-    },
-    /// Declare the medium a place is on.
-    DeclareMedia {
-        /// The place.
-        place: PlaceId,
-        /// Its medium.
-        media: MediaKind,
     },
     /// Set a named hold.
     SetHold {
@@ -76,6 +69,15 @@ pub enum GovernanceCommand {
         /// Who.
         by: PersonId,
     },
+    /// Allow, or forbid, removals that go on although a copy is unreachable.
+    SetUnreachableOverride {
+        /// True to allow.
+        allowed: bool,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
+    },
     /// Give every object with no retention end the one its first matching rule gives.
     ApplyRetentionPolicy,
     /// Remove: at the end of the retention, or to leave a place.
@@ -91,8 +93,6 @@ pub enum GovernError {
     Selector(SelectorProblem),
     /// No such object.
     UnknownObject(ObjectId),
-    /// No such place.
-    UnknownPlace(PlaceId),
     /// A hold of that name and scope is in force already.
     HoldExists(HoldName),
     /// No hold of that name and scope is in force.
@@ -101,6 +101,9 @@ pub enum GovernError {
     TooManyHolds,
     /// More approvers than `APPROVERS_MAX` in one removal.
     TooManyApprovers,
+    /// A removal asks to go on without unreachable copies, and the setting
+    /// `allow_unreachable_override` is false.
+    OverrideNotAllowed,
 }
 
 /// An object left out of a removal, and why.
@@ -193,13 +196,6 @@ impl Planner<'_> {
                     reason: reason.clone(),
                 });
             }
-            GovernanceCommand::DeclareMedia { place, media } => {
-                if self.base.table.place(*place).is_none() {
-                    return Err(GovernError::UnknownPlace(*place));
-                }
-                let (place, media) = (*place, *media);
-                self.add(GovernanceFact::MediaDeclared { place, media });
-            }
             GovernanceCommand::SetHold { .. } | GovernanceCommand::ReleaseHold { .. } => {
                 self.hold(command)?;
             }
@@ -215,6 +211,15 @@ impl Planner<'_> {
                     source,
                 });
             }
+            GovernanceCommand::SetUnreachableOverride {
+                allowed,
+                by,
+                reason,
+            } => self.add(GovernanceFact::OverrideSetting {
+                allowed: *allowed,
+                by: by.clone(),
+                reason: reason.clone(),
+            }),
             GovernanceCommand::ApplyRetentionPolicy => self.apply_retention(),
             GovernanceCommand::Remove(ask) => self.remove(ask)?,
         }
@@ -237,8 +242,8 @@ impl Planner<'_> {
                 reason,
             } => (false, name, scope, by, reason),
             GovernanceCommand::SetPolicy { .. }
-            | GovernanceCommand::DeclareMedia { .. }
             | GovernanceCommand::SetRetention { .. }
+            | GovernanceCommand::SetUnreachableOverride { .. }
             | GovernanceCommand::ApplyRetentionPolicy
             | GovernanceCommand::Remove(_) => return Ok(()),
         };
@@ -312,6 +317,9 @@ impl Planner<'_> {
     fn remove(&mut self, ask: &RemovalAsk) -> Result<(), GovernError> {
         if ask.approvers.len() > APPROVERS_MAX {
             return Err(GovernError::TooManyApprovers);
+        }
+        if ask.unreachable_override.is_some() && !self.out.book.allow_unreachable_override() {
+            return Err(GovernError::OverrideNotAllowed);
         }
         let object = ask.object;
         let Some(record) = self.record(object) else {

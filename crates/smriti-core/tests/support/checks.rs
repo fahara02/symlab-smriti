@@ -146,6 +146,9 @@ impl World {
     /// Guarantee 5: at the moment a place removes a copy, other intact copies stand on enough
     /// distinct devices, one at another site.
     pub fn check_removal(&self, index: usize, object: ObjectId) {
+        if self.governed.disposed.contains(&object) {
+            return;
+        }
         let removed = &self.stores[index].spot;
         let values = self.settings.values();
         let mut devices = BTreeSet::new();
@@ -246,6 +249,9 @@ impl World {
     }
 
     fn final_object(&self, object: ObjectId) {
+        if self.governed.disposed.contains(&object) {
+            return;
+        }
         let seed = self.cfg.seed;
         let values = self.settings.values();
         let now = self.host_now();

@@ -23,6 +23,7 @@ mod config;
 mod copies;
 mod engine;
 mod error;
+mod governance;
 mod home;
 mod ids;
 mod index;
@@ -35,6 +36,11 @@ pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
 pub use engine::Engine;
 pub use error::EngineError;
+pub use governance::certify::{
+    CertificateError, CertificateKey, KeyFileError, verify_certificate, verify_certificate_bytes,
+};
+pub use governance::rebuild::rebuild_governance;
+pub use governance::{GovernOutcome, GovernanceError};
 pub use ids::Sha256Chain;
 pub use index::Index;
 pub use journal::{JOURNAL_FOLDER, record_key};

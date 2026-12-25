@@ -1,5 +1,5 @@
 //! The small words of governance: a moment on the calendar, the ids of people, the names of
-//! holds, reasons, and the kinds of media a place is on. Every text has its limits, checked when
+//! holds and reasons. Every text has its limits, checked when
 //! it is made and again when it is read back, so a journal never carries one out of bounds.
 
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
@@ -122,58 +122,6 @@ checked_text!(
     true,
     REASON_BYTES_MAX
 );
-
-/// The kind of medium a place is on, as a person declares it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum MediaKind {
-    /// Spinning disks.
-    Spinning,
-    /// Solid-state storage.
-    Solid,
-    /// Tape.
-    Tape,
-    /// Optical discs.
-    Optical,
-    /// An object-store bucket.
-    Bucket,
-}
-
-impl MediaKind {
-    /// Every kind, in tag order.
-    pub const ALL: [MediaKind; 5] = [
-        MediaKind::Spinning,
-        MediaKind::Solid,
-        MediaKind::Tape,
-        MediaKind::Optical,
-        MediaKind::Bucket,
-    ];
-}
-
-impl Encode for MediaKind {
-    fn encode(&self, out: &mut Encoder) {
-        out.tag(match self {
-            MediaKind::Spinning => 0,
-            MediaKind::Solid => 1,
-            MediaKind::Tape => 2,
-            MediaKind::Optical => 3,
-            MediaKind::Bucket => 4,
-        });
-    }
-}
-
-impl Decode for MediaKind {
-    fn decode(input: &mut Decoder<'_>) -> Result<MediaKind, DecodeError> {
-        let at = input.position();
-        match input.tag()? {
-            0 => Ok(MediaKind::Spinning),
-            1 => Ok(MediaKind::Solid),
-            2 => Ok(MediaKind::Tape),
-            3 => Ok(MediaKind::Optical),
-            4 => Ok(MediaKind::Bucket),
-            _ => Err(DecodeError::BadTag { at }),
-        }
-    }
-}
 
 impl Encode for CalendarMs {
     fn encode(&self, out: &mut Encoder) {

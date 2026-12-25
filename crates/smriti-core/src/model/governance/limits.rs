@@ -32,7 +32,7 @@ impl GovernanceFact {
                 check_authorization(authorization)
             }
             GovernanceFact::CertificateIssued { certificate } => check_body(&certificate.body),
-            GovernanceFact::MediaDeclared { .. } | GovernanceFact::RetentionSet { .. } => Ok(()),
+            GovernanceFact::RetentionSet { .. } | GovernanceFact::OverrideSetting { .. } => Ok(()),
         }
     }
 }

@@ -9,8 +9,9 @@ use crate::base::units::DurationMs;
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::domain::DomainLevel;
+use crate::model::governance::media::MediaKind;
 use crate::model::governance::selector::{LabelSelector, SelectorProblem};
-use crate::model::governance::words::{CalendarMs, MediaKind};
+use crate::model::governance::words::CalendarMs;
 
 /// Rules of one policy at most.
 pub const RULES_MAX: usize = 64;

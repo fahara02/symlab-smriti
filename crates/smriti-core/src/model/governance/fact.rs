@@ -2,13 +2,13 @@
 //! authorizations and certificates. They travel inside `Fact::Governance`, under one tag of the
 //! journal, with sub-tags of their own that never change meaning.
 
-use crate::base::ids::{ObjectId, PlaceId};
+use crate::base::ids::ObjectId;
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::governance::certificate::{RemovalAuthorization, SignedCertificate};
 use crate::model::governance::policy::Policy;
 use crate::model::governance::selector::LabelSelector;
-use crate::model::governance::words::{CalendarMs, HoldName, MediaKind, PersonId, Reason};
+use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 
 /// What a hold covers: one object, or every object a selector matches.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -40,12 +40,15 @@ pub enum GovernanceFact {
         /// Why.
         reason: Reason,
     },
-    /// A person declared the medium a place is on.
-    MediaDeclared {
-        /// The place.
-        place: PlaceId,
-        /// Its medium.
-        media: MediaKind,
+    /// A person allowed, or forbade, removals that go on although a copy is unreachable. It
+    /// starts forbidden.
+    OverrideSetting {
+        /// True to allow.
+        allowed: bool,
+        /// Who.
+        by: PersonId,
+        /// Why.
+        reason: Reason,
     },
     /// A person set a named hold.
     HoldSet {
@@ -97,11 +100,11 @@ pub enum GovernanceFact {
 }
 
 impl GovernanceFact {
-    /// The object the fact is about; none for the policy, media and selector holds.
+    /// The object the fact is about; none for the policy and selector holds.
     #[must_use]
     pub fn object(&self) -> Option<ObjectId> {
         match self {
-            GovernanceFact::PolicySet { .. } | GovernanceFact::MediaDeclared { .. } => None,
+            GovernanceFact::PolicySet { .. } | GovernanceFact::OverrideSetting { .. } => None,
             GovernanceFact::HoldSet { scope, .. } | GovernanceFact::HoldReleased { scope, .. } => {
                 match scope {
                     HoldScope::Object(object) => Some(*object),
@@ -170,7 +173,7 @@ impl Decode for RetentionSource {
 /// Sub-tags of the governance facts. A sub-tag never changes meaning.
 mod tag {
     pub const POLICY: u8 = 0;
-    pub const MEDIA: u8 = 1;
+    pub const OVERRIDE: u8 = 1;
     pub const HOLD_SET: u8 = 2;
     pub const HOLD_RELEASED: u8 = 3;
     pub const RETENTION: u8 = 4;
@@ -194,10 +197,15 @@ impl Encode for GovernanceFact {
                 by.encode(out);
                 reason.encode(out);
             }
-            GovernanceFact::MediaDeclared { place, media } => {
-                out.tag(tag::MEDIA);
-                place.encode(out);
-                media.encode(out);
+            GovernanceFact::OverrideSetting {
+                allowed,
+                by,
+                reason,
+            } => {
+                out.tag(tag::OVERRIDE);
+                out.bool(*allowed);
+                by.encode(out);
+                reason.encode(out);
             }
             GovernanceFact::HoldSet { .. } | GovernanceFact::HoldReleased { .. } => {
                 encode_hold_fact(self, out);
@@ -227,7 +235,7 @@ fn encode_hold_fact(fact: &GovernanceFact, out: &mut Encoder) {
             at,
         } => (tag::HOLD_RELEASED, name, scope, by, reason, at),
         GovernanceFact::PolicySet { .. }
-        | GovernanceFact::MediaDeclared { .. }
+        | GovernanceFact::OverrideSetting { .. }
         | GovernanceFact::RetentionSet { .. }
         | GovernanceFact::RemovalAuthorized { .. }
         | GovernanceFact::CertificateIssued { .. } => return,
@@ -264,7 +272,7 @@ fn encode_object_fact(fact: &GovernanceFact, out: &mut Encoder) {
             certificate.encode(out);
         }
         GovernanceFact::PolicySet { .. }
-        | GovernanceFact::MediaDeclared { .. }
+        | GovernanceFact::OverrideSetting { .. }
         | GovernanceFact::HoldSet { .. }
         | GovernanceFact::HoldReleased { .. } => {}
     }
@@ -279,9 +287,10 @@ impl Decode for GovernanceFact {
                 by: PersonId::decode(input)?,
                 reason: Reason::decode(input)?,
             }),
-            tag::MEDIA => Ok(GovernanceFact::MediaDeclared {
-                place: PlaceId::decode(input)?,
-                media: MediaKind::decode(input)?,
+            tag::OVERRIDE => Ok(GovernanceFact::OverrideSetting {
+                allowed: input.bool()?,
+                by: PersonId::decode(input)?,
+                reason: Reason::decode(input)?,
             }),
             found @ (tag::HOLD_SET | tag::HOLD_RELEASED) => decode_hold(found, input),
             tag::RETENTION => Ok(GovernanceFact::RetentionSet {

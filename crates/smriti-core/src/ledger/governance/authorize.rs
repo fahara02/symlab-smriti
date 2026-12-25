@@ -206,11 +206,15 @@ fn leave(
     if place_away || (unreachable && ask.unreachable_override.is_none()) {
         return Err(LeftOutReason::CopyUnreachable);
     }
-    elsewhere(record, estate, want, place)?;
+    let mut reachable = record.clone();
+    reachable
+        .copies
+        .retain(|copy| estate.reachable.contains(&copy.place));
+    elsewhere(&reachable, estate, want, place)?;
     Ok((vec![place], Vec::new()))
 }
 
-/// The copies elsewhere leaving needs: distinct other devices (the rule's number, never below
+/// The copies elsewhere leaving needs, counted at reachable places only: distinct other devices (the rule's number, never below
 /// the floor), the floor's other sites, one offline, and the policy still met.
 fn elsewhere(
     record: &ObjectRecord,

@@ -4,6 +4,7 @@
 pub mod certificate;
 pub mod fact;
 pub mod limits;
+pub mod media;
 pub mod object;
 pub mod policy;
 pub mod selector;

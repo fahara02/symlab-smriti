@@ -11,20 +11,23 @@ use crate::base::units::{ByteCount, DurationMs, TimeMs};
 use crate::ledger::count::{RemovalRule, is_fresh};
 use crate::ledger::governance::book::GovernanceBook;
 use crate::model::domain::DomainLevel;
+use crate::model::governance::media::{MediaKind, PlaceMedia};
 use crate::model::governance::policy::{CopiesWanted, LeavePlace, Policy};
 use crate::model::governance::selector::Labels;
-use crate::model::governance::words::{CalendarMs, MediaKind};
+use crate::model::governance::words::CalendarMs;
 use crate::model::object::{CopyRecord, CopyState, ObjectRecord};
 use crate::model::places::PlaceTable;
 
 /// Everything a governance decision reads besides the object: the places, the book, which
 /// places are reachable, the home place, the moments, and guarantee 5's floor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct Estate<'a> {
     /// The declared places and domains.
     pub table: &'a PlaceTable,
     /// The governance book.
     pub book: &'a GovernanceBook,
+    /// The medium of each place and whether it is offline.
+    pub media: &'a dyn PlaceMedia,
     /// The places reachable now.
     pub reachable: &'a [PlaceId],
     /// The home place: off-site means at a site other than its.
@@ -115,7 +118,7 @@ pub fn nodes_on(
     without: Option<PlaceId>,
 ) -> u64 {
     let nodes: BTreeSet<DomainId> = fresh(record, estate, without)
-        .filter(|copy| media.is_none() || estate.book.media_of(copy.place) == media)
+        .filter(|copy| media.is_none_or(|kind| estate.media.media(copy.place) == kind))
         .filter_map(|copy| estate.table.node_at(copy.place, level))
         .collect();
     u64::try_from(nodes.len()).unwrap_or(u64::MAX)
@@ -129,12 +132,7 @@ pub fn offline_devices(
     without: Option<PlaceId>,
 ) -> u64 {
     let devices: BTreeSet<DomainId> = fresh(record, estate, without)
-        .filter(|copy| {
-            estate
-                .table
-                .place(copy.place)
-                .is_some_and(|place| place.offline_only)
-        })
+        .filter(|copy| estate.media.offline(copy.place))
         .filter_map(|copy| estate.table.node_at(copy.place, DomainLevel::Device))
         .collect();
     u64::try_from(devices.len()).unwrap_or(u64::MAX)
@@ -203,7 +201,8 @@ impl ThreeTwoOne {
         self.bytes = ByteCount(self.bytes.0.saturating_add(record.size.0));
         let devices = nodes_on(record, estate, (DomainLevel::Device, None), None);
         let media: BTreeSet<MediaKind> = fresh(record, estate, None)
-            .filter_map(|copy| estate.book.media_of(copy.place))
+            .map(|copy| estate.media.media(copy.place))
+            .filter(|kind| *kind != MediaKind::Unknown)
             .collect();
         let short_copies = devices < 3;
         let short_media = media.len() < 2;

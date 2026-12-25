@@ -53,7 +53,7 @@ impl ObjectGovernance {
             GovernanceFact::HoldSet { .. }
             | GovernanceFact::HoldReleased { .. }
             | GovernanceFact::PolicySet { .. }
-            | GovernanceFact::MediaDeclared { .. } => {}
+            | GovernanceFact::OverrideSetting { .. } => {}
         }
     }
 

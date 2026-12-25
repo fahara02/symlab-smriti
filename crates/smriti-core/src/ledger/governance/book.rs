@@ -1,18 +1,17 @@
 //! The governance book: the archive-wide part of governance, folded from the journal's
-//! governance facts. It holds the policy in force, the medium of each place and every named
+//! governance facts. It holds the policy in force and every named
 //! hold with who set it, why and when. An object's own part (its holds by name, retention,
 //! authorization, certificates) is in its record. Like the index, the book is a cache: the
 //! journal alone rebuilds it, byte for byte.
 
 use std::collections::BTreeMap;
 
-use crate::base::ids::PlaceId;
 use crate::encoding::writer::{Encode, Encoder};
 use crate::model::fact::Fact;
 use crate::model::governance::fact::{GovernanceFact, HoldScope};
 use crate::model::governance::policy::Policy;
 use crate::model::governance::selector::Labels;
-use crate::model::governance::words::{CalendarMs, HoldName, MediaKind, PersonId, Reason};
+use crate::model::governance::words::{CalendarMs, HoldName, PersonId, Reason};
 use crate::model::object::ObjectRecord;
 
 /// Named holds in the book at most; at capacity a new hold is refused.
@@ -42,8 +41,8 @@ pub struct HoldKey {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GovernanceBook {
     policy: Policy,
-    media: BTreeMap<PlaceId, MediaKind>,
     holds: BTreeMap<HoldKey, HoldInfo>,
+    allow_unreachable_override: bool,
 }
 
 impl GovernanceBook {
@@ -54,8 +53,8 @@ impl GovernanceBook {
         };
         match fact.as_ref() {
             GovernanceFact::PolicySet { policy, .. } => self.policy = policy.clone(),
-            GovernanceFact::MediaDeclared { place, media } => {
-                let _before = self.media.insert(*place, *media);
+            GovernanceFact::OverrideSetting { allowed, .. } => {
+                self.allow_unreachable_override = *allowed;
             }
             GovernanceFact::HoldSet { .. } => self.set_hold(fact),
             GovernanceFact::HoldReleased { name, scope, .. } => {
@@ -94,16 +93,17 @@ impl GovernanceBook {
         }
     }
 
+    /// True when a person allowed removals to go on although a copy is unreachable; false
+    /// (the safe side) until then.
+    #[must_use]
+    pub fn allow_unreachable_override(&self) -> bool {
+        self.allow_unreachable_override
+    }
+
     /// The policy in force.
     #[must_use]
     pub fn policy(&self) -> &Policy {
         &self.policy
-    }
-
-    /// The medium a place is on, if declared.
-    #[must_use]
-    pub fn media_of(&self, place: PlaceId) -> Option<MediaKind> {
-        self.media.get(&place).copied()
     }
 
     /// Every named hold, in order of name and scope.
@@ -145,11 +145,7 @@ impl GovernanceBook {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Encoder::new();
         self.policy.encode(&mut out);
-        out.u64(u64::try_from(self.media.len()).unwrap_or(u64::MAX));
-        for (place, media) in &self.media {
-            place.encode(&mut out);
-            media.encode(&mut out);
-        }
+        out.bool(self.allow_unreachable_override);
         out.u64(u64::try_from(self.holds.len()).unwrap_or(u64::MAX));
         for (key, info) in &self.holds {
             key.name.encode(&mut out);
