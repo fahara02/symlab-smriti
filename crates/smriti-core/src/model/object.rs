@@ -237,10 +237,10 @@ impl ObjectRecord {
 
     /// The damaged copy at `place` was moved aside.
     fn set_aside(&mut self, place: PlaceId) {
-        if let Some(copy) = self.copies.iter_mut().find(|copy| copy.place == place) {
-            if matches!(copy.state, CopyState::Damaged { .. }) {
-                copy.state = CopyState::SetAside;
-            }
+        if let Some(copy) = self.copies.iter_mut().find(|copy| copy.place == place)
+            && matches!(copy.state, CopyState::Damaged { .. })
+        {
+            copy.state = CopyState::SetAside;
         }
     }
 

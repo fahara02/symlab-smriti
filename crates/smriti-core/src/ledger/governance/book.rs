@@ -139,10 +139,10 @@ impl GovernanceBook {
     pub fn blocking_holds(&self, record: &ObjectRecord, labels: &Labels) -> Vec<HoldName> {
         let mut names: Vec<HoldName> = record.governance.holds.clone();
         for key in self.holds.keys() {
-            if let HoldScope::Selector(selector) = &key.scope {
-                if selector.matches(labels) {
-                    names.push(key.name.clone());
-                }
+            if let HoldScope::Selector(selector) = &key.scope
+                && selector.matches(labels)
+            {
+                names.push(key.name.clone());
             }
         }
         names.sort();

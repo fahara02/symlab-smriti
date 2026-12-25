@@ -160,7 +160,7 @@ fn digest_from_hex(text: &str) -> Option<Sha256Bytes> {
         return None;
     }
     let mut digest = [0_u8; 32];
-    for (slot, pair) in digest.iter_mut().zip(digits.chunks_exact(2)) {
+    for (slot, pair) in digest.iter_mut().zip(digits.as_chunks::<2>().0) {
         *slot = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(digest)

@@ -205,11 +205,11 @@ impl Planner<'_> {
     pub(super) fn add(&mut self, fact: GovernanceFact) {
         let wrapped = Fact::Governance(Box::new(fact.clone()));
         self.out.book.apply(&wrapped);
-        if let Some(object) = fact.object() {
-            if let Some(mut record) = self.record(object) {
-                record.apply(&wrapped);
-                let _before = self.out.changed.insert(object, record);
-            }
+        if let Some(object) = fact.object()
+            && let Some(mut record) = self.record(object)
+        {
+            record.apply(&wrapped);
+            let _before = self.out.changed.insert(object, record);
         }
         self.out.facts.push(fact);
     }

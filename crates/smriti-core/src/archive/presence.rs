@@ -68,11 +68,11 @@ pub fn holds_unknown(st: &mut Stepper<'_>, place: PlaceId) {
         let Some(mut entry) = st.state.window.remove(object) else {
             continue;
         };
-        if forget_holds_at(&mut entry, place) {
-            if let Action::Remove { wish, .. } = entry.action {
-                st.forget(wish);
-                entry.action = Action::Idle;
-            }
+        if forget_holds_at(&mut entry, place)
+            && let Action::Remove { wish, .. } = entry.action
+        {
+            st.forget(wish);
+            entry.action = Action::Idle;
         }
         st.state.window.insert(object, entry);
     }

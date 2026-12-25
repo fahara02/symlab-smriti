@@ -117,7 +117,7 @@ fn parse_key_text(text: &str) -> Result<[u8; 32], PlaceError> {
         return Err(seal(SealFault::KeyMalformed));
     }
     let mut bytes = [0_u8; 32];
-    for (slot, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
+    for (slot, pair) in bytes.iter_mut().zip(digits.as_chunks::<2>().0) {
         let pair = std::str::from_utf8(pair).map_err(|_bad| seal(SealFault::KeyMalformed))?;
         *slot = u8::from_str_radix(pair, 16).map_err(|_bad| seal(SealFault::KeyMalformed))?;
     }

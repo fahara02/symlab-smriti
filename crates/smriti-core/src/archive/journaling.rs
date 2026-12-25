@@ -45,10 +45,10 @@ fn advance_places(st: &mut Stepper<'_>, flight: &Flight) {
         .map_or(RecordNo(0), |link| link.number);
     let number = flight.sealed.record.number;
     for place in &flight.acks {
-        if let Some(presence) = st.state.presence.get_mut(place) {
-            if presence.journal_through == before {
-                presence.journal_through = number;
-            }
+        if let Some(presence) = st.state.presence.get_mut(place)
+            && presence.journal_through == before
+        {
+            presence.journal_through = number;
         }
     }
 }
