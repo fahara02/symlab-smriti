@@ -115,7 +115,9 @@ in [docs/cifs.md](docs/cifs.md).
 chosen), restored from every place into a scratch folder and verified by SHA-256, with a record
 of objects, places, results, times and the journal's head, signed with ed25519 and kept beside
 the journal at every place. `verify_drill` checks a record offline and recomputes each place's
-"proved restorable" verdict from its results.
+"proved restorable" verdict from its results. `Engine::rebuild_drill` makes the whole index
+again from the places alone into an empty home, as a new machine would, times each phase and
+records, signed, whether it equals the live index byte for byte.
 
 ## Building
 

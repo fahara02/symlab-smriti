@@ -10,7 +10,7 @@ use smriti_store::{PlaceId, to_hex};
 
 use super::key::{DrillKey, parse_hex32, verifying};
 use super::{DrillFailure, DrillRecord, DrillResult, JournalHead, Outcome, PlaceVerdict};
-use super::{Selection, Verdict, verdicts};
+use super::{RebuildMatch, RebuildReport, Selection, Verdict, verdicts};
 
 /// The first line of every drill record.
 pub const DRILL_RECORD_HEADER: &str = "smriti-drill-record 1";
@@ -69,6 +69,13 @@ fn body_text(record: &DrillRecord) -> String {
             result.elapsed_ms
         ));
     }
+    text.push_str(&tail_text(record));
+    text
+}
+
+/// The verdict lines and the rebuild line.
+fn tail_text(record: &DrillRecord) -> String {
+    let mut text = String::new();
     for verdict in &record.verdicts {
         text.push_str(&format!(
             "verdict {} {} {} {}\n",
@@ -78,7 +85,47 @@ fn body_text(record: &DrillRecord) -> String {
             verdict.failed
         ));
     }
+    if let Some(rebuild) = &record.rebuild {
+        text.push_str(&format!(
+            "rebuild {} {} {} {} {} {}\n",
+            rebuild.merge_ms,
+            rebuild.index_ms,
+            rebuild.verify_ms,
+            rebuild.objects,
+            rebuild.index_bytes,
+            match_word(rebuild.matched)
+        ));
+    }
     text
+}
+
+fn match_word(matched: RebuildMatch) -> &'static str {
+    match matched {
+        RebuildMatch::Matched => "matched",
+        RebuildMatch::Differs => "differs",
+        RebuildMatch::NoLiveIndex => "no-live-index",
+    }
+}
+
+fn parse_rebuild(fields: &[&str]) -> Option<RebuildReport> {
+    let [merge, index, verify, objects, bytes, matched] = fields else {
+        return None;
+    };
+    let matched = [
+        RebuildMatch::Matched,
+        RebuildMatch::Differs,
+        RebuildMatch::NoLiveIndex,
+    ]
+    .into_iter()
+    .find(|candidate| match_word(*candidate) == *matched)?;
+    Some(RebuildReport {
+        merge_ms: merge.parse().ok()?,
+        index_ms: index.parse().ok()?,
+        verify_ms: verify.parse().ok()?,
+        objects: objects.parse().ok()?,
+        index_bytes: bytes.parse().ok()?,
+        matched,
+    })
 }
 
 fn outcome_word(outcome: Outcome) -> &'static str {
@@ -179,6 +226,7 @@ fn empty_record() -> DrillRecord {
         places: Vec::new(),
         results: Vec::new(),
         verdicts: Vec::new(),
+        rebuild: None,
     }
 }
 
@@ -210,6 +258,7 @@ fn parse_line(record: &mut DrillRecord, line: &str) -> Option<()> {
         "place" => record.places.push(PlaceId::from_hex(rest)?),
         "result" => record.results.push(parse_result(&fields)?),
         "verdict" => record.verdicts.push(parse_verdict(&fields)?),
+        "rebuild" => record.rebuild = Some(parse_rebuild(&fields)?),
         _unknown => return None,
     }
     Some(())

@@ -6,6 +6,7 @@
 
 mod hook;
 mod key;
+mod rebuild;
 mod record;
 mod sample;
 
@@ -20,6 +21,7 @@ use crate::clock::HostClock;
 
 pub use hook::{DRILL_FOLDER, DrillRequest, SignedDrill, read_drill_records};
 pub use key::{DRILL_KEY_HEADER, DrillKey, DrillKeyError};
+pub use rebuild::{REBUILT_INDEX_FILE, RebuildMatch, RebuildReport};
 pub use record::{DRILL_RECORD_HEADER, DrillVerifyError, sign_record, verify_drill};
 pub use sample::{Selection, sample, score};
 
@@ -125,6 +127,8 @@ pub struct DrillRecord {
     pub results: Vec<DrillResult>,
     /// One verdict per place.
     pub verdicts: Vec<PlaceVerdict>,
+    /// What a rebuild drill measured; `None` for a restore drill.
+    pub rebuild: Option<RebuildReport>,
 }
 
 /// How a drill is run.
@@ -169,6 +173,7 @@ pub fn run_drill(plan: &DrillPlan<'_>, candidates: impl Iterator<Item = ObjectId
         places,
         results,
         verdicts,
+        rebuild: None,
     }
 }
 

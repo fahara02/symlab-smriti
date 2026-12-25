@@ -72,16 +72,25 @@ impl Engine {
         let candidates = self.core.index.objects().map(layout_object);
         let record = run_drill(&plan, candidates);
         let bytes = sign_record(&record, request.key);
-        let key =
-            record_key(&record, &bytes).map_err(|problem| EngineError::Journal(problem.into()))?;
-        for spot in &self.spots {
-            keep(&spot.folder, &key, &bytes).map_err(|error| EngineError::Place {
-                place: spot.spec.id,
-                error,
-            })?;
-        }
+        let key = keep_everywhere(self, &record, &bytes)?;
         Ok(SignedDrill { record, bytes, key })
     }
+}
+
+/// Keeps the signed record at every place of the engine; answers its key.
+pub(super) fn keep_everywhere(
+    engine: &Engine,
+    record: &DrillRecord,
+    bytes: &[u8],
+) -> Result<Key, EngineError> {
+    let key = record_key(record, bytes).map_err(|problem| EngineError::Journal(problem.into()))?;
+    for spot in &engine.spots {
+        keep(&spot.folder, &key, bytes).map_err(|error| EngineError::Place {
+            place: spot.spec.id,
+            error,
+        })?;
+    }
+    Ok(key)
 }
 
 fn record_key(record: &DrillRecord, bytes: &[u8]) -> Result<Key, smriti_store::KeyProblem> {
