@@ -37,7 +37,13 @@ talks to.
   most 1,024 bytes, at most 64 labels.
 - **Person**: a string of 1 to 128 bytes naming who acts, as the host knows them (an account
   id). The daemon records it; it does not check it.
-- **Lists** are always in a stated, deterministic order (given per endpoint).
+- **Lists** are always in a stated, deterministic order (given per endpoint). A paged list
+  answers `next`, an opaque cursor string (or null at the end); the host passes it back as
+  `after` unchanged and never builds or reads one. A cursor stays valid across restarts of the
+  daemon.
+- **Every command** takes an optional `person` besides its own fields (required where the
+  table says so). It is written into every event the command causes, with the command's
+  idempotency key, so an audit trail is a plain read of the event stream.
 
 ### Commands
 
@@ -90,10 +96,25 @@ B = built in 1.0.0. R = reserved: answers `501 not_built` in 1.0.0.
 
 | | Method and path | Request | Result |
 |---|---|---|---|
-| B | `GET /v1/status` | | `api_version` (`"1"`), `daemon_version`, `stream` (the event stream's id, a UUID), `last_seq`, `oldest_seq`, `state` (`running` \| `paused`), `epoch` (this run's number), `places` (sorted by place id: `place`, `attached`), `counts` (`objects`, `offered`, `accepted`, `already_accepted`, `not_accepted`, `receipts`, `committed`, `replayed`, `failures`), `jobs` (`queued`, `running`), `features` (each feature name below to `true`/`false`) |
-| B | `POST /v1/query` | `objects`: list of object ids (at most 1,000) | `records`: one per id asked, in the order asked: `object`, `found` (bool), and when found `size`, `derived_from` (id or null), `withdrawn`, `held`, `copies` (sorted by place id: `place`, `state` (`verified` \| `damaged` \| `missing` \| `set_aside` \| `removed`), `at_ms` or null), `approvals` (sorted place ids) |
-| B | `GET /v1/objects?after=<object id>&limit=<n>` | `after` optional, `limit` 1..1000 (default 100) | `objects`: ids in ascending order after `after`; `next` (the last id, or null at the end) |
+| B | `GET /v1/status` | | `api_version` (`"1"`), `daemon_version`, `stream` (the event stream's id, a UUID), `last_seq`, `oldest_seq`, `state` (`running` \| `paused`), `epoch` (this run's number), `places` (sorted by place id: `place`, `attached`), `counts` (`objects`, `offered`, `accepted`, `already_accepted`, `not_accepted`, `receipts`, `committed`, `replayed`, `failures`), `protection` (below), `jobs` (`queued`, `running`), `features` (each feature name below to `true`/`false`) |
+| B | `POST /v1/query` | `objects`: list of object ids (at most 1,000) | `records`: one per id asked, in the order asked: `object`, `found` (bool), and when found `size`, `derived_from` (id or null), `withdrawn`, `held`, `valid_copies` (the count the archive uses), `target` (copies wanted), `copies` (sorted by place id: `place`, `state` (`verified` \| `damaged` \| `missing` \| `set_aside` \| `removed`), `checked_ms` (the moment of the read the state comes from, or null), `counts` (bool, below)), `holds` (count of open holds), `approvals` (sorted place ids) |
+| B | `GET /v1/objects?state=<s>&after=<cursor>&limit=<n>` | `state` optional: `all` (default), `below_target`, `damaged` (at least one damaged or missing copy), `held`, `oldest_check`; `limit` 1..1000 (default 100) | `objects`: object ids; `next`. Order: ascending object id, except `oldest_check`: by the oldest `checked_ms` among the object's live copies, oldest first (never checked first), then object id |
+| R | `GET /v1/objects?label=<key>:<value>` | combined with `state` | feature `query_labels` |
 | R | `POST /v1/query` with `labels` or `where` | `labels`: labels every object must carry; `where`: reserved expression | as above; feature `query_labels` |
+| R | `POST /v1/query/at_risk` | `domain` (a site, device or volume node number), `after`, `limit` | `objects` (count), `bytes`, `ids` (paged, ascending), `next`: the objects that would fall below target if that node failed. Feature `at_risk` |
+
+**`counts` of a copy** is the archive's own rule (guarantee 4), so a host never derives it: the
+copy is verified, its check is younger than its place's `check_age_days`, its place is declared
+in the tree of what fails together, and it is the first such copy (lowest place id) on its node
+at the counting level (`device` by default). Two copies on one device: one counts.
+`valid_copies` is the number of copies whose `counts` is true.
+
+**`protection` in status** (the 3-2-1 picture), each an object `{objects, bytes}`:
+`meeting_target` (valid copies >= target), `below_target`, `offline_copy` (at least one counted
+copy at an offline place), `media_kinds_2` (counted copies on at least two media kinds),
+`all_three` (meeting target and offline copy and two media kinds). `target` is the archive's
+copies target. In 1.0.0 `media_kinds_2` and `all_three` are null (media kinds come with feature
+`media`); the others are built.
 
 ### 3.2 Taking objects in
 
@@ -112,6 +133,7 @@ journaled. In 1.0.0 labels are checked and recorded in the event `object.offered
 
 | | Method and path | Request | Result |
 |---|---|---|---|
+| B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `disk`, `ssd`, `tape`, `optical`, `removable`, `object_store`, `other`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
 | B | `POST /v1/places/attach` | `place` | `place`, `attached: true` |
 | B | `POST /v1/places/detach` | `place` | `place`, `attached: false`. Its copies are away, never missing. |
 | R | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
@@ -124,13 +146,17 @@ A place the daemon was not opened with gets `404 unknown_place`.
 
 | | Method and path | Request | Result |
 |---|---|---|---|
-| B | `POST /v1/holds/set` | `object`, `person`, `reason` (1..1,024 bytes) | `object`, `held: true` |
-| B | `POST /v1/holds/release` | `object`, `person`, `reason` | `object`, `held: false` |
+| B | `POST /v1/holds/set` | `object`, `person` (required), `reason` (1..1,024 bytes), `kind` (a free string, 1..64 bytes, e.g. `legal`, `review`), optional `until_ms` | the hold: `hold` (an integer, never reused), `object`, `kind`, `reason`, `person`, `set_ms`, `until_ms` or null |
+| B | `POST /v1/holds/release` | `hold`, `person` (required), `reason` | the hold, with `released_ms`. The object stays held while any other hold on it is open. |
+| B | `GET /v1/holds?object=<id>&after=<cursor>&limit=<n>` | `object` optional | `holds` (open ones, ascending `hold`), `next` |
 | B | `POST /v1/removals/approve` | `object`, `place`, `approvers` (list of persons, at least one), `reason` | `object`, `place`, `approved: true`. The removal runs only with proof (two other checked copies on different devices, one at another site, held); approval alone removes nothing. |
 | R | `POST /v1/removals/approve` with `approvers_required` > 1 | | feature `approvals_n` |
 | R | `GET /v1/removals/{object}/certificate?place=` | | a signed record of the removal. Feature `removal_certificates` |
 | R | `POST /v1/corrections` | `object`, `derived_from` or `withdraw: true`, `person`, `reason` | feature `corrections` |
 | R | `GET /v1/head` | | the journal head anchor: `number`, `hash`, `signed`. Feature `head_anchor` |
+
+A hold is kept until released. In 1.0.0 `until_ms` is recorded and shown, and a hold whose
+`until_ms` has passed is still open until released; automatic release is feature `retention`.
 
 In 1.0.0 the person, approvers and reason are recorded in the event stream and the daemon's
 kept answers; the archive's journal records the decision itself. They move into the journal
@@ -148,13 +174,22 @@ A job is long work done in the background, in the order queued.
 | B | `POST /v1/jobs/cancel` | `job` | the job, `state: cancelled` (or its final state if it had ended: then `409 job_finished`) |
 | R | `POST /v1/jobs/settings` | `job`, `priority`, `window` (daily start and end), `bandwidth_bytes_per_s` | features `job_priorities`, `job_windows`, `bandwidth_cap` |
 
-A job: `job` (an integer, ascending, never reused), `kind` (`fetch` \| `adopt`), `state`,
-`created_ms`, `finished_ms` or null, `progress` (`done`, `total` or null), `counts` (`sent`,
-`refused`, `failed`), and `items` (in the order given; for adopt, in the walk's order, at most
+A job: `job` (an integer, ascending, never reused), `kind`, `state`, `priority` (`person` \|
+`new` \| `repair` \| `check` \| `sync`; in 1.0.0 fixed by kind: fetch is `person`, adopt is
+`new`), `created_ms`, `started_ms` and `finished_ms` (or null), `resumed_after_restart` (bool:
+the daemon restarted while the job was queued or running, and took it up again), `progress`
+(`done` and `total` items, `bytes_done`, `bytes_total` (or null while unknown, as during an
+adopt's walk), `rate_bps` (bytes per second measured over the job's running time so far, or
+null before any byte), `eta_ms` (or null when unknown)), `counts` (`sent`, `refused`,
+`failed`), and `items` (in the order given; for adopt, in the walk's order, at most
 the last 10,000 kept): `object`, `destination` (fetch) or `path` (adopt), `result` (`pending`
 \| `sent` \| `refused` \| `failed` for fetch; `accepted` \| `already_accepted` \|
 `not_accepted` \| `held_back` \| `failed` for adopt), `reason` (a code from the table below, or
 null), `attempts`.
+
+Job kinds, a closed set: `fetch` (B), `adopt` (B), `copy` (to a place or volume), `check`
+(read back a set), `repair`, `view_build`, `drill`, `import`, `removal`, `sync` (all R; a
+request that would make one answers `not_built`).
 
 Job states: `queued` → `running` → one of `done` (every item sent or accepted), `partly_failed`
 (at least one item refused or failed, at least one done), `failed` (no item done),
@@ -173,6 +208,14 @@ fails. Item reasons:
 | `no_reachable_copy` | failed | No verified copy at an attached place. |
 | `digest_mismatch` | failed | The bytes read did not hash to the object id. |
 | `io` | failed | Reading or writing failed. |
+
+**Cancel keeps what is finished**: cancelling stops a job between two items. Every item
+already finished stays as it is (a fetched file stays at its destination, an accepted object
+stays accepted); the item in hand is either finished or left with nothing written (a partial
+destination file is removed). Nothing is half-done. A job that was queued or running when the
+daemon stopped is taken up again at its start: items already finished are found as such (a
+destination holding the object's exact bytes counts as `sent`; an object already accepted as
+`already_accepted`), and the job carries `resumed_after_restart: true`.
 
 A refused item is final at once. A failed item is tried again at most twice more (three
 attempts in all), then is final. A job never retries forever: once every item is final the job
@@ -294,25 +337,33 @@ Events, `id:` being the seq, honouring `Last-Event-ID`.
 { "seq": 42, "at_ms": 1798200000000, "kind": "object.accepted", "data": { "object": "…", "copies": 2 } }
 ```
 
-`kind` is a stable string; a host ignores kinds it does not know. Kinds in 1.0.0:
+`kind` is a stable string from the closed set below; new kinds come only with new features,
+and a host ignores kinds it does not know. Every event caused by a command carries, in `data`,
+`idempotency_key` and `person` (null when the command gave none); events of the daemon's own
+background work carry neither.
 
-| Kind | `data` |
-|---|---|
-| `daemon.started` | `epoch`, `daemon_version` |
-| `daemon.paused`, `daemon.resumed` | `person`, `reason` |
-| `object.offered` | `object`, `path`, `labels`, `idempotency_key` |
-| `object.accepted`, `object.already_accepted`, `object.not_accepted` | `object`, `copies` (count of verified copies) |
-| `place.attached`, `place.detached` | `place` |
-| `hold.set`, `hold.released` | `object`, `person`, `reason` |
-| `removal.approved` | `object`, `place`, `approvers`, `reason` |
-| `job.queued`, `job.started` | `job`, `kind` |
-| `job.item` | `job`, `index`, `object`, `result`, `reason` |
-| `job.finished` | `job`, `state`, `counts` |
-| `archive.counts` | the `counts` of status, written when they change after background work |
-
-Reserved kinds (written once their features are built): `copy.verified`, `copy.damaged`,
-`copy.missing`, `copy.removed`, `conflict.opened`, `conflict.resolved`, `volume.recognized`,
-`policy.applied`, `drill.finished`.
+| Kind | Built | `data` (besides `idempotency_key`, `person`) |
+|---|---|---|
+| `daemon.started` | B | `epoch`, `daemon_version`, `stream` |
+| `daemon.paused`, `daemon.resumed` | B | `reason` |
+| `object.offered` | B | `object`, `path`, `labels` |
+| `object.accepted`, `object.already_accepted`, `object.not_accepted` | B | `object`, `valid_copies`, `job` (for adopt; else null) |
+| `place.attached`, `place.detached` | B | `place` |
+| `hold.set` | B | `hold`, `object`, `kind`, `reason`, `until_ms` |
+| `hold.released` | B | `hold`, `object`, `reason` |
+| `removal.approved` | B | `object`, `place`, `approvers`, `reason` |
+| `job.queued` | B | `job`, `kind`, `items` (count) |
+| `job.started` | B | `job`, `kind`, `resumed_after_restart` |
+| `job.item` | B | `job`, `index`, `object`, `destination` or `path`, `result`, `reason` |
+| `job.cancelled` | B | `job` |
+| `job.finished` | B | `job`, `state`, `counts` |
+| `archive.counts` | B | the `counts` of status, written when they change after background work |
+| `copy.verified`, `copy.damaged`, `copy.missing`, `copy.removed` | R | `object`, `place`, `checked_ms` |
+| `conflict.opened`, `conflict.resolved` | R | `conflict`, `kind`, `choice` |
+| `volume.recognized`, `volume.unknown` | R | `place` or `path` |
+| `policy.applied` | R | `policy`, `dry_run` |
+| `drill.finished` | R | `job`, `record` |
+| `correction.made` | R | `object`, `field`, `reason` |
 
 ## 6 Features
 
@@ -321,10 +372,10 @@ Reserved kinds (written once their features are built): `copy.verified`, `copy.d
 | Feature | 1.0.0 |
 |---|---|
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
-| `labels`, `query_labels`, `conflicts`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_progress`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `places_list`, `protection`, `holds_list`, `job_progress` | built |
+| `labels`, `media`, `at_risk`, `query_labels`, `conflicts`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
-`job_progress` (R) adds byte counts and rates to `progress`; `done` and `total` item counts are
-built.
+For `adopt`, `progress.total` and `bytes_total` stay null while the tree is walked.
 
 ## 7 A host's loop
 
