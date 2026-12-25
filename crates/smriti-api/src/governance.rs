@@ -6,8 +6,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use smriti_core::{
-    CalendarMs, GovernanceCommand, LeftOutReason, PersonId, PersonOverride, Policy, Reason,
-    RemovalAsk, RemovalCause,
+    CalendarMs, GovernError, GovernanceCommand, LeftOutReason, PersonId, PersonOverride, Policy,
+    Reason, RemovalAsk, RemovalCause,
 };
 use smriti_engine::{GovernOutcome, GovernanceError};
 
@@ -61,6 +61,15 @@ struct CancelBody {
     object: String,
     person: String,
     reason: String,
+}
+
+#[derive(Deserialize)]
+struct RetentionBody {
+    object: String,
+    until_ms: u64,
+    person: String,
+    #[serde(default)]
+    dry_run: bool,
 }
 
 #[derive(Deserialize)]
@@ -129,6 +138,8 @@ impl Worker {
             Governed::Request(body) => self.request_removal(body, meta),
             Governed::Cancel(body) => self.cancel_removal(body, meta),
             Governed::PurgeDue(_) => self.purge_due(meta),
+            Governed::Retention(body) => self.set_retention(body, meta),
+            Governed::Due(today) => self.due(today),
         }
     }
 
@@ -158,6 +169,14 @@ impl Worker {
 
     fn governance_error(&mut self, error: GovernanceError) -> ApiError {
         match error {
+            GovernanceError::Plan(GovernError::OverrideNotAllowed) => ApiError::new(
+                Code::OverrideNotAllowed,
+                "the unreachable override is not allowed by the policy",
+            ),
+            GovernanceError::Plan(GovernError::Policy(problem)) => {
+                ApiError::new(Code::PolicyInvalid, format!("policy invalid: {problem:?}"))
+                    .with(json!({ "problem": format!("{problem:?}") }))
+            }
             GovernanceError::Plan(problem) => {
                 ApiError::new(Code::BadRequest, format!("governance refused: {problem:?}"))
                     .with(json!({ "problem": format!("{problem:?}") }))
@@ -251,6 +270,32 @@ impl Worker {
 
     pub(crate) fn purge_due(&mut self, meta: &Meta) -> Result<Value, ApiError> {
         self.govern(&[GovernanceCommand::PurgeDue], Some("removal.purged"), meta)
+    }
+
+    pub(crate) fn set_retention(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
+        let body: RetentionBody = parse(body)?;
+        let object = object_field(&body.object, "object")?;
+        let command = GovernanceCommand::SetRetention {
+            object,
+            until: CalendarMs(body.until_ms),
+            by: person(&body.person)?,
+        };
+        self.govern(&[command], (!body.dry_run).then_some("retention.set"), meta)
+    }
+
+    /// Objects whose retention has ended by `today` (the daemon's clock when none).
+    pub(crate) fn due(&mut self, today: Option<u64>) -> Result<Value, ApiError> {
+        let today = CalendarMs(today.unwrap_or_else(now_ms));
+        let engine = self.engine_for_change()?;
+        let rows: Vec<Value> = engine
+            .due(today)
+            .iter()
+            .map(|row| {
+                json!({ "until_ms": row.until.0, "object": object_text(row.object),
+                    "held": row.held, "authorized": row.authorized })
+            })
+            .collect();
+        Ok(json!({ "rows": rows }))
     }
 
     pub(crate) fn allow_unreachable(

@@ -356,10 +356,10 @@ passes its own.
 | B | `POST /v1/policy/unreachable_override` | `allowed` (bool), `person`, `reason` | an outcome | `policy` |
 | B | `POST /v1/removals/cancel` | `object`, `person`, `reason` | an outcome: the authorized removal waiting in the holding area is cancelled | `approvals_n` |
 | B | `POST /v1/removals/purge_due` | | an outcome: removals whose wait in the holding area has ended are purged, their proof checked again now | `approvals_n` |
-| R | `POST /v1/retention/set` | `object`, `until_ms`, `person`, `dry_run` | an outcome | `retention` |
+| B | `POST /v1/retention/set` | `object`, `until_ms`, `person`, `dry_run` | an outcome | `retention` |
 | R | `POST /v1/retention/apply` | `person`, `dry_run` (sets each object's retention end from the first matching rule) | an outcome | `retention` |
 | B | `POST /v1/removals/request` | `object`, `cause` (`{ "kind": "end_of_retention" }` or `{ "kind": "leave_place", "place": <id> }`), `approvers` (persons, distinct, at least the policy's `approvers_min`), optional `unreachable_override` (`{person, reason}`: go on although some copies are unreachable; they are left and listed; allowed only while `features.allow_unreachable_override` is true, else `409 override_not_allowed`), `dry_run` | an outcome | `approvals_n` |
-| R | `GET /v1/due?today_ms=&after=<cursor>&limit=` | | `rows`: `{until_ms, object, held, authorized}`, by `until_ms` then object; `next` | `due_list` |
+| B | `GET /v1/due?today_ms=` | | `rows`: `{until_ms, object, held, authorized}`, by `until_ms` then object (paging with `after` and `limit` comes later) | `due_list` |
 | R | `POST /v1/certificates/issue` | `person` | `certificates`: those issued for removals finished since the last issue | `removal_certificates` |
 | R | `GET /v1/certificates?object=<id>` | | `certificates` of the object, oldest first | `removal_certificates` |
 | R | `POST /v1/certificates/verify` | `certificate` (base64 of its bytes), optional `trusted_key` (64 hex) | `valid: true` and the certificate, or an error below; needs no archive | `removal_certificates` |
@@ -572,8 +572,8 @@ background work carry neither.
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
 | `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts`, `config` | built |
 | `media`, `volumes`, `corrections` | built |
-| `policy`, `approvals_n` | built |
-| `labels`, `at_risk`, `query_labels`, `places_s3`, `places_http`, `encryption`, `retention`, `due_list`, `removal_certificates`, `decision_audit`, `head_anchor`, `views`, `share_lock`, `places_live`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `policy`, `approvals_n`, `retention`, `due_list` | built |
+| `labels`, `at_risk`, `query_labels`, `places_s3`, `places_http`, `encryption`, `removal_certificates`, `decision_audit`, `head_anchor`, `views`, `share_lock`, `places_live`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
 `features.allow_unreachable_override` is a setting, not a feature: true only when the operator
 allows a removal to go on with unreachable copies (default false).

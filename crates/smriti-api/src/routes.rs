@@ -36,12 +36,10 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("GET", "/v1/head", "head_anchor"),
     ("POST", "/v1/jobs/settings", "job_priorities"),
     ("POST", "/v1/drill", "drill"),
-    ("POST", "/v1/retention/set", "retention"),
     ("POST", "/v1/retention/apply", "retention"),
     ("POST", "/v1/certificates/issue", "removal_certificates"),
     ("GET", "/v1/certificates", "removal_certificates"),
     ("POST", "/v1/certificates/verify", "removal_certificates"),
-    ("GET", "/v1/due", "due_list"),
     ("POST", "/v1/views", "views"),
     ("POST", "/v1/share-lock", "share_lock"),
     ("GET", "/v1/health", "health_gate"),
@@ -100,6 +98,9 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/removals/purge_due", |body| {
         Command::Governed(Governed::PurgeDue(body))
     }),
+    ("/v1/retention/set", |body| {
+        Command::Governed(Governed::Retention(body))
+    }),
     ("/v1/conflicts/resolve", Command::ConflictResolve),
 ];
 
@@ -115,6 +116,7 @@ const READS: &[&str] = &[
     "/v1/config",
     "/v1/volumes/custody",
     "/v1/policy",
+    "/v1/due",
 ];
 
 /// The answer to one request.
@@ -169,6 +171,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
             Meta::default(),
         ),
         "/v1/volumes/custody" => custody(sender, request),
+        "/v1/due" => due(sender, request),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
@@ -196,6 +199,16 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
             None => Err(ApiError::new(Code::NotFound, "no such endpoint")),
         },
     }
+}
+
+/// `GET /v1/due?today_ms=`.
+fn due(sender: &Sender<Msg>, request: &Request) -> Result<Value, ApiError> {
+    let today = request.query("today_ms").and_then(|text| text.parse().ok());
+    call(
+        sender,
+        Command::Governed(Governed::Due(today)),
+        Meta::default(),
+    )
 }
 
 /// `GET /v1/volumes/custody?place=`.

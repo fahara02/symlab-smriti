@@ -102,6 +102,10 @@ pub enum Governed {
     Cancel(Value),
     /// `POST /v1/removals/purge_due` (its body is ignored).
     PurgeDue(Value),
+    /// `POST /v1/retention/set`.
+    Retention(Value),
+    /// `GET /v1/due?today_ms=`.
+    Due(Option<u64>),
 }
 
 /// What a request asks of the worker.

@@ -787,10 +787,7 @@ fn p12_each_wrong_removal_is_refused_with_its_own_reason() {
         "{plain}"
     );
     assert_eq!(reason(&d), "copy_unreachable", "(d): {d}");
-    assert_eq!(
-        e["error"]["details"]["problem"], "OverrideNotAllowed",
-        "(e): {e}"
-    );
+    assert_eq!(e["error"]["code"], "override_not_allowed", "(e): {e}");
     assert_eq!(reason(&f), "held", "(f): {f}");
     assert_eq!(g["facts"], 1, "(g) authorized: {g}");
     assert_eq!(g["left_out"], json!([]), "{g}");
