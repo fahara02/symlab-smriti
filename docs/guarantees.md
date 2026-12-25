@@ -44,3 +44,19 @@ places answer, and every wish is given up at its deadline (60 s by default). The
 declared yearly rates of its places and domain nodes and the time since each copy's check;
 `nines` shows it. No planning code reads it: `copies_counted_by_domain.rs` runs the same script
 with wildly different rates and gets the same wishes.
+
+## Corrections, the anchored head, views and the share lock
+
+Promises beyond the core's sixteen, each with its attack tests and a deliberate break (see
+[deliberate-breaks.md](deliberate-breaks.md) and [corrections-and-views.md](corrections-and-views.md)).
+
+| Promise | How it is kept | Attack tests |
+|---|---|---|
+| Retiring the old only hides it (guarantee 3) | A correction is one fact that sets the links and nothing else: no wish, no copy state, no removal; the retired object is still checked and repaired | `crates/smriti-engine/tests/corrections.rs`; the simulator, whose final checks find every accepted object, retired or not, at its copies target |
+| The link is kept both ways | Every fold applies a correction to both objects it names | `corrections.rs`; the simulator checks both directions for every object |
+| Corrections survive a restore (guarantee 7) | They live only in the journal, which every place carries | `corrections.rs` (rebuild from the files, reopen) |
+| A journal behind its head is never opened | The head file outside the places names the newest record; opening compares before writing and refuses with a typed situation and its choices | `crates/smriti-engine/tests/head_anchor.rs` |
+| A view never shows what the journal does not account for | Views are built from the index folded from the journal; unaccounted copies are counted; no journal record with signs of one stops | `crates/smriti-views/tests/views.rs` |
+| A view never silently copies | A refused reflink is a typed stop; copies only with a person's permission, counted apart | `views.rs`; `reflink_views.rs` on XFS with reflink |
+| People see a whole view | New tree, lock confirmed, link renamed over `current`; any error removes the new tree | `views.rs` |
+| One engine at a time changes a shared view | No-replace create, renewal, takeover judged by the share's clock, confirmation before every switch | `crates/smriti-views/tests/lock.rs`; `share_two_sided.rs` on Samba and CIFS |

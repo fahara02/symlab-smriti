@@ -203,3 +203,27 @@ Tests are in `crates/smriti-engine/tests/head_anchor.rs`.
 | REQ-HEAD-004 | A journal that holds the anchored record and newer ones (a crash between a commit and the head's write) opens, and the head catches up. | `a_journal_ahead_of_the_head_opens_and_the_head_catches_up` |
 | REQ-HEAD-005 | Each situation has a closed list of choices; a choice outside it is refused, a choice about a situation the files no longer show is refused, `AcceptJournal` re-anchors the head at the journal's newest record, and the others change nothing. | `a_journal_behind_the_head_is_refused_and_a_person_chooses` |
 
+## Views and the share lock (smriti-views)
+
+Tests are in `crates/smriti-views/tests/views.rs`, `lock.rs`, `reflink_views.rs` (ignored; run
+with `SMRITI_REFLINK_DIR` on a reflink file system) and `share_two_sided.rs` (ignored; run with a
+Samba folder and its CIFS mount).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-VIEW-001 | A view is a folder tree of the current objects verified at one place, each at the path its naming rule gives (by default the first original name). | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn` |
+| REQ-VIEW-002 | Objects retired by a correction and withdrawn objects are never shown; they are counted in the report. | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn`; `a_view_of_reflinks_hides_the_retired_and_never_changes_the_original` |
+| REQ-VIEW-003 | Copies at the place that the journal does not account for (their accept or correction record missing) are counted and reported with examples, never shown. | `copies_the_journal_does_not_account_for_are_counted_and_never_shown` |
+| REQ-VIEW-004 | A reflink the file system refuses stops the build with a typed `ReflinkRefused` (object, reason, system code); nothing is copied, the new tree is removed, nothing is switched. | `a_refused_reflink_stops_typed_and_nothing_is_copied` |
+| REQ-VIEW-005 | A full copy stands in for a refused reflink only when a person allowed copying (`CopyAllowed`), only for refusals of the file system itself, and is counted apart from clones. | `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn` |
+| REQ-VIEW-006 | A place with no journal record but any sign of one (the head file, a journal folder, object folders, objects in the index) stops with `JournalMissing` and the signs; a place with no sign gives an empty view. | `a_place_with_signs_of_a_journal_but_no_record_stops_journal_missing` |
+| REQ-VIEW-007 | Names are safe (relative, no empty, `.` or `..` part, no control character, bounded) and unique (a taken name gets the id as a suffix; an unusable one lies under `_unnamed/` by id); labels name folders by the rule's keys. | `unsafe_and_taken_names_are_made_safe_and_unique`; `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-VIEW-008 | A rebuild fills a new tree and switches it in by renaming a link over `current`; on any error the new tree is removed and `current` is unchanged; after a switch the old tree is removed. | `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-VIEW-009 | On a file system that shares extents, every object shown is a reflink (no copy), and changing a file in the view leaves the original unchanged. | `a_view_of_reflinks_hides_the_retired_and_never_changes_the_original` |
+| REQ-LOCK-001 | The lock is created with a no-replace create, holding host, run, renewal count and the holder's moment; another holder gets `HeldByOther { host, age }`; the same run finds it its own; owner names are one plain word. | `the_lock_is_created_once_and_names_its_holder` |
+| REQ-LOCK-002 | The lock is renewed on its period (default 10 s); a local clock that went back renews at once. | `renewal_rewrites_the_lock_on_its_period` |
+| REQ-LOCK-003 | A lock not renewed for `stale_after` (default 60 s) is taken over (`TakenOverStale { previous }`), including one torn by a power cut; the holder it was taken from finds it lost. | `a_lock_left_by_a_power_cut_is_taken_over_when_stale`; `engines_racing_to_take_over_a_stale_lock_never_both_win` |
+| REQ-LOCK-004 | Engines racing for a free lock, or to take over a stale one, never both win. | `two_engines_racing_for_a_free_lock_never_both_hold_it`; `engines_racing_to_take_over_a_stale_lock_never_both_win` |
+| REQ-LOCK-005 | Staleness is judged by the share's clock alone (the lock file's modification time against a probe file's on the same share): hosts whose clocks are hours apart neither take over a fresh lock nor fail to take over a stale one. | `clocks_of_hosts_hours_apart_never_decide_staleness` |
+| REQ-LOCK-006 | The lock is confirmed (ours, not stale by the share's clock, renewed) before every switch of a view; a lock never taken, lost or gone stale is refused with a typed error and nothing is switched. | `a_lock_gone_stale_or_lost_is_refused_at_confirmation`; `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` |
+| REQ-LOCK-007 | On one Samba folder used from its own disk and through a CIFS mount (vers=3.0) at once, two holders at once means exactly one wins, and a killed holder is taken over from either side while a live one renewing is not. | `two_holders_from_both_sides_at_once_exactly_one_wins`; `a_killed_holder_is_taken_over_from_either_side` |
