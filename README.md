@@ -196,6 +196,39 @@ and the file system, not of a disk. On an image on the build machine's disk, the
 4 KiB write and fsync took 2.7 to 9.5 ms (median 5.8 ms), which would make a fill many times
 slower. The rebuild only reads.
 
+## Places beyond folders
+
+`smriti-store` has, besides the folder place:
+
+- **An S3-compatible place** (`S3Place`): create-only by `If-None-Match: *` (a store that does
+  not refuse a second create is refused as a place), read back by a fresh `GET`, listings paged
+  one level at a time in the folder's order, holds backed by the store's object lock (a legal
+  hold or a retention) where configured, removal of the exact version and refused under a lock,
+  and a probe of conditional create, object lock and versioning. Requests are signed with SigV4
+  written in the crate, over a small HTTP/1.1 client (`http://` only; see
+  [docs/deviations.md](docs/deviations.md)). It passes the whole contract against a local MinIO
+  server, plain, with legal holds, and sealed (`scripts/s3-test.sh`).
+- **Sealing** (`SealedPlace`): encryption per place, off unless a place is wrapped, by
+  XChaCha20-Poly1305 in 64 KiB chunks. The identity stays the SHA-256 of the plain file; the key
+  file must not lie inside the place. The sealed folder and the sealed S3 place pass the whole
+  contract.
+- **A read-only external place** (`ExternalPlace`): a store run by someone else, on its own
+  declared domain, read over HTTP by a URL template and checked by a digest header or a full
+  `GET` on a schedule. Every write, hold and removal is refused by type and never sent.
+
+The folder place was measured on a **CIFS mount** (SMB 3.0, Samba, kernel client), alone and
+with the same folder used through its local path at the same time: create-only, no-replace
+rename, fsync and the read-back hold; holds do not cross two instances. Details and workarounds
+in [docs/cifs.md](docs/cifs.md).
+
+`smriti-engine` has **the restore drill** (`Engine::drill`): objects drawn by a seed (or
+chosen), restored from every place into a scratch folder and verified by SHA-256, with a record
+of objects, places, results, times and the journal's head, signed with ed25519 and kept beside
+the journal at every place. `verify_drill` checks a record offline and recomputes each place's
+"proved restorable" verdict from its results. `Engine::rebuild_drill` makes the whole index
+again from the places alone into an empty home, as a new machine would, times each phase and
+records, signed, whether it equals the live index byte for byte.
+
 ## Building
 
 Rust 1.85 or newer. `cargo xtask check` runs the formatting check, clippy with every warning an

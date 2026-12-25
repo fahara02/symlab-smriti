@@ -28,6 +28,7 @@ mod config;
 mod conflicts;
 mod copies;
 mod decisions;
+pub mod drill;
 mod engine;
 mod entries;
 mod error;
