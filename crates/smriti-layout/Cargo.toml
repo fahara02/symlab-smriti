@@ -5,10 +5,13 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/smriti-layout"
 keywords.workspace = true
 categories.workspace = true
 readme = "README.md"
+publish = true
 
 [dependencies]
 smriti-store = { path = "../smriti-store", version = "1.0.0" }

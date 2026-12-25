@@ -1,0 +1,95 @@
+name: Release
+
+# Publishes a tagged version of the crates to crates.io, in dependency order.
+# Needs the repository secret CARGO_REGISTRY_TOKEN.
+# A crate whose folder does not exist yet is skipped, and so is a crate whose version is already on
+# crates.io, so a release that stopped halfway can be run again.
+# A manual run is allowed only on a tag: every job is skipped on a branch.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Every crate that is published, in dependency order: a crate comes after everything it uses.
+  CRATES: >-
+    smriti-core
+    smriti-store
+    smriti-layout
+    smriti-engine
+    smriti-sync
+    smriti-cli
+
+jobs:
+  check:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy, every warning an error
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Code standard and tests (release build)
+        run: cargo run --release -p xtask -- check
+      - name: Same in, same out
+        run: cargo run --release -p xtask -- same
+      - name: The tag is the workspace version
+        run: |
+          set -eu
+          version=$(cargo metadata --no-deps --format-version 1 \
+            | jq -r '.packages[] | select(.name == "smriti-core") | .version')
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match smriti-core $version" >&2
+            exit 1
+          fi
+
+  crates:
+    needs: check
+    timeout-minutes: 150
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Publish in dependency order
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          for crate in $CRATES; do
+            if [ ! -f "crates/$crate/Cargo.toml" ]; then
+              echo "$crate: no folder crates/$crate yet; skipped"
+              continue
+            fi
+            version=$(cargo metadata --no-deps --format-version 1 \
+              | jq -r --arg name "$crate" '.packages[] | select(.name == $name) | .version')
+            status=$(curl -s -o /dev/null -w '%{http_code}' -A "symlab-smriti-release" \
+              "https://crates.io/api/v1/crates/$crate/$version")
+            if [ "$status" = "200" ]; then
+              echo "$crate $version is already published; skipped"
+              continue
+            fi
+            # crates.io lets a new crate name through in a burst of 5, then one every 10 minutes:
+            # when it says too many, wait and try the same crate again.
+            tries=0
+            until cargo publish -p "$crate" 2>publish.err; do
+              cat publish.err >&2
+              if grep -qiE "too many|429|rate limit" publish.err && [ "$tries" -lt 8 ]; then
+                tries=$((tries + 1))
+                echo "crates.io limits new crates; waiting 11 minutes (try $tries of 8)"
+                sleep 660
+              else
+                exit 1
+              fi
+            done
+            rm -f publish.err
+          done

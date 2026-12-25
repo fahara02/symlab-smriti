@@ -77,3 +77,15 @@ box.
 |---|---|---|---|
 | `smriti-store` | path | MIT | places, keys, SHA-256 |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | reads the adopted tree's own JSON manifests, whose shape this crate does not define |
+
+## Use it
+
+```toml
+[dependencies]
+smriti-layout = "1"
+```
+
+API documentation: <https://docs.rs/smriti-layout>. Part of Symlab Smriti, an archive engine that keeps files
+safe for decades across places that each fail: <https://github.com/fahara02/symlab-smriti>.
+
+**Not certified; no claim of compliance with any standard.** MIT licence.

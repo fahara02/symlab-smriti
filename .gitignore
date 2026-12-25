@@ -1,3 +1,7 @@
 /target
 .run-*.sh
 .breaks.py
+.breaks-*.sh
+/site/_site/
+*.crate
+.env

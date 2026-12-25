@@ -91,3 +91,15 @@ volumes. Group commit of fsyncs.
 |---|---|---|---|
 | `sha2` | 0.11.3 | MIT OR Apache-2.0 | SHA-256 of every byte written, for receipts and read-back |
 | `rustix` (Linux only) | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Safe wrappers for `renameat2(RENAME_NOREPLACE)`, `ioctl(FICLONE)` and `posix_fadvise`, so the crate has no `unsafe` of its own |
+
+## Use it
+
+```toml
+[dependencies]
+smriti-store = "1"
+```
+
+API documentation: <https://docs.rs/smriti-store>. Part of Symlab Smriti, an archive engine that keeps files
+safe for decades across places that each fail: <https://github.com/fahara02/symlab-smriti>.
+
+**Not certified; no claim of compliance with any standard.** MIT licence.
