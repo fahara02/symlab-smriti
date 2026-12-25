@@ -437,6 +437,11 @@ impl Engine {
         &self.core.report
     }
 
+    /// The archive's next deadline, in the engine's moments: when a tick has work to do.
+    pub fn next_deadline(&self) -> Option<TimeMs> {
+        self.core.next_deadline
+    }
+
     /// This run's number.
     pub fn epoch(&self) -> Epoch {
         self.epoch

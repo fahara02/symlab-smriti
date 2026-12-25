@@ -62,7 +62,9 @@ impl Engine {
         Some(answer)
     }
 
-    /// Answers a scan from the index with the core's own rules.
+    /// Answers a scan from the index with the core's own rules, judged by the places attached
+    /// now: the scan the core asks for at opening, before any place is attached, still finds
+    /// the work at the places attached since.
     fn scan(&self, request: &ScanRequest<'_>) -> WishAnswer {
         let values = self.settings.values();
         let rule = ScanRule {
@@ -70,7 +72,17 @@ impl Engine {
             target: values.copies_target,
             lead: DurationMs(values.check_lead_ms),
         };
-        self.core.index.scan(rule, request).unwrap_or(CANNOT)
+        let attached: Vec<PlaceId> = self
+            .spots
+            .iter()
+            .filter(|spot| spot.attached)
+            .map(|spot| spot.spec.id)
+            .collect();
+        let request = ScanRequest {
+            at_places: &attached,
+            ..*request
+        };
+        self.core.index.scan(rule, &request).unwrap_or(CANNOT)
     }
 
     /// The position of `place` among the places, if it is attached.

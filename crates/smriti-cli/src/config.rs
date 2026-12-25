@@ -1,0 +1,288 @@
+//! The configuration file: one TOML file naming the engine's home folder, its own UUID, how an
+//! adopted tree's manifests are read, the core's settings, and the places. Relative paths are
+//! read from the configuration file's own folder.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use smriti_core::{PlaceId, Settings, SettingsDraft};
+use smriti_engine::{EngineConfig, PlaceSpec};
+use smriti_layout::adopted::AdoptConfig;
+
+use crate::ids::{domain_id, parse_place, place_text};
+use crate::out::CliError;
+use crate::settings::SettingsSection;
+
+/// Milliseconds in a day.
+const DAY_MS: u64 = 86_400_000;
+/// The longest time between two checks of a copy, in days, when a place does not say.
+const CHECK_AGE_DAYS_DEFAULT: u64 = 30;
+/// The configuration file read when none is named.
+pub const DEFAULT_CONFIG: &str = "smriti.toml";
+
+/// The file as written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileConfig {
+    home: PathBuf,
+    writer: String,
+    #[serde(default)]
+    adopt: AdoptSection,
+    #[serde(default)]
+    settings: SettingsSection,
+    #[serde(default, rename = "place")]
+    places: Vec<PlaceSection>,
+}
+
+/// The `[adopt]` table.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AdoptSection {
+    manifest_suffix: Option<String>,
+    foreign_digest_method: Option<String>,
+    foreign_digest_pointer: Option<String>,
+    whole_digest_pointer: Option<String>,
+    skipped_folders: Option<Vec<String>>,
+}
+
+/// One `[[place]]` table.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceSection {
+    name: String,
+    root: PathBuf,
+    id: String,
+    site: String,
+    device: String,
+    volume: String,
+    #[serde(default = "yes")]
+    can_hold: bool,
+    #[serde(default)]
+    offline_only: bool,
+    check_age_days: Option<u64>,
+}
+
+/// The default of `can_hold`.
+fn yes() -> bool {
+    true
+}
+
+/// One place with the names a person gave it.
+#[derive(Clone, Debug)]
+pub struct PlaceInfo {
+    /// Its name in this file.
+    pub name: String,
+    /// Its UUID.
+    pub id: PlaceId,
+    /// Its folder.
+    pub root: PathBuf,
+    /// Its site's name.
+    pub site: String,
+    /// Its device's name.
+    pub device: String,
+    /// Its volume's name.
+    pub volume: String,
+}
+
+/// The configuration, read and checked.
+#[derive(Clone, Debug)]
+pub struct Loaded {
+    /// The file it was read from.
+    pub path: PathBuf,
+    /// What the engine is opened with.
+    pub engine: EngineConfig,
+    /// How an adopted tree is read.
+    pub adopt: AdoptConfig,
+    /// The places with their names, in the file's order.
+    pub places: Vec<PlaceInfo>,
+}
+
+impl Loaded {
+    /// The place named `text` (or with that UUID).
+    pub fn place(&self, text: &str) -> Option<&PlaceInfo> {
+        let id = parse_place(text);
+        self.places
+            .iter()
+            .find(|place| place.name == text || Some(place.id) == id)
+    }
+
+    /// The name of the place `id`, or its UUID when the file does not name it.
+    pub fn place_name(&self, id: PlaceId) -> String {
+        self.places
+            .iter()
+            .find(|place| place.id == id)
+            .map_or_else(|| place_text(id), |place| place.name.clone())
+    }
+
+    /// The places whose folders can be seen now.
+    pub fn reachable(&self) -> Vec<PlaceSpec> {
+        self.engine
+            .places
+            .iter()
+            .filter(|spec| spec.root.is_dir())
+            .cloned()
+            .collect()
+    }
+}
+
+/// Reads and checks the configuration at `path`.
+pub fn load(path: &Path) -> Result<Loaded, CliError> {
+    let text = fs::read_to_string(path).map_err(|error| {
+        CliError::failed(format!("cannot read config {}: {error}", path.display()))
+    })?;
+    let file: FileConfig = toml::from_str(&text)
+        .map_err(|error| CliError::failed(format!("config {}: {error}", path.display())))?;
+    let base = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let problems = problems_of(&file);
+    if !problems.is_empty() {
+        let message = format!("config {}: {}", path.display(), problems.join("; "));
+        return Err(CliError::failed(message));
+    }
+    build(path, base, file)
+        .map_err(|problem| CliError::failed(format!("config {}: {problem}", path.display())))
+}
+
+/// Makes the loaded configuration from a file whose names were checked.
+fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
+    let writer = parse_place(&file.writer)
+        .ok_or_else(|| format!("writer {:?} is not a UUID", file.writer))?;
+    let mut settings = SettingsDraft::new(writer);
+    file.settings.draft(&mut settings)?;
+    let mut specs = Vec::new();
+    let mut places = Vec::new();
+    for section in &file.places {
+        let (spec, info) = place_of(base, section)?;
+        specs.push(spec);
+        places.push(info);
+    }
+    let engine = EngineConfig {
+        home: base.join(&file.home),
+        settings,
+        places: specs,
+    };
+    Ok(Loaded {
+        path: path.to_path_buf(),
+        engine,
+        adopt: adopt_of(&file.adopt),
+        places,
+    })
+}
+
+/// The engine's spec of one place, and its names.
+fn place_of(base: &Path, section: &PlaceSection) -> Result<(PlaceSpec, PlaceInfo), String> {
+    let id = parse_place(&section.id).ok_or_else(|| {
+        format!(
+            "place {:?}: id {:?} is not a UUID",
+            section.name, section.id
+        )
+    })?;
+    let days = section.check_age_days.unwrap_or(CHECK_AGE_DAYS_DEFAULT);
+    let check_age_ms = days
+        .checked_mul(DAY_MS)
+        .filter(|ms| *ms > 0)
+        .ok_or_else(|| format!("place {:?}: check_age_days {days}", section.name))?;
+    let nodes = (
+        domain_id("site", &section.site),
+        domain_id("device", &section.device),
+        domain_id("volume", &section.volume),
+    );
+    let root = base.join(&section.root);
+    let mut spec = PlaceSpec::new(root.clone(), id, nodes);
+    spec.can_hold = section.can_hold;
+    spec.offline_only = section.offline_only;
+    spec.check_age_ms = check_age_ms;
+    let info = PlaceInfo {
+        name: section.name.clone(),
+        id,
+        root,
+        site: section.site.clone(),
+        device: section.device.clone(),
+        volume: section.volume.clone(),
+    };
+    Ok((spec, info))
+}
+
+/// How an adopted tree is read: the file's values over the usual ones.
+fn adopt_of(section: &AdoptSection) -> AdoptConfig {
+    let suffix = section
+        .manifest_suffix
+        .as_deref()
+        .unwrap_or(".manifest.json");
+    let method = section.foreign_digest_method.as_deref().unwrap_or("sender");
+    let mut config = AdoptConfig::new(suffix, method);
+    config
+        .foreign_digest_pointer
+        .clone_from(&section.foreign_digest_pointer);
+    config
+        .whole_digest_pointer
+        .clone_from(&section.whole_digest_pointer);
+    if let Some(skipped) = &section.skipped_folders {
+        config.skipped_folders.clone_from(skipped);
+    }
+    config
+}
+
+/// Names that do not fit together: no place, a name or UUID twice, a device at two sites, a
+/// volume on two devices.
+fn problems_of(file: &FileConfig) -> Vec<String> {
+    let mut problems = Vec::new();
+    if file.places.is_empty() {
+        problems.push("no [[place]] given".to_owned());
+    }
+    let mut names = BTreeSet::new();
+    let mut ids = BTreeSet::new();
+    for place in &file.places {
+        if !names.insert(place.name.as_str()) {
+            problems.push(format!("place name {:?} given twice", place.name));
+        }
+        if !ids.insert(place.id.to_ascii_lowercase().replace('-', "")) {
+            problems.push(format!("place id {:?} given twice", place.id));
+        }
+    }
+    problems.extend(tree_problems(&file.places));
+    problems
+}
+
+/// A device named at two sites, or a volume on two devices.
+fn tree_problems(places: &[PlaceSection]) -> Vec<String> {
+    let mut problems = Vec::new();
+    for (position, place) in places.iter().enumerate() {
+        let earlier = places.iter().take(position);
+        for other in earlier {
+            if other.device == place.device && other.site != place.site {
+                problems.push(format!("device {:?} is at two sites", place.device));
+            }
+            if other.volume == place.volume && other.device != place.device {
+                problems.push(format!("volume {:?} is on two devices", place.volume));
+            }
+        }
+    }
+    problems
+}
+
+/// What `smriti verify` finds beyond reading the file: the core's check of the settings, and
+/// place folders that cannot be seen.
+pub fn deeper_problems(loaded: &Loaded) -> (Vec<String>, Vec<String>) {
+    let mut problems = Vec::new();
+    if let Err(found) = Settings::check(&loaded.engine.settings) {
+        problems.extend(found.iter().map(|problem| format!("settings: {problem:?}")));
+    }
+    let notes = loaded
+        .places
+        .iter()
+        .filter(|place| !place.root.is_dir())
+        .map(|place| {
+            let root = place.root.display();
+            format!(
+                "place {:?}: folder {root} not there yet (made at first use)",
+                place.name
+            )
+        })
+        .collect();
+    (problems, notes)
+}

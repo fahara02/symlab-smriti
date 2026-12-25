@@ -1,0 +1,32 @@
+[package]
+name = "smriti-cli"
+description = "The smriti program: adopt a tree, add files, check copies, show records, approve removals, rebuild the index, and run as the daemon, from one TOML file naming the home and the places."
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license = "MIT"
+repository = "https://github.com/fahara02/symlab-smriti"
+keywords.workspace = true
+categories = ["filesystem", "command-line-utilities"]
+readme = "README.md"
+publish.workspace = true
+
+[[bin]]
+name = "smriti"
+path = "src/main.rs"
+
+[dependencies]
+smriti-core = { path = "../smriti-core", version = "1.0.0" }
+smriti-store = { path = "../smriti-store", version = "1.0.0" }
+smriti-layout = { path = "../smriti-layout", version = "1.0.0" }
+smriti-engine = { path = "../smriti-engine", version = "1.0.0" }
+# Reads the configuration file. MIT OR Apache-2.0.
+serde = { version = "1", features = ["derive"] }
+toml = { version = "0.8", default-features = false, features = ["parse"] }
+# The --json output for scripts. MIT OR Apache-2.0.
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
+# SIGTERM and Ctrl-C stop the daemon cleanly, without unsafe code of our own. MIT OR Apache-2.0.
+ctrlc = { version = "3", features = ["termination"] }
+
+[lints]
+workspace = true
