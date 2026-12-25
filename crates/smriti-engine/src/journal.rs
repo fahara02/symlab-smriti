@@ -8,15 +8,25 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::ops::ControlFlow;
 
+use std::time::Duration;
+
 use smriti_core::{
-    Candidate, Decode, Decoder, MergeInput, PlaceId, RecordNo, WishAnswer, WishFailure,
+    Candidate, Decode, Decoder, MergeInput, PlaceId, RecordNo, SealedRecord, WishAnswer,
+    WishFailure,
 };
-use smriti_store::{Key, KeyProblem, Listed, Place, PlaceError, Prefix, to_hex};
+use smriti_store::{Key, KeyProblem, Listed, Place, PlaceError, Prefix, sha256_bytes, to_hex};
 
 use crate::copies::failure_of;
+use crate::decisions::no_key;
+use crate::error::{EngineError, ResolveError};
+use crate::ids::Sha256Chain;
 
 /// The folder of the journal at every place.
 pub const JOURNAL_FOLDER: &str = "journal";
+/// The folder records are moved to, kept, when they are set aside.
+pub const JOURNAL_ASIDE_FOLDER: &str = "journal-aside";
+/// How long the removal of a record already copied aside may take.
+const ASIDE_REMOVAL_MS: u64 = 60_000;
 /// Records per folder of the journal, so no folder outgrows a listing's bound.
 const RECORDS_PER_FOLDER: u64 = 1_000;
 /// The suffix of a record's file.
@@ -38,7 +48,7 @@ pub fn record_key(number: RecordNo, writer: PlaceId) -> Result<Key, KeyProblem> 
 }
 
 /// The (number, writer) a record's key names.
-fn parse_key(key: &Key) -> Option<RecordName> {
+pub(crate) fn parse_key(key: &Key) -> Option<RecordName> {
     let name = key.components().last()?;
     let (number, writer) = name.strip_suffix(RECORD_SUFFIX)?.split_once('-')?;
     let number = number.parse::<u64>().ok()?;
@@ -55,17 +65,49 @@ fn header(bytes: &[u8]) -> Option<(RecordNo, PlaceId)> {
     Some((number, writer))
 }
 
-/// Appends a sealed record at `place`; done if the place holds the same bytes already.
+/// Appends a sealed record at `place`; done if the place holds the same bytes already. A
+/// damaged file under the record's name (not a sound record) is moved to `journal-aside/`, kept,
+/// and the record written in its place; a sound record with other bytes is a conflict.
 pub fn append(place: &dyn Place, bytes: &[u8]) -> WishAnswer {
     let Some(key) = header(bytes).and_then(|(number, writer)| record_key(number, writer).ok())
     else {
         return WishAnswer::Failed(WishFailure::Io);
     };
+    let answer = put_record(place, &key, bytes);
+    if answer != WishAnswer::Failed(WishFailure::JournalConflict) {
+        return answer;
+    }
+    let damaged = read_record(place, &key)
+        .is_some_and(|existing| SealedRecord::from_bytes(&existing, &Sha256Chain).is_err());
+    if !damaged || set_aside(place, &key).is_err() {
+        return answer;
+    }
     put_record(place, &key, bytes)
 }
 
+/// Copies a record file to `journal-aside/<record>/<sha256>`, then removes it.
+pub(crate) fn set_aside(place: &dyn Place, key: &Key) -> Result<(), EngineError> {
+    let Some(bytes) = read_record(place, key) else {
+        return Ok(());
+    };
+    let name = key.components().last().unwrap_or_default();
+    let aside = Key::new(&format!(
+        "{JOURNAL_ASIDE_FOLDER}/{name}/{}",
+        to_hex(&sha256_bytes(&bytes))
+    ))
+    .map_err(|_key| no_key("aside copy"))?;
+    if put_record(place, &aside, &bytes) != WishAnswer::Done {
+        return Err(EngineError::Resolve(ResolveError::CannotWrite {
+            what: "aside copy",
+        }));
+    }
+    let before = place.now().plus(Duration::from_millis(ASIDE_REMOVAL_MS));
+    let _removed = place.remove(key, before).map_err(EngineError::Journal)?;
+    Ok(())
+}
+
 /// Creates a record's file; the same bytes there already are done, other bytes a conflict.
-fn put_record(place: &dyn Place, key: &Key, bytes: &[u8]) -> WishAnswer {
+pub(crate) fn put_record(place: &dyn Place, key: &Key, bytes: &[u8]) -> WishAnswer {
     let mut reader = bytes;
     match place.put_new(key, &mut reader) {
         Ok(_)
@@ -135,7 +177,7 @@ fn readings(places: &[&dyn Place], name: (u64, PlaceId), holders: &[usize]) -> V
 }
 
 /// A record's bytes, if they can be read and are not longer than any record.
-fn read_record(place: &dyn Place, key: &Key) -> Option<Vec<u8>> {
+pub(crate) fn read_record(place: &dyn Place, key: &Key) -> Option<Vec<u8>> {
     let reader = place.get(key).ok()?;
     let mut bytes = Vec::new();
     let _count = reader

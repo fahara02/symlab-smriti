@@ -30,6 +30,18 @@ lie, torn and misdirected writes) and checks that the core still never claims mo
 | 15 | Idempotent | Answers count once; offers are written once | `idempotent.rs` |
 | 16 | One step at a time | Records commit in number order; receipts follow commits, whatever the order of answers | `one_step_at_a_time.rs` |
 
+## What "bounded" covers, and what it does not
+
+Guarantee 10 is a promise of the core: its tables and queues are fixed at start, and its heap
+does not grow with the objects accepted. `bounded.rs` measures it by sending objects through an
+edge that keeps nothing (1,000,000 objects: 1.3 MB of heap, peak under 64 MB). The edge's index
+is outside that promise. The engine (`smriti-engine`) keeps the whole index in memory, each
+record encoded: the rebuild of 100,000 objects at one place peaked at 27,080 KiB, about
+270 bytes per object, so 1,000,000 objects would need about 270 MB (extrapolated, not
+measured). The design's paged index file, which would bound this, is not built. Until it is,
+the 64 MB aim holds for the core and for adopting a tree, not for the engine with a large
+archive.
+
 ## The waiting bound
 
 With the default shares (new 4, person 2, repair 2, check 1) the cycle has 9 turns. With 8,192 slots
