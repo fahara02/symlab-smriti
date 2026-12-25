@@ -40,7 +40,7 @@ fn a_clone_succeeds_and_shares_on_a_reflink_file_system() {
     // Copy on write: changing the clone leaves the original as it was.
     fs::write(&destination, b"changed in the view").unwrap();
     let mut original = Vec::new();
-    std::io::Read::read_to_end(&mut place.get(&key).unwrap(), &mut original).unwrap();
+    let _count = std::io::Read::read_to_end(&mut place.get(&key).unwrap(), &mut original).unwrap();
     assert_eq!(original, content);
     eprintln!("clone of {} bytes shared, then changed alone", cloned.size);
 }
