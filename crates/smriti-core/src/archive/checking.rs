@@ -48,6 +48,7 @@ pub fn on_check(
         | WishAnswer::Removed
         | WishAnswer::Scanned { .. }
         | WishAnswer::Fetched(_)
+        | WishAnswer::Compared { .. }
         | WishAnswer::Failed(_) => None,
     };
     let Some(outcome) = outcome else {

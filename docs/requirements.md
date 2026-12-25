@@ -161,3 +161,29 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-011 | The adopted listing is rebuilt from the files alone and is the same bytes on every run and on every copy of the same tree. | `the_listing_is_the_same_on_every_run_and_every_copy`; `adopt_2000_files_under_the_memory_cap` |
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
+
+## Sync between engines (smriti-sync, and the core's compare wish)
+
+Tests are in `crates/smriti-sync/tests/` (`comparison.rs`, `transfer.rs`, `simulation.rs`,
+`core_loop.rs`, `nothing_throws.rs`), the crate's unit tests, and
+`crates/smriti-core/tests/compare.rs`. The promises are in [guarantees.md](guarantees.md).
+
+| Id | Requirement |
+|---|---|
+| REQ-SYNC-001 | An element's walk through the coded cells starts at cell 0 and thins out as about `1 / (1 + i / 2)`, computed in integers only, so both engines place it alike on every machine; a cell holding one element alone is pure and gives it up, a mixture never. |
+| REQ-SYNC-002 | An element is the object id and the 8-byte compared state; it reads back as written, and a state byte that names no presence is refused. |
+| REQ-SYNC-003 | A comparison that ends `Decoded` names exactly the symmetric difference of the two snapshots, each pair with the side that holds it, whatever the line drops, repeats, delays, reorders or cuts; one that cannot decode ends `TooManyDifferences` and names nothing. |
+| REQ-SYNC-004 | The cells on the line grow with the difference, not with the archive: at most 2 d + 8 cells peeled and 3 d + 16 cells sent for d differences, at a million objects as at a thousand. |
+| REQ-SYNC-005 | The asker holds at most its budget of cells and elements for a part; a difference larger than the budget splits the id space in halves, each compared alone, so the heap stays bounded whatever the difference and the archive. |
+| REQ-SYNC-006 | A comparison is pinned to both snapshots: when either set changes it starts again under a new session, and frames of the old one are ignored; two sets are never mixed. |
+| REQ-SYNC-007 | An object is cut into power-of-two pieces, at most `pieces_max` of them; every piece proves against the root of a BLAKE3 tree bound to the object id, its size and its piece size, and a changed piece or proof does not. |
+| REQ-SYNC-008 | No byte is taken unverified: a piece is written only after its proof against the root, in order; an object is accepted only when the SHA-256 of all its bytes is its id; a header whose piece size is not the agreed one is refused. |
+| REQ-SYNC-009 | The same bytes are never sent twice: an object the asker holds is never pulled, a verified piece is never asked again, and the sender answers a request number once (a window of 128 numbers); a repeated or stale request is not served. |
+| REQ-SYNC-010 | A transfer resumes after a cut from what it verified: a cut costs at most the pieces in flight, never a start from the first piece. |
+| REQ-SYNC-011 | A difference is read as: to pull (held there, unknown here), missing there, lacking here or there (known on both, verified on one only), manifests that differ (for a person, never moved). |
+| REQ-SYNC-012 | In the seeded simulation of a slow line with cuts, two engines with overlapping archives sync both ways and converge: only manifests that differ remain, no byte was written unverified, the asker stayed within its budget, and the piece bytes sent exceed the bytes needed only by pieces asked again after a loss or a bad proof. |
+| REQ-SYNC-013 | Random, cut or damaged bytes give typed errors from the frame decoder; random frames make no state machine panic. |
+| REQ-SYNC-014 | A real archive's compare wish is answered from its own index (`compare_entry`) over a line with faults; exactly the objects only the other engine holds are pulled, each once, and accepted by the usual safe write. |
+| REQ-SYNC-020 | The core runs one comparison at a time: `Command::Compare` wishes a page of at most `COMPARE_PAGE_MAX` objects; each object is pulled; the next page is asked only when every pull of the page is answered; the end is a `Compared` event with the tally, complete or not; a page given up at its deadline ends the comparison incomplete. |
+| REQ-SYNC-021 | A page over its limit, or not in id order after the last page, is refused as malformed and nothing of it is pulled. |
+| REQ-SYNC-022 | The compared pair shows the manifest (size, origin, foreign digests) and presence (held, lacking, retired); withdrawal and holds are the engine's own and are not compared. |

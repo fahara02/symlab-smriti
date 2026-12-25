@@ -44,3 +44,21 @@ places answer, and every wish is given up at its deadline (60 s by default). The
 declared yearly rates of its places and domain nodes and the time since each copy's check;
 `nines` shows it. No planning code reads it: `copies_counted_by_domain.rs` runs the same script
 with wildly different rates and gets the same wishes.
+
+## Guarantees of smriti-sync
+
+What the comparison and the transfer between two engines promise, and where each is attacked.
+Tests are under `crates/smriti-sync/tests/`; the seeded simulation of a slow line with cuts
+(`simulation.rs`) checks all of them after every seed. Each was broken once on purpose (see
+[deliberate-breaks.md](deliberate-breaks.md)).
+
+| # | Guarantee | How it is kept | Attack file |
+|---|---|---|---|
+| S1 | The difference is found exactly, or not at all | Rateless IBLT over (id, state) pairs; a cell is pure only with a count of one and its element's keyed 64-bit check; decoded only when every cell taken is empty (every element lies in cell 0); a comparison that cannot decode names nothing | `comparison.rs` |
+| S2 | The cost follows the difference, not the archive | Wants start at 4 cells and grow by half of what was taken; both sets are read in passes, never sent | `comparison.rs`, `simulation.rs` |
+| S3 | Bounded memory | At most `cells_max` cells and elements per part; past it the id space splits in halves, compared one at a time; the teller keeps one block | `comparison.rs`, `simulation.rs` |
+| S4 | Never two sets mixed | Pinned to both snapshot digests; a change starts again under a new session key, so stale frames are ignored | `comparison.rs` |
+| S5 | No byte taken unverified | Each piece proves against a BLAKE3 tree root bound to the id, size and piece size before it is written; the whole object must hash (SHA-256) to its id; the sender checks its own reads against its tree | `transfer.rs`, `simulation.rs` |
+| S6 | Never the same bytes twice | Only objects the asker does not hold are pulled; verified pieces are never asked again; the sender serves each request number once | `transfer.rs`, `core_loop.rs` |
+| S7 | Resumable after a cut | The receiver keeps every verified piece across a cut and asks only for the rest | `transfer.rs` |
+| S8 | Nothing throws | Every frame carries a BLAKE3 tag; decoding is checked, never indexed; random frames reach every state machine | `nothing_throws.rs` |

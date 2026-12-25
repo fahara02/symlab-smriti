@@ -1,6 +1,7 @@
 //! Answers to wishes: checked against the wish they answer, then sent to whoever waits. An
 //! answer to no wish in flight, or of the wrong kind, is refused and changes nothing.
 
+use crate::archive::comparing;
 use crate::archive::intake;
 use crate::archive::journaling;
 use crate::archive::planner;
@@ -37,6 +38,8 @@ pub fn deliver(st: &mut Stepper<'_>, wish: WishId, owner: Owner, answer: &WishAn
         Owner::Append(place) => journaling::on_append(st, place, wish, answer),
         Owner::Ship(place, through) => journaling::on_ship(st, place, through, answer),
         Owner::Scan(order) => intake::on_scanned(st, order, answer),
+        Owner::Compare(peer) => comparing::on_compared(st, peer, answer),
+        Owner::Pull(peer) => comparing::on_pulled(st, peer, answer),
         Owner::Read | Owner::Clean(_) => {}
     }
 }
@@ -54,5 +57,6 @@ fn fits(expect: Expect, answer: &WishAnswer) -> bool {
         WishAnswer::Removed => expect == Expect::Remove,
         WishAnswer::Scanned { .. } => expect == Expect::Scan,
         WishAnswer::Fetched(_) => expect == Expect::Fetch,
+        WishAnswer::Compared { .. } => expect == Expect::Compare,
     }
 }

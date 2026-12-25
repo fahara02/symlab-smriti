@@ -4,6 +4,7 @@
 use crate::base::ids::{ObjectId, PlaceId, RecordHash};
 use crate::base::units::{Epoch, RecordNo, Seq, TimeMs};
 use crate::encoding::writer::{Encode, Encoder};
+use crate::model::compare::{CompareTally, PeerId};
 use crate::model::fact::Fact;
 
 /// Why a merge stopped for a person.
@@ -91,6 +92,18 @@ pub enum EventKind {
         /// The place.
         place: PlaceId,
     },
+    /// A comparison with another engine ended: every page was pulled (`complete`), or a page
+    /// failed or was given up.
+    Compared {
+        /// The other engine.
+        peer: PeerId,
+        /// The tally of the last page.
+        tally: CompareTally,
+        /// Pulls answered `Done`.
+        pulled: u64,
+        /// True when every page was taken.
+        complete: bool,
+    },
 }
 
 /// A numbered event.
@@ -154,6 +167,7 @@ impl Encode for EventKind {
             | EventKind::AlreadyAccepted { .. }
             | EventKind::NotAccepted { .. }
             | EventKind::RemovalLate { .. } => encode_running(self, out),
+            EventKind::Compared { .. } => encode_compared(self, out),
         }
     }
 }
@@ -197,7 +211,25 @@ fn encode_running(kind: &EventKind, out: &mut Encoder) {
         EventKind::Opened { .. }
         | EventKind::Replayed { .. }
         | EventKind::Stopped(_)
-        | EventKind::Resumed { .. } => {}
+        | EventKind::Resumed { .. }
+        | EventKind::Compared { .. } => {}
+    }
+}
+
+/// Writes the end of a comparison with another engine.
+fn encode_compared(kind: &EventKind, out: &mut Encoder) {
+    if let EventKind::Compared {
+        peer,
+        tally,
+        pulled,
+        complete,
+    } = kind
+    {
+        out.tag(9);
+        peer.encode(out);
+        tally.encode(out);
+        out.u64(*pulled);
+        out.bool(*complete);
     }
 }
 

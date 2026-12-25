@@ -3,6 +3,7 @@
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, RecordNo, WishId};
 use crate::model::answer::WishAnswer;
+use crate::model::compare::PeerId;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
 
@@ -127,4 +128,9 @@ pub enum Command {
     Merge(MergeInput),
     /// Time passed.
     Tick,
+    /// Compare with another engine and pull the objects only it holds.
+    Compare {
+        /// The other engine.
+        peer: PeerId,
+    },
 }

@@ -3,6 +3,7 @@
 
 pub mod answer;
 pub mod command;
+pub mod compare;
 pub mod defaults;
 pub mod domain;
 pub mod event;

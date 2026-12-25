@@ -57,6 +57,8 @@ pub enum Refused {
     UnknownWish,
     /// The answer is not one this kind of wish can have.
     WrongAnswer,
+    /// A comparison with another engine runs already; one runs at a time.
+    Comparing,
 }
 
 /// The answer to a command.
