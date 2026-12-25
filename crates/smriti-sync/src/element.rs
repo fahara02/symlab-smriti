@@ -66,8 +66,10 @@ impl SessionKey {
         let hash = blake3::keyed_hash(&self.0, bytes);
         let mut words = hash
             .as_bytes()
-            .chunks_exact(8)
-            .map(|chunk| u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8])));
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|chunk| u64::from_le_bytes(*chunk));
         let check = words.next().unwrap_or(0);
         let seed = words.next().unwrap_or(0);
         Digests { check, seed }

@@ -93,7 +93,7 @@ fn read_seed(path: &Path) -> Result<[u8; SEED_BYTES], KeyFileError> {
     if digits.len() != SEED_BYTES.saturating_mul(2) {
         return Err(KeyFileError::WrongForm);
     }
-    for (out, pair) in seed.iter_mut().zip(digits.chunks_exact(2)) {
+    for (out, pair) in seed.iter_mut().zip(digits.as_chunks::<2>().0) {
         let pair = std::str::from_utf8(pair).map_err(|_| KeyFileError::WrongForm)?;
         *out = u8::from_str_radix(pair, 16).map_err(|_| KeyFileError::WrongForm)?;
     }

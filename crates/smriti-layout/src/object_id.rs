@@ -32,7 +32,7 @@ impl ObjectId {
             return None;
         }
         let mut bytes = [0_u8; 32];
-        for (slot, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
+        for (slot, pair) in bytes.iter_mut().zip(digits.as_chunks::<2>().0) {
             let pair_text = std::str::from_utf8(pair).ok()?;
             *slot = u8::from_str_radix(pair_text, 16).ok()?;
         }

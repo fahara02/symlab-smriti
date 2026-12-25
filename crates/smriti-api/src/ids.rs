@@ -64,15 +64,13 @@ pub fn parse_hex(text: &str) -> Option<Vec<u8>> {
         .chars()
         .map(lower_hex_digit)
         .collect::<Option<Vec<u8>>>()?;
-    let pairs = digits.chunks_exact(2);
-    if !pairs.remainder().is_empty() {
+    let (pairs, rest) = digits.as_chunks::<2>();
+    if !rest.is_empty() {
         return None;
     }
     pairs
-        .map(|pair| match pair {
-            [high, low] => Some(high.checked_shl(4)? | low),
-            _ => None,
-        })
+        .iter()
+        .map(|&[high, low]| Some(high.checked_shl(4)? | low))
         .collect()
 }
 

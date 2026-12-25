@@ -102,7 +102,7 @@ pub fn parse_hex32(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut bytes = [0_u8; 32];
-    for (slot, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
+    for (slot, pair) in bytes.iter_mut().zip(digits.as_chunks::<2>().0) {
         *slot = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(bytes)
