@@ -392,6 +392,22 @@ impl Worker {
                 stopped(stop)
             }
             EngineError::Refused { answer, .. } => answer_error(answer),
+            EngineError::Head(_) => {
+                self.engine = None;
+                ApiError::new(Code::StoppedForPerson, message)
+            }
+            EngineError::HeadChoiceNotAllowed { .. } => {
+                ApiError::new(Code::ConflictChoiceNotAllowed, message)
+            }
+            EngineError::HeadChanged { .. } => ApiError::new(Code::Busy, message),
+            EngineError::Correction(_)
+            | EngineError::VolumeAttached(_)
+            | EngineError::VolumeNotBlank => ApiError::new(Code::Refused, message),
+            EngineError::Labels(_) => ApiError::new(Code::BadRequest, message),
+            EngineError::NotAVolume(_) | EngineError::VolumeNotConfigured(_) => {
+                ApiError::new(Code::UnknownPlace, message)
+            }
+            EngineError::VolumeSetting(_) => ApiError::new(Code::ConfigInvalid, message),
             EngineError::Settings(_)
             | EngineError::Place { .. }
             | EngineError::WrongPlace { .. }
@@ -401,7 +417,8 @@ impl Worker {
             | EngineError::Fault(_)
             | EngineError::Index(_)
             | EngineError::Resolve(_)
-            | EngineError::Labels(_) => {
+            | EngineError::Volume(_)
+            | EngineError::VolumeLogUnreadable(_) => {
                 self.engine = None;
                 ApiError::new(Code::Internal, message)
             }
