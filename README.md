@@ -106,6 +106,11 @@ slower. The rebuild only reads.
   declared domain, read over HTTP by a URL template and checked by a digest header or a full
   `GET` on a schedule. Every write, hold and removal is refused by type and never sent.
 
+The folder place was measured on a **CIFS mount** (SMB 3.0, Samba, kernel client), alone and
+with the same folder used through its local path at the same time: create-only, no-replace
+rename, fsync and the read-back hold; holds do not cross two instances. Details and workarounds
+in [docs/cifs.md](docs/cifs.md).
+
 `smriti-engine` has **the restore drill** (`Engine::drill`): objects drawn by a seed (or
 chosen), restored from every place into a scratch folder and verified by SHA-256, with a record
 of objects, places, results, times and the journal's head, signed with ed25519 and kept beside

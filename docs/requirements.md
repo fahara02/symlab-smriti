@@ -163,6 +163,17 @@ Tests are in `crates/smriti-layout/tests/native.rs`, `adopt.rs` and `adopt_large
 | REQ-LAYOUT-012 | Memory of an adoption is bounded by one folder's names per level: a folder with more entries than the configured bound is refused with a typed error. | `a_group_larger_than_the_bound_is_refused` |
 | REQ-LAYOUT-013 | Adopting an invented tree of 100,000 files stays under 64 MB of peak resident memory, measured in a child process (`VmHWM`). | `adopt_2000_files_under_the_memory_cap`; `adopt_100k_files_under_the_memory_cap` (ignored by default; run with `--ignored` on the build box) |
 
+## The folder place on CIFS (smriti-store)
+
+Tests are in `crates/smriti-store/tests/cifs_semantics.rs` (and `folder_contract.rs` pointed at
+the mount), run by `scripts/cifs-test.sh` in a privileged container; the measured result is in
+[cifs.md](cifs.md).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CIFS-001 | On a CIFS mount (SMB 3.0) the folder place's contract is measured check by check and reported as holding or not; create-only and the read-back must hold. | `the_folder_contract_on_a_cifs_mount` |
+| REQ-CIFS-002 | One folder used at once through its local path and through the mount stays one place: the same id, bytes written by one view read whole by the other, an existing name never replaced from either view, racing creates with exactly one winner, and equal listings. Holds do not cross instances: measured and reported, with the workaround in cifs.md. | `the_same_folder_through_its_local_path_and_the_mount_at_once` |
+
 ## The S3-compatible place (smriti-store)
 
 Tests are in `crates/smriti-store/tests/s3_contract.rs` and
