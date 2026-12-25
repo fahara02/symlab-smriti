@@ -44,9 +44,14 @@ fn a_stream_of_new_work_never_starves_the_checks() {
     bench.tick_at(bench.now + 40 * DAY_MS);
     let mut next = 100;
     for _ in 0..3_000 {
+        // A step limit: offers that no longer fill the queue end the test with a failure, never
+        // a loop that runs for ever.
+        let mut offers = 0;
         while bench.archive.queue_len(WorkClass::New) < 16 {
+            assert!(offers < 64, "64 offers did not fill the queue of new work");
             bench.step(Command::Accept(incoming(next)));
             next += 1;
+            offers += 1;
         }
         let Some(wish) = bench.pending.first().cloned() else {
             break;

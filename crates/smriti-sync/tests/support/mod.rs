@@ -366,15 +366,14 @@ impl Line {
             self.dropped += 1;
             return;
         }
-        if self.rng.ppm(self.faults.forge_ppm) {
-            if let Frame::Piece(mut piece) = frame.clone() {
-                if !piece.bytes.is_empty() {
-                    let at = self.rng.below(piece.bytes.len() as u64) as usize;
-                    piece.bytes[at] ^= 0x01;
-                    bytes = encode(&Frame::Piece(piece));
-                    self.forged += 1;
-                }
-            }
+        if self.rng.ppm(self.faults.forge_ppm)
+            && let Frame::Piece(mut piece) = frame.clone()
+            && !piece.bytes.is_empty()
+        {
+            let at = self.rng.below(piece.bytes.len() as u64) as usize;
+            piece.bytes[at] ^= 0x01;
+            bytes = encode(&Frame::Piece(piece));
+            self.forged += 1;
         }
         if self.rng.ppm(self.faults.damage_ppm) {
             let at = self.rng.below(bytes.len() as u64) as usize;
