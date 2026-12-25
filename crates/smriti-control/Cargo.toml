@@ -11,6 +11,10 @@ categories.workspace = true
 
 [dependencies]
 smriti-core = { path = "../smriti-core", version = "0.1.0" }
+# Free, available and total space of the file system holding a folder: statvfs on unix (through
+# rustix), GetDiskFreeSpaceExW on windows, behind the crate's own cfg, with no unsafe code here.
+# MIT OR Apache-2.0.
+fs4 = { version = "=1.1.1", default-features = false, features = ["sync"] }
 
 [lints]
 workspace = true

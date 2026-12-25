@@ -18,6 +18,9 @@
 //! - **A control log** ([`LogFile`], [`Persisted`]): every decision is a numbered, checksummed
 //!   line, flushed before it is answered, from which the controller is rebuilt after a power
 //!   cut.
+//! - **Place telemetry** ([`telemetry::Telemetry`]): used, free and total bytes per place,
+//!   growth per day from a bounded ring of samples, the last error per place, and a forecast
+//!   "full in N days" with the window it came from.
 //!
 //! Every call brings the engine's moment; nothing reads a clock, so a manual clock gives the
 //! same answers every time.
@@ -35,6 +38,7 @@ mod log;
 mod record;
 mod restore;
 mod rota;
+pub mod telemetry;
 mod window;
 
 pub use bucket::{Bucket, Cap};

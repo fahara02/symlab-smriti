@@ -74,3 +74,6 @@ are under `crates/smriti-control/tests/`.
 | Windows open and close (REQ-CONTROL-007) | `window.rs`: a rule is always open | `control.rs`: `windows_open_and_close_in_local_time` (1 of 8) |
 | A cancel cut short by a power cut is completed (REQ-CONTROL-010) | `restore.rs`: jobs are not settled after the last record | `restart.rs`: `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` ("nothing runs after a restart") (1 of 3) |
 | A torn last line is cut off (REQ-CONTROL-010) | `log.rs`: the torn line is left in the file | `restart.rs`: `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` (the third opening finds a damaged line) (1 of 3) |
+| The ring is bounded (REQ-TELEMETRY-003) | `telemetry/mod.rs`: the oldest sample is never dropped | `telemetry.rs`: `the_ring_and_the_place_table_are_bounded` (1 of 4) |
+| Growth is measured over the stated window (REQ-TELEMETRY-002) | `telemetry/mod.rs`: every sample in the ring counts, whatever the window | `telemetry.rs`: `steady_growth_gives_a_full_in_forecast_with_its_window` (the growth falls outside 2 GB a day ± 1 %) (1 of 4) |
+| The last error is kept (REQ-TELEMETRY-004) | `telemetry/mod.rs`: a failed space reading is not noted | `telemetry.rs`: `the_last_error_of_a_place_is_typed_and_counted` (1 of 4) |

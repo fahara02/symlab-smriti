@@ -197,3 +197,15 @@ the controller reads no clock, every call brings the engine's moment.
 | REQ-CONTROL-009 | Every control decision is a numbered record of one text line closed by a checksum; every record reads back to itself, and a torn line does not read. | `every_record_reads_back_and_a_torn_line_is_seen` |
 | REQ-CONTROL-010 | The controller is rebuilt from its log alone after a power cut: jobs, their states and last checkpoints, and pauses come back; a cancel cut short is completed and recorded; a torn last line is cut off; a damaged line before the last, or a gap in the numbers, stops the opening with a typed error; a host's recount from its index raises progress, never lowers it. | `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state`; `a_restart_keeps_pauses_and_a_host_recount_raises_progress`; `damage_or_a_gap_in_the_log_stops_the_opening` |
 | REQ-CONTROL-011 | Every refusal is typed and changes nothing: an unknown job, a job that is over, a full job table, a ticket larger than the largest, a ticket given twice, a full queue, the end of a ticket that is not running, a setting that does not fit. | `refusals_are_typed_and_change_nothing` |
+
+## Place telemetry (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/telemetry` and
+`crates/smriti-control/tests/telemetry.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-TELEMETRY-001 | The space of a place (total, free, available; used = total − free) is read by a probe: a folder place reads its file system (statvfs on unix, GetDiskFreeSpaceExW on windows, through `fs4`, no unsafe code); any other place brings its own probe. A missing folder, a refusal, an unreachable place and numbers that do not fit together are typed errors. | `a_folder_tells_its_space_and_a_missing_one_a_typed_error`; `the_last_error_of_a_place_is_typed_and_counted` |
+| REQ-TELEMETRY-002 | Growth per day is a straight line fitted by least squares, in integers, to the used bytes of the samples inside a stated window back from the present; the forecast "full in N days" is the available space over that growth, rounded down, given with the growth and its window; a place that does not grow is not forecast to fill; too few samples or no reading give a typed "no forecast". | `a_steady_growth_is_fitted_and_forecast_with_its_window`; `steady_growth_gives_a_full_in_forecast_with_its_window` |
+| REQ-TELEMETRY-003 | Samples are kept in a bounded ring per place, at most one per stated spacing, the oldest dropped first; the latest reading is always shown; the table of places is bounded and refuses a place beyond it with a typed error. | `the_ring_and_the_place_table_are_bounded` |
+| REQ-TELEMETRY-004 | The last error of each place is kept, typed (a space reading or a wish failure the engine reports), with when it came and how many failures in a row led to it; a good reading ends the run and keeps the last error shown. | `the_last_error_of_a_place_is_typed_and_counted` |

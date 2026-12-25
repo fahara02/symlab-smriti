@@ -15,6 +15,9 @@
   reasons) that holds only its classes.
 - A control log of checksummed lines, flushed before each command is answered, from which the
   controller is rebuilt after a power cut.
+- Place telemetry: used, free and total bytes per place (statvfs or GetDiskFreeSpaceExW
+  through `fs4`, or the place's own probe), growth per day from a bounded ring of samples, the
+  last error per place, and a linear "full in N days" forecast with its window.
 
 ### smriti-core 0.1.0 (first code, not released)
 

@@ -1,4 +1,4 @@
-# Process control (`smriti-control`)
+# Process control and place telemetry (`smriti-control`)
 
 Process control decides **which piece of work starts when**. It never stops a piece of work that
 has started. It holds no thread and reads no clock: every call brings the engine's moment
@@ -142,3 +142,39 @@ off. A bad line followed by good ones is damage, and the opening stops with
 restart, so a job that was being cancelled is cancelled and recorded. Queued tickets are not
 kept: the core gives its wishes again when it opens, and the host submits them again. Progress
 comes back from the last checkpoint; `reconcile` raises it from the index, never lowers it.
+
+## Place telemetry
+
+`smriti_control::telemetry` keeps, per place, the latest space, a bounded ring of samples, and
+the last error, and answers a query. Requirements are `REQ-TELEMETRY-001` to `-004`.
+
+```rust
+Telemetry::new(config: TelemetryConfig) -> Result<Telemetry, TelemetryError>
+Telemetry::sample(&mut self, now: TimeMs, place: PlaceId, probe: &dyn SpaceProbe) -> Result<(), TelemetryError>
+Telemetry::record(&mut self, now: TimeMs, place: PlaceId, reading: Result<Space, SpaceError>) -> Result<(), TelemetryError>
+Telemetry::note_failure(&mut self, now: TimeMs, place: PlaceId, failure: WishFailure) -> Result<(), TelemetryError>
+Telemetry::report(&self, now: TimeMs, place: PlaceId) -> Option<PlaceReport>
+Telemetry::reports(&self, now: TimeMs) -> Vec<PlaceReport>
+
+trait SpaceProbe { fn space(&self) -> Result<Space, SpaceError>; }
+FolderSpace::new(folder: impl Into<PathBuf>) -> FolderSpace          // implements SpaceProbe
+```
+
+- `TelemetryConfig { places_max: 64, samples_max: 720, spacing: 1 h, window: 30 days }` by
+  default: a sample an hour for thirty days, 720 × 16 bytes a place.
+- `Space { total, free, available }`, `used()`. `SpaceError = NotFound | Denied | Unsupported |
+  Away | Inconsistent | Failed`.
+- `PlaceReport { place, space: Option<(TimeMs, Space)>, growth: Result<Growth, NoForecast>,
+  forecast: Forecast, window_from: TimeMs, last_error: Option<LastError> }`.
+- `Growth { per_day: i64, from, to, samples }`: the fitted line over the samples at or after
+  `window_from`; `from` and `to` are the first and last sample used.
+- `Forecast = FullIn { days, growth } | NotGrowing(growth) | Unknown(NoForecast)`,
+  `NoForecast = TooFewSamples | NoSpace | OutOfRange`. "Full in N days" is
+  `available / per_day`, rounded down, linear, and always carries the growth and window it
+  came from.
+- `LastError { at, fault: PlaceFault, in_a_row }`, `PlaceFault = Space(SpaceError) |
+  Wish(WishFailure)`. A good reading sets `in_a_row` to 0 and keeps the last error shown.
+
+The host samples each place at its own pace (the daemon: every few minutes) and reports wish
+failures from the engine's step failures. A folder place uses `FolderSpace`; an object store or a
+removable volume implements `SpaceProbe`.
