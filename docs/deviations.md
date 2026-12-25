@@ -41,7 +41,7 @@ reader takes the plan for what is built.
 | `smriti-cli`: one static program for Linux x86-64 and aarch64 and for Windows | Built and tested on Linux x86-64; the static `x86_64-unknown-linux-musl` build is checked. The aarch64 and Windows builds are not yet built or run; the daemon's signal test runs on unix only | No aarch64 or Windows build machine in this round |
 | The engine answers a scan for the places the core named | It answers for the places attached when it carries the scan out | The core asks its first scan in the step that ends the merge, before any place is attached; answered as asked it found nothing and paused an hour, so `smriti check` checked nothing |
 | `smriti check --all` checks every copy | Every copy not checked within the last scan pause (`scan_idle_ms`, an hour by default) | It sets the check lead to the shortest age limit less that pause. A lead equal to the age made a copy just checked due again at once, and an object never left the window |
-| A lock against two engines on one home | `smriti` takes a create-new lock file in the home folder for every command that writes; `status`, `show` and `rebuild-index` only read | A lock left by a killed program is removed by hand; the message names the file |
+| A lock against two engines on one home | `smriti` takes a create-new lock file in the home folder for every command that writes; `status`, `show` and `rebuild-index` only read | The lock records host and pid; a lock of a process that is not running on this host is taken over on Linux, where `/proc` shows processes. Elsewhere, or for a lock that names no process, it is removed by hand; the message names the file |
 
 ## Decisions taken in this code
 

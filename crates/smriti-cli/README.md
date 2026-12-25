@@ -43,7 +43,8 @@ every run. A device named at two sites, or a volume on two devices, is refused.
 
 `status` and `show` read the places' journals and write nothing. The commands that write hold a
 lock file in the home folder, so one program at a time works on one archive; stop the daemon
-before `add` or `adopt`. A lock left by a program that was killed is removed by hand.
+before `add` or `adopt`. The lock records host and pid; on Linux a lock left by a process of this host that is no longer
+running is taken over, and the program says so. Elsewhere such a lock is removed by hand.
 
 ## Exit codes
 

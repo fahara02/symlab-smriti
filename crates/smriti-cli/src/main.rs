@@ -12,6 +12,7 @@ mod conflicts;
 mod daemon;
 mod example;
 mod ids;
+mod lock;
 mod out;
 mod session;
 mod settings;

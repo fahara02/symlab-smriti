@@ -388,3 +388,36 @@ fn the_same_archive_gives_the_same_output_bytes() {
     }
     fs::remove_dir_all(&work).unwrap();
 }
+
+// covers: REQ-CLI-013
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lock_left_by_a_dead_process_of_this_host_is_taken_over() {
+    let work = fresh_folder("lock");
+    invented_tree(&work.join("tree"), 1);
+    let config = two_places(&work);
+    let tree = work.join("tree");
+    assert_eq!(
+        code(&smriti(&config, &["adopt", tree.to_str().unwrap()])),
+        0
+    );
+    let host = fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    let host = host.trim();
+    let lock = work.join("home").join("lock");
+    // A live process of this host holds it: the home is in use.
+    fs::write(&lock, format!("host={host} pid={}\n", std::process::id())).unwrap();
+    assert_eq!(code(&smriti(&config, &["check"])), 11);
+    // Another host holds it: in use, whatever its pid.
+    fs::write(&lock, "host=another-invented-host pid=1\n").unwrap();
+    assert_eq!(code(&smriti(&config, &["check"])), 11);
+    // A process of this host that has ended: taken over, and said so.
+    let mut ended = Command::new("true").spawn().unwrap();
+    let pid = ended.id();
+    ended.wait().unwrap();
+    fs::write(&lock, format!("host={host} pid={pid}\n")).unwrap();
+    let taken = smriti(&config, &["check"]);
+    assert_eq!(code(&taken), 0);
+    assert!(String::from_utf8_lossy(&taken.stderr).contains("took over the lock"));
+    assert!(!lock.exists());
+    fs::remove_dir_all(&work).unwrap();
+}

@@ -1,57 +1,13 @@
-//! Opening the engine for a command that writes: one program at a time per home folder, held
-//! by a lock file made with create-new and removed when the command ends.
+//! Opening the engine for a command that writes, under the home lock (see `lock`).
 
-use std::fs::{self, OpenOptions};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use smriti_core::defaults::CHECK_LEAD_MS;
 use smriti_engine::{Engine, SystemHostClock};
 
 use crate::config::Loaded;
-use crate::out::{CliError, ErrorClass};
-
-/// The lock file's name in the home folder.
-const LOCK_FILE: &str = "lock";
-
-/// The home folder held by this program; let go when dropped.
-#[derive(Debug)]
-pub struct HomeLock {
-    path: PathBuf,
-}
-
-impl HomeLock {
-    /// Takes the home folder, or says which program holds it.
-    pub fn take(home: &Path) -> Result<HomeLock, CliError> {
-        fs::create_dir_all(home).map_err(|error| {
-            let message = format!("cannot make home {}: {error}", home.display());
-            CliError::of(ErrorClass::Storage, message)
-        })?;
-        let path = home.join(LOCK_FILE);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| {
-                let shown = path.display();
-                CliError::of(
-                    ErrorClass::Busy,
-                    format!(
-                        "home is in use by another smriti program ({error}); if none runs, \
-                     remove {shown}"
-                    ),
-                )
-            })?;
-        let _written = writeln!(file, "{}", std::process::id());
-        Ok(HomeLock { path })
-    }
-}
-
-impl Drop for HomeLock {
-    fn drop(&mut self) {
-        let _removed = fs::remove_file(&self.path);
-    }
-}
+use crate::lock::HomeLock;
+use crate::out::CliError;
 
 /// An engine opened for a command, and the lock it runs under.
 pub struct Session {
