@@ -54,7 +54,7 @@ talks to.
 `POST /v1/query` and `POST /v1/conflicts/preview` are reads: they need no idempotency key and
 change nothing. Every other `POST` is a command.
 
-Every command is a `POST` with a JSON body (`{}` when it has no fields) and a header
+Every command is a `POST` (or `PATCH /v1/config`) with a JSON body (`{}` when it has no fields) and a header
 `Idempotency-Key: <key>`, where `<key>` is 1 to 128 characters of `[A-Za-z0-9._:-]`.
 
 - The first request with a key is carried out; its answer (status code and body) is kept.
@@ -399,6 +399,45 @@ Errors of governance: `policy_invalid` (400; `details.problem`), `selector_inval
 `certificate_untrusted_key` (422), `certificate_key_unfit` (503: the daemon's signing key file
 is missing, unreadable, on a place, or of the wrong form; the operator fixes it).
 
+### 3.9 Configuration, live (B for the archive's settings; R for places and the coming settings)
+
+Every setting can be read, and the live ones changed without restarting the daemon.
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `GET /v1/config` | | `settings`, sorted by `key`: `{key, value, default, min, max, live, source}`. `min`/`max` are null for a setting that is not a number (`allowed` then lists its values); `live` is true when a change takes effect without a restart; `source` is `default`, `file` (the operator's configuration) or `changed` (by `PATCH`). Also `places` (as `GET /v1/places`, with `live: false` per place field in 1.0.0) |
+| B | `PATCH /v1/config` | `settings` (`{key: value, ...}`), `person`, `reason` (both required); an idempotency key | `changed`: `[{key, old, new}]`, sorted by key; nothing when every value was already so |
+| R | `POST /v1/places` | `action` (`add` \| `describe` \| `retire`), `place`, and for `add` and `describe`: `root`, `site`, `device`, `volume`, `can_hold`, `offline`, `check_age_days`, `media_kind`; `person`, `reason` | the place as `GET /v1/places` shows it. Feature `places_live` |
+
+A `PATCH` is checked **as a whole** before anything changes: an unknown key, a value of the
+wrong type or outside its range, or two settings that do not fit together (for example
+`hold_ms > wish_deadline_ms`) answer `400 config_invalid` with `details.problems`, a list of
+`{key, problem}` where `problem` is `unknown_key`, `wrong_type`, `out_of_range` (with `min` and
+`max`), `not_live` or `mismatch` (with `rule`, the engine's words); nothing is changed. A valid
+change is written to the daemon's configuration journal (`<home>/api/config.jsonl`: who, why,
+when, old and new values, append only) before it takes effect, is kept across restarts, and
+writes the event `config.changed` (`person`, `reason`, `changes: [{key, old, new}]`, and the
+idempotency key). The archive's settings take effect by the daemon reopening the archive from
+its files, which takes a moment and needs no restart; work in hand finishes first.
+
+Settings in 1.0.0 (the engine's `SettingsDraft`, with the engine's own defaults and ranges):
+
+| Key | Live | Notes |
+|---|---|---|
+| `copies_target` | yes | copies wanted per object |
+| `count_level` | yes | `site` \| `device` \| `volume` |
+| `removal_devices_min`, `removal_other_sites_min` | yes | never below guarantee 5's floor |
+| `hold_ms`, `hold_margin_ms`, `wish_deadline_ms` | yes | |
+| `check_lead_ms`, `scan_idle_ms`, `scan_batch_max` | yes | |
+| `journal_copies_min`, `journal_batch_facts_max`, `write_attempts_max` | yes | |
+| `window_entries_max`, `queue_slots_max`, `incoming_slots_max`, `places_max`, `domain_nodes_max` | yes | table sizes, applied when the archive reopens |
+| `events_kept`, `keys_kept` | no | the API's own; read at start |
+| `place.<id>.check_age_days`, `place.<id>.can_hold`, `place.<id>.offline` | no in 1.0.0 | fixed once the place is declared in the journal; changed live with feature `places_live` |
+
+Reserved keys (answer `not_live` with feature named in `details` until their branches merge):
+`allow_unreachable_override` and `approvers_min` (governance), `groups_max` (queries),
+`place.<id>.media_kind` and device groups (media), `bandwidth_bytes_per_s` and windows (jobs).
+
 ## 4 Error codes
 
 A closed set; each maps to one HTTP status. The same codes are the variants of the typed error
@@ -433,6 +472,7 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `certificate_untrusted_key` | 422 | no | Signed by another key than the trusted one. | Check the trusted key. |
 | `certificate_key_unfit` | 503 | yes | The daemon's signing key file is missing, unreadable, on a place, or of the wrong form. | The operator fixes the key file. |
 | `override_not_allowed` | 409 | no | `unreachable_override` was sent while `features.allow_unreachable_override` is false. | Bring the copies back, or ask the operator to allow overrides. |
+| `config_invalid` | 400 | no | A configuration change does not pass the check; `details.problems`. Nothing changed. | Fix the values. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
@@ -498,6 +538,7 @@ background work carry neither.
 | `place.attached`, `place.detached` | B | `place` |
 | `hold.set` | B | `hold`, `object`, `kind`, `reason`, `until_ms` |
 | `hold.released` | B | `hold`, `object`, `reason` |
+| `config.changed` | B | `reason`, `changes` (`[{key, old, new}]`) |
 | `removal.approved` | B | `object`, `place`, `approvers`, `reason` |
 | `job.queued` | B | `job`, `kind`, `items` (count) |
 | `job.started` | B | `job`, `kind`, `resumed_after_restart` |
@@ -520,8 +561,8 @@ background work carry neither.
 | Feature | 1.0.0 |
 |---|---|
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
-| `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts` | built |
-| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts`, `config` | built |
+| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `places_live`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
 `features.allow_unreachable_override` is a setting, not a feature: true only when the operator
 allows a removal to go on with unreachable copies (default false).
