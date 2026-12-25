@@ -10,11 +10,19 @@ use smriti_core::*;
 pub struct Index {
     pub places: PlaceTable,
     pub objects: BTreeMap<ObjectId, ObjectRecord>,
+    /// Labels by object, folded from `Labelled` facts.
+    pub labels: BTreeMap<ObjectId, Vec<Label>>,
 }
 
 impl Index {
     pub fn apply(&mut self, fact: &Fact) {
         self.places.apply(fact);
+        if let Fact::Labelled(change) = fact {
+            let labels = self.labels.entry(change.object).or_default();
+            if let Ok(next) = changed_labels(labels, change) {
+                *labels = next;
+            }
+        }
         if let Some(record) = ObjectRecord::from_accepted(fact) {
             self.objects.entry(record.object).or_insert(record);
             return;
@@ -46,6 +54,10 @@ impl Index {
         self.places.encode(&mut out);
         let records: Vec<ObjectRecord> = self.objects.values().cloned().collect();
         out.list(&records);
+        for (object, labels) in &self.labels {
+            object.encode(&mut out);
+            out.list(labels);
+        }
         out.into_bytes()
     }
 

@@ -20,10 +20,11 @@ use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, RemovablePlace};
 
 use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
+use crate::decisions::Decisions;
 use crate::error::EngineError;
 use crate::home::{self, INDEX_FILE};
 use crate::ids::{Sha256Chain, store_place};
-use crate::index::Index;
+use crate::index::{Index, IndexLimits};
 use crate::journal;
 use crate::pickup::{Offer, Pickup};
 use crate::report::{AdoptReport, Report};
@@ -32,6 +33,8 @@ use crate::volume::Volumes;
 /// Offers given before the engine carries out what they caused, so that one journal record
 /// carries the facts of many objects.
 const OFFER_BATCH: u64 = 256;
+/// The folder of the index's pages in the engine's folder: a cache, emptied at every opening.
+const INDEX_PAGES_FOLDER: &str = "index-pages";
 
 /// One place as the engine holds it.
 pub(crate) struct Spot {
@@ -180,6 +183,11 @@ impl Core {
         }
     }
 
+    /// The moment queries judge by: the host's clock, never before the last moment given.
+    pub fn moment(&self) -> TimeMs {
+        TimeMs(self.clock.now_ms().max(self.last_ms))
+    }
+
     /// True when the archive's next deadline has come.
     fn deadline_due(&self) -> bool {
         let now = self.clock.now_ms().max(self.last_ms);
@@ -215,18 +223,24 @@ impl Engine {
     /// number, merges every place's journal into the archive, declares what the journal does
     /// not know yet, attaches every place, and carries out what follows.
     pub fn open(config: &EngineConfig, clock: Box<dyn HostClock>) -> Result<Engine, EngineError> {
-        let settings = Settings::check(&config.settings).map_err(EngineError::Settings)?;
         let epoch = home::next_epoch(&config.home)?;
         let spots = config
             .places
             .iter()
             .map(|spec| open_spot(spec, epoch))
             .collect::<Result<Vec<Spot>, EngineError>>()?;
+        let decisions = Decisions::load(&place_list(&spots))?;
+        let mut draft = config.settings.clone();
+        draft.writer = decisions.writer_for(draft.writer);
+        let settings = Settings::check(&draft).map_err(EngineError::Settings)?;
         let now = TimeMs(clock.now_ms());
         let (archive, step) = Archive::open(settings.clone(), Sha256Chain, now, epoch);
         let core = Core {
             archive,
-            index: Index::default(),
+            index: Index::new(
+                Some(config.home.join(INDEX_PAGES_FOLDER)),
+                IndexLimits::default(),
+            ),
             pickup: Pickup::default(),
             staged: BTreeMap::new(),
             queue: VecDeque::new(),
@@ -245,19 +259,19 @@ impl Engine {
             volumes: Volumes::default(),
         };
         engine.replay_volume_log()?;
-        engine.start(step)?;
+        engine.start(step, &decisions)?;
         Ok(engine)
     }
 
     /// Merges the journals, declares, attaches, and runs.
-    fn start(&mut self, opening: Step) -> Result<(), EngineError> {
+    fn start(&mut self, opening: Step, decisions: &Decisions) -> Result<(), EngineError> {
         let read = opening
             .wishes
             .iter()
             .find(|wish| matches!(wish.kind, WishKind::ReadJournals))
             .map(|wish| wish.id);
         let _answer = self.core.take(opening)?;
-        self.merge_journals()?;
+        self.merge_journals(decisions)?;
         if let Some(wish) = read {
             let answer = WishAnswer::Done;
             let _answer = self.core.step(&Command::Answer { wish, answer })?;
@@ -278,21 +292,39 @@ impl Engine {
         for place in places {
             self.attach(place)?;
         }
-        self.run_until_idle()
+        self.run_until_idle()?;
+        self.replay(decisions)
+    }
+
+    /// Gives the archive again the corrections a person kept from both readings, once.
+    fn replay(&mut self, decisions: &Decisions) -> Result<(), EngineError> {
+        for decision in decisions.pending_replays() {
+            for correction in &decision.replay {
+                let _answer = self.core.step(&Command::Decide(*correction))?;
+            }
+            self.run_until_idle()?;
+            for place in self.spots.iter().filter_map(Spot::place) {
+                crate::decisions::mark_applied(place, &decision)?;
+            }
+        }
+        Ok(())
     }
 
     /// Sends every record of every place's journal to the archive, in rounds, then the end.
-    fn merge_journals(&mut self) -> Result<(), EngineError> {
-        let places: Vec<&dyn Place> = self.spots.iter().filter_map(Spot::place).collect();
+    fn merge_journals(&mut self, decisions: &Decisions) -> Result<(), EngineError> {
+        let places = place_list(&self.spots);
         let core = &mut self.core;
         let mut failed: Option<EngineError> = None;
-        journal::for_each_round(&places, &mut |round| match core
-            .expect_taken(&Command::Merge(round), "merge")
-        {
-            Ok(()) => ControlFlow::Continue(()),
-            Err(error) => {
-                failed = Some(error);
-                ControlFlow::Break(())
+        journal::for_each_round(&places, &mut |round| {
+            if left_out(decisions, &round) {
+                return ControlFlow::Continue(());
+            }
+            match core.expect_taken(&Command::Merge(round), "merge") {
+                Ok(()) => ControlFlow::Continue(()),
+                Err(error) => {
+                    failed = Some(error);
+                    ControlFlow::Break(())
+                }
             }
         })
         .map_err(EngineError::Journal)?;
@@ -477,6 +509,19 @@ fn is_busy(answer: Answer) -> bool {
     )
 }
 
+/// Every place, seen through the place interface.
+fn place_list(spots: &[Spot]) -> Vec<&dyn Place> {
+    spots.iter().filter_map(Spot::place).collect()
+}
+
+/// True for a round a person's deferral keeps out of the merge.
+pub(crate) fn left_out(decisions: &Decisions, round: &MergeInput) -> bool {
+    match round {
+        MergeInput::Round { number, writer, .. } => decisions.left_out(number.0, *writer),
+        MergeInput::End => false,
+    }
+}
+
 /// A folder place seen through the place interface.
 pub(crate) fn as_place(folder: &FolderPlace) -> &dyn Place {
     folder
@@ -535,6 +580,12 @@ pub(crate) fn declarations(spots: &[Spot], table: &PlaceTable) -> Vec<Command> {
         }
         if table.place(spot.spec.id).is_none() {
             commands.push(Command::DeclarePlace(spot.spec.place_declaration()));
+        }
+    }
+    for spot in spots {
+        let attributes = spot.spec.place_attributes();
+        if table.attributes(spot.spec.id) != attributes {
+            commands.push(Command::DescribePlace(attributes));
         }
     }
     commands

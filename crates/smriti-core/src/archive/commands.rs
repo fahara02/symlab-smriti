@@ -7,6 +7,7 @@ use crate::archive::requests;
 use crate::archive::stepper::Stepper;
 use crate::model::command::{Command, Decision, Incoming};
 use crate::model::fact::{Fact, foreign_fits};
+use crate::model::label::{LabelChange, check_change};
 use crate::model::outcome::{Answer, Refused, WorkClass};
 use crate::plan::queue::{IncomingSlot, Slot};
 
@@ -19,6 +20,9 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::Place(change) => presence::change(st, *change),
         Command::DeclareDomain(node) => presence::declare_domain(st, node),
         Command::DeclarePlace(place) => presence::declare_place(st, place),
+        Command::DescribePlace(attributes) => presence::describe_place(st, attributes),
+        Command::GroupDevices(group) => presence::group_devices(st, group),
+        Command::Label(change) => label(st, change),
         Command::Merge(input) => opening::merge(st, input),
         Command::Tick => {}
         Command::CheckPlace(place) => requests::check_place(st, *place),
@@ -79,6 +83,18 @@ fn accept(st: &mut Stepper<'_>, incoming: &Incoming) {
     };
     if st.state.queues.incoming.push(slot).is_err() {
         st.answer(Answer::Refused(Refused::QueueFull(WorkClass::New)));
+    }
+}
+
+/// Records a change of an object's labels that keeps its limits. Whether the object will hold
+/// too many labels after it is for the fold to judge: the core does not see the labels.
+fn label(st: &mut Stepper<'_>, change: &LabelChange) {
+    if !can_record(st) {
+        return;
+    }
+    match check_change(&change.set, &change.unset) {
+        Ok(()) => st.fact(Fact::Labelled(change.clone())),
+        Err(problem) => st.answer(Answer::Refused(Refused::Label(problem))),
     }
 }
 

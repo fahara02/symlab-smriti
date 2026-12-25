@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use smriti_core::{
-    DomainDeclaration, DomainId, DomainLevel, DurationMs, PartsPerBillion, PlaceDeclaration,
-    PlaceId, SettingsDraft,
+    DomainDeclaration, DomainId, DomainLevel, DurationMs, MediaKind, PartsPerBillion,
+    PlaceAttributes, PlaceDeclaration, PlaceId, SettingsDraft,
 };
 use smriti_store::ArchiveId;
 
@@ -47,6 +47,10 @@ pub struct PlaceSpec {
     pub offline_only: bool,
     /// The longest time between two checks of a copy there.
     pub check_age_ms: u64,
+    /// The kind of medium the place keeps its copies on; unknown counts as no kind.
+    pub media: MediaKind,
+    /// Whether the place is kept offline: a copy there is the offline copy of 3-2-1.
+    pub offline: bool,
     /// Some for a removable volume: it is opened when the host says it is mounted, not at
     /// start, is offline-only and grants no holds.
     pub volume: Option<VolumeSpec>,
@@ -62,12 +66,14 @@ impl PlaceSpec {
             can_hold: true,
             offline_only: false,
             check_age_ms: CHECK_AGE_DEFAULT_MS,
+            media: MediaKind::Unknown,
+            offline: false,
             volume: None,
         }
     }
 
     /// A removable volume, usually mounted at `root`: offline-only, granting no holds (it may
-    /// be pulled out at any moment), with a check every 30 days.
+    /// be pulled out at any moment), kept offline, with a check every 30 days.
     pub fn removable(
         root: PathBuf,
         id: PlaceId,
@@ -77,8 +83,26 @@ impl PlaceSpec {
         PlaceSpec {
             can_hold: false,
             offline_only: true,
+            offline: true,
             volume: Some(volume),
             ..PlaceSpec::new(root, id, nodes)
+        }
+    }
+
+    /// The same place with its medium and offline mark declared.
+    #[must_use]
+    pub fn with_media(mut self, media: MediaKind, offline: bool) -> PlaceSpec {
+        self.media = media;
+        self.offline = offline;
+        self
+    }
+
+    /// The declaration of the place's medium and offline mark.
+    pub fn place_attributes(&self) -> PlaceAttributes {
+        PlaceAttributes {
+            place: self.id,
+            media: self.media,
+            offline: self.offline,
         }
     }
 
