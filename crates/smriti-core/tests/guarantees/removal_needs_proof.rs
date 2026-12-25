@@ -506,7 +506,7 @@ fn no_remove_leaves_before_the_facts_it_rests_on_are_durable() {
         .cloned()
         .expect("the removal leaves once its facts are durable");
     let WishKind::Remove { not_after, .. } = remove.kind else {
-        unreachable!()
+        panic!("not a Remove: {remove:?}");
     };
     assert!(
         not_after.0 > bench.now,
