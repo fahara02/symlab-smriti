@@ -513,3 +513,58 @@ fn no_remove_leaves_before_the_facts_it_rests_on_are_durable() {
         "the holds still run when it leaves"
     );
 }
+
+// covers: REQ-REMOVE-008
+#[test]
+fn a_copy_another_removal_counts_on_as_its_witness_is_not_removed_until_that_removal_ends() {
+    // Places that cannot hold: a witness is protected by its journaled record alone.
+    let spots: Vec<Spot> = five_places()
+        .into_iter()
+        .map(|spot| Spot {
+            can_hold: false,
+            ..spot
+        })
+        .collect();
+    let mut draft = small_settings(1);
+    draft.copies_target = 4;
+    let mut bench = Bench::new(&draft, &spots);
+    bench.step(Command::Accept(incoming(1)));
+    bench.settle(400);
+    // Removal A runs up to its Remove, which stays unanswered.
+    approve(&mut bench, 1);
+    run_except(&mut bench, 400, is_remove);
+    let first = bench.take(is_remove).expect("removal A is asked");
+    let witness = bench.index.objects[&object(1)]
+        .witnesses
+        .iter()
+        .find(|(_, removal)| *removal == place(1))
+        .map(|(witness, _)| *witness)
+        .expect("removal A has a journaled witness");
+    // Removal B of A's witness copy: refused while A is open.
+    bench.step(Command::Decide(Decision::ApproveRemoval {
+        object: object(1),
+        place: witness,
+    }));
+    run_except(&mut bench, 400, is_remove);
+    let removes_witness =
+        |wish: &Wish| matches!(wish.kind, WishKind::Remove { place, .. } if place == witness);
+    assert!(
+        !bench.pending.iter().any(removes_witness),
+        "the copy at {witness:?} was asked to go while removal A counts on it"
+    );
+    assert_ne!(
+        bench.index.objects[&object(1)].copy_at(witness),
+        Some(CopyState::Removed)
+    );
+    // A ends: now B may start.
+    bench.answer(&first, WishAnswer::Removed);
+    run_except(&mut bench, 400, is_remove);
+    assert_eq!(
+        bench.index.objects[&object(1)].copy_at(place(1)),
+        Some(CopyState::Removed)
+    );
+    assert!(
+        bench.pending.iter().any(removes_witness),
+        "removal B starts once removal A has ended"
+    );
+}

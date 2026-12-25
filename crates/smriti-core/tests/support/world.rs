@@ -645,7 +645,21 @@ impl World {
             if places.is_empty() {
                 return;
             }
-            let place = *self.rng.pick(&places);
+            // Now and then a person approves removing a copy that an open removal counts on
+            // as its journaled witness: the crossing the archive must refuse until that
+            // removal ends (the copy count after every removal judges it).
+            let witnessed: Vec<PlaceId> = record
+                .witnesses
+                .iter()
+                .map(|(witness, _)| *witness)
+                .filter(|witness| places.contains(witness))
+                .collect();
+            let place = if !witnessed.is_empty() && self.rng.chance(500) {
+                *self.faults.entry("approval of a witness copy").or_insert(0) += 1;
+                *self.rng.pick(&witnessed)
+            } else {
+                *self.rng.pick(&places)
+            };
             Decision::ApproveRemoval { object, place }
         };
         self.step(Command::Decide(decision));
