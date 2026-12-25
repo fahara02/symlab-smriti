@@ -117,7 +117,8 @@ fn common_checks(
     if record.governance.authorization.is_some() {
         return Err(LeftOutReason::AlreadyAuthorized);
     }
-    if !estate.book.blocking_holds(record, labels).is_empty() {
+    // A person's hold on the object (a decision) blocks as a named hold does.
+    if record.held || !estate.book.blocking_holds(record, labels).is_empty() {
         return Err(LeftOutReason::Held);
     }
     if want.protective.is_some() {

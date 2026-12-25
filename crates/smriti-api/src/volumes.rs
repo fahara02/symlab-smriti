@@ -15,7 +15,7 @@ use crate::error::ApiError;
 use crate::fetch::path_is_valid;
 use crate::ids::place_text;
 use crate::reads::parse;
-use crate::worker::{Meta, Worker};
+use crate::worker::{Meta, VolumeCommand, Worker};
 
 #[derive(Deserialize)]
 struct LabelBody {
@@ -96,6 +96,22 @@ pub(crate) fn entry_json(entry: &VolumeLogEntry) -> Option<Value> {
 }
 
 impl Worker {
+    /// Carries out one volume command.
+    pub(crate) fn carry_volume(
+        &mut self,
+        command: VolumeCommand,
+        meta: &Meta,
+    ) -> Result<Value, ApiError> {
+        match command {
+            VolumeCommand::Label(body) => self.label_volume(body, meta),
+            VolumeCommand::CheckOut(body) => self.check_out_volume(body, meta),
+            VolumeCommand::CheckIn(body) => self.check_in_volume(body, meta),
+            VolumeCommand::Location(body) => self.locate_volume(body, meta),
+            VolumeCommand::Custodian(body) => self.keep_volume(body, meta),
+            VolumeCommand::Custody(place) => self.volume_custody(&place),
+        }
+    }
+
     pub(crate) fn label_volume(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
         let body: LabelBody = parse(body)?;
         let _reason = reason_of(&body.person, &body.reason)?;

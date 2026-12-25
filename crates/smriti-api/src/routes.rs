@@ -13,7 +13,9 @@ use crate::http::{Request, Response};
 use crate::ids::{hex, parse_object};
 use crate::keys::{Claim, Kept, key_is_valid};
 use crate::records::Filter;
-use crate::worker::{ABANDONED, Call, Command, Meta, Msg, PENDING, Shared};
+use crate::worker::{
+    ABANDONED, Call, Command, Governed, Meta, Msg, PENDING, Shared, VolumeCommand,
+};
 
 /// How long a request waits for the worker to start it.
 const START_WAIT: Duration = Duration::from_secs(30);
@@ -34,14 +36,11 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("GET", "/v1/head", "head_anchor"),
     ("POST", "/v1/jobs/settings", "job_priorities"),
     ("POST", "/v1/drill", "drill"),
-    ("POST", "/v1/policy", "policy"),
     ("POST", "/v1/retention/set", "retention"),
     ("POST", "/v1/retention/apply", "retention"),
-    ("POST", "/v1/removals/request", "approvals_n"),
     ("POST", "/v1/certificates/issue", "removal_certificates"),
     ("GET", "/v1/certificates", "removal_certificates"),
     ("POST", "/v1/certificates/verify", "removal_certificates"),
-    ("GET", "/v1/policy", "policy"),
     ("GET", "/v1/due", "due_list"),
     ("POST", "/v1/views", "views"),
     ("POST", "/v1/share-lock", "share_lock"),
@@ -70,11 +69,36 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/volumes/attach", Command::VolumeAttach),
     ("/v1/volumes/detach", Command::VolumeDetach),
     ("/v1/corrections", Command::Correct),
-    ("/v1/volumes/label", Command::VolumeLabel),
-    ("/v1/volumes/checkout", Command::VolumeCheckOut),
-    ("/v1/volumes/checkin", Command::VolumeCheckIn),
-    ("/v1/volumes/location", Command::VolumeLocation),
-    ("/v1/volumes/custodian", Command::VolumeCustodian),
+    ("/v1/volumes/label", |body| {
+        Command::Volume(VolumeCommand::Label(body))
+    }),
+    ("/v1/volumes/checkout", |body| {
+        Command::Volume(VolumeCommand::CheckOut(body))
+    }),
+    ("/v1/volumes/checkin", |body| {
+        Command::Volume(VolumeCommand::CheckIn(body))
+    }),
+    ("/v1/volumes/location", |body| {
+        Command::Volume(VolumeCommand::Location(body))
+    }),
+    ("/v1/volumes/custodian", |body| {
+        Command::Volume(VolumeCommand::Custodian(body))
+    }),
+    ("/v1/policy", |body| {
+        Command::Governed(Governed::PolicySet(body))
+    }),
+    ("/v1/policy/unreachable_override", |body| {
+        Command::Governed(Governed::AllowUnreachable(body))
+    }),
+    ("/v1/removals/request", |body| {
+        Command::Governed(Governed::Request(body))
+    }),
+    ("/v1/removals/cancel", |body| {
+        Command::Governed(Governed::Cancel(body))
+    }),
+    ("/v1/removals/purge_due", |body| {
+        Command::Governed(Governed::PurgeDue(body))
+    }),
     ("/v1/conflicts/resolve", Command::ConflictResolve),
 ];
 
@@ -89,6 +113,7 @@ const READS: &[&str] = &[
     "/v1/conflicts",
     "/v1/config",
     "/v1/volumes/custody",
+    "/v1/policy",
 ];
 
 /// The answer to one request.
@@ -137,13 +162,12 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
     match request.path.as_str() {
         "/v1/status" => call(sender, Command::Status, Meta::default()),
         "/v1/places" => call(sender, Command::Places, Meta::default()),
-        "/v1/volumes/custody" => {
-            let place = request
-                .query("place")
-                .ok_or_else(|| ApiError::field("place", "required"))?
-                .to_owned();
-            call(sender, Command::VolumeCustody(place), Meta::default())
-        }
+        "/v1/policy" => call(
+            sender,
+            Command::Governed(Governed::PolicyGet),
+            Meta::default(),
+        ),
+        "/v1/volumes/custody" => custody(sender, request),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
@@ -171,6 +195,19 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
             None => Err(ApiError::new(Code::NotFound, "no such endpoint")),
         },
     }
+}
+
+/// `GET /v1/volumes/custody?place=`.
+fn custody(sender: &Sender<Msg>, request: &Request) -> Result<Value, ApiError> {
+    let place = request
+        .query("place")
+        .ok_or_else(|| ApiError::field("place", "required"))?
+        .to_owned();
+    call(
+        sender,
+        Command::Volume(VolumeCommand::Custody(place)),
+        Meta::default(),
+    )
 }
 
 /// A number from the query, with its default and bounds.

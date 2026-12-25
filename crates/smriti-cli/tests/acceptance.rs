@@ -584,6 +584,21 @@ fn p12_a_removal_waits_for_its_proof() {
     work.stop();
 }
 
+/// Labels the blank volume `vault` of a work folder made with a volume, and attaches it.
+fn label_vault(work: &Work) {
+    let path = work
+        .root
+        .join("volumes")
+        .join("vault")
+        .display()
+        .to_string();
+    let label =
+        json!({ "path": path, "place": place_id(3), "person": "tester", "reason": "new disk" });
+    let (status, labelled) = work.call("POST", "/v1/volumes/label", Some(("label", &label)));
+    assert_eq!(status, 200, "{labelled}");
+    assert_eq!(labelled["attached"], true, "{labelled}");
+}
+
 /// Posts a custody change and returns the volume's custody.
 fn note(work: &Work, key: &str, path: &str, body: Value) -> Value {
     let (status, custody) = work.call("POST", path, Some((key, &body)));
@@ -595,6 +610,98 @@ fn note(work: &Work, key: &str, path: &str, body: Value) -> Value {
 /// these configurations): copies written just now are let age past it first.
 fn age_past_scan_pause() {
     std::thread::sleep(Duration::from_millis(1_500));
+}
+
+// covers: REQ-ACCEPT-013
+/// P12 (b to g): removals asked of the governance, each case refused with its own typed reason
+/// and nothing changed, and the right one authorized into the holding area, where it can be
+/// cancelled.
+#[test]
+fn p12_each_wrong_removal_is_refused_with_its_own_reason() {
+    // With a labelled volume, so an offline copy exists elsewhere, as leaving a place asks.
+    let mut work = Work::with_volume("p12b", 4);
+    work.start();
+    label_vault(&work);
+    let kept = offered(&work, 4, 4);
+    let ask = |work: &Work, key: &str, body: Value| -> Value {
+        let (status, answer) = work.call("POST", "/v1/removals/request", Some((key, &body)));
+        eprintln!("{key}: {status} {answer}");
+        answer
+    };
+    let leave_one = |object: &str, approvers: Value| json!({ "object": object, "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": approvers });
+    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    let (status, answer) = work.call("POST", "/v1/policy", Some(("policy", &policy)));
+    assert_eq!(status, 200, "{answer}");
+    // (c) one approver where two are needed; the same person twice.
+    let c1 = ask(&work, "c-one", leave_one(&kept[0].0, json!(["anna"])));
+    let c2 = ask(
+        &work,
+        "c-twice",
+        leave_one(&kept[0].0, json!(["anna", "anna"])),
+    );
+    let approval =
+        json!({ "object": kept[0].0, "place": place_id(0), "approvers": ["anna"], "reason": "r" });
+    let (status, plain) = work.call("POST", "/v1/removals/approve", Some(("c-plain", &approval)));
+    eprintln!("c-plain: {status} {plain}");
+    // (d) a copy unreachable; (e) the override while it is not allowed.
+    let (status, _) = work.call(
+        "POST",
+        "/v1/places/detach",
+        Some(("away", &json!({ "place": place_id(1) }))),
+    );
+    assert_eq!(status, 200);
+    let d = ask(&work, "d", leave_one(&kept[1].0, json!(["anna", "bob"])));
+    let mut e_body = leave_one(&kept[1].0, json!(["anna", "bob"]));
+    e_body["unreachable_override"] = json!({ "person": "anna", "reason": "disk gone" });
+    let e = ask(&work, "e", e_body);
+    let (status, _) = work.call(
+        "POST",
+        "/v1/places/attach",
+        Some(("back", &json!({ "place": place_id(1) }))),
+    );
+    assert_eq!(status, 200);
+    // (f) a held object.
+    let hold =
+        json!({ "object": kept[2].0, "person": "tester", "reason": "review", "kind": "review" });
+    let (status, _) = work.call("POST", "/v1/holds/set", Some(("hold", &hold)));
+    assert_eq!(status, 200);
+    let f = ask(&work, "f", leave_one(&kept[2].0, json!(["anna", "bob"])));
+    // (g) everything right: authorized, into the holding area, then cancelled.
+    let g = ask(&work, "g", leave_one(&kept[3].0, json!(["anna", "bob"])));
+    std::thread::sleep(Duration::from_secs(2));
+    let held_back = work.copy_on("one", &kept[3].1).is_some();
+    eprintln!("g: copy still on one (holding area): {held_back}");
+    let cancel = json!({ "object": kept[3].0, "person": "anna", "reason": "changed mind" });
+    let (status, cancelled) = work.call("POST", "/v1/removals/cancel", Some(("cancel", &cancel)));
+    eprintln!("cancel: {status} {cancelled}");
+    let reason = |answer: &Value| answer["left_out"][0]["reason"].clone();
+    assert_eq!(reason(&c1), "too_few_approvers", "(c) one approver: {c1}");
+    assert_eq!(
+        reason(&c2),
+        "too_few_approvers",
+        "(c) the same person twice: {c2}"
+    );
+    assert_eq!(
+        plain["error"]["details"]["reason"], "too_few_approvers",
+        "{plain}"
+    );
+    assert_eq!(reason(&d), "copy_unreachable", "(d): {d}");
+    assert_eq!(
+        e["error"]["details"]["problem"], "OverrideNotAllowed",
+        "(e): {e}"
+    );
+    assert_eq!(reason(&f), "held", "(f): {f}");
+    assert_eq!(g["facts"], 1, "(g) authorized: {g}");
+    assert_eq!(g["left_out"], json!([]), "{g}");
+    assert!(held_back, "(g) the copy waits in the holding area");
+    assert_eq!(status, 200, "a waiting removal is cancelled: {cancelled}");
+    for (object, bytes) in &kept[..3] {
+        assert!(
+            work.copy_on("one", bytes).is_some(),
+            "{object}: nothing changed"
+        );
+    }
+    work.stop();
 }
 
 fn wait_file(path: &std::path::Path) {

@@ -14,6 +14,7 @@ mod conflicts;
 mod error;
 mod events;
 mod fetch;
+mod governance;
 mod holds;
 mod http;
 mod ids;

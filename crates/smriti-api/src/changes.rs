@@ -364,12 +364,23 @@ impl Worker {
 
     pub(crate) fn approve(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
         let body: ApproveBody = parse(body)?;
-        if body.approvers_required.is_some_and(|required| required > 1) {
-            return Err(ApiError::not_built("approvals_n"));
-        }
         reason_field(&body.reason)?;
         if body.approvers.is_empty() || body.approvers.iter().any(String::is_empty) {
             return Err(ApiError::field("approvers", "at least one approver"));
+        }
+        // Distinct people, at least as many as the request and the policy ask.
+        let mut distinct: Vec<&String> = body.approvers.iter().collect();
+        distinct.sort();
+        distinct.dedup();
+        let policy_min = u64::from(
+            self.engine_for_change()?
+                .governance()
+                .policy()
+                .approvers_min,
+        );
+        let wanted = policy_min.max(body.approvers_required.unwrap_or(1));
+        if u64::try_from(distinct.len()).unwrap_or(u64::MAX) < wanted {
+            return Err(ApiError::refused("too_few_approvers"));
         }
         let object = object_field(&body.object, "object")?;
         let place = self.known_place(&body.place)?;

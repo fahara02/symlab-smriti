@@ -70,6 +70,40 @@ impl Shared {
     }
 }
 
+/// The volume commands beyond attach and detach.
+#[derive(Clone, Debug, PartialEq)]
+pub enum VolumeCommand {
+    /// `POST /v1/volumes/label`.
+    Label(Value),
+    /// `POST /v1/volumes/checkout`.
+    CheckOut(Value),
+    /// `POST /v1/volumes/checkin`.
+    CheckIn(Value),
+    /// `POST /v1/volumes/location`.
+    Location(Value),
+    /// `POST /v1/volumes/custodian`.
+    Custodian(Value),
+    /// `GET /v1/volumes/custody?place=`.
+    Custody(String),
+}
+
+/// The governance commands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Governed {
+    /// `POST /v1/policy`.
+    PolicySet(Value),
+    /// `GET /v1/policy`.
+    PolicyGet,
+    /// `POST /v1/policy/unreachable_override`.
+    AllowUnreachable(Value),
+    /// `POST /v1/removals/request`.
+    Request(Value),
+    /// `POST /v1/removals/cancel`.
+    Cancel(Value),
+    /// `POST /v1/removals/purge_due` (its body is ignored).
+    PurgeDue(Value),
+}
+
 /// What a request asks of the worker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -118,18 +152,10 @@ pub enum Command {
     VolumeDetach(Value),
     /// `POST /v1/corrections`.
     Correct(Value),
-    /// `POST /v1/volumes/label`.
-    VolumeLabel(Value),
-    /// `POST /v1/volumes/checkout`.
-    VolumeCheckOut(Value),
-    /// `POST /v1/volumes/checkin`.
-    VolumeCheckIn(Value),
-    /// `POST /v1/volumes/location`.
-    VolumeLocation(Value),
-    /// `POST /v1/volumes/custodian`.
-    VolumeCustodian(Value),
-    /// `GET /v1/volumes/custody?place=`.
-    VolumeCustody(String),
+    /// A volume's label and custody.
+    Volume(VolumeCommand),
+    /// Governance: the policy, removals asked by people, the holding area.
+    Governed(Governed),
     /// `GET /v1/config`.
     ConfigGet,
     /// `PATCH /v1/config`.
@@ -405,7 +431,7 @@ impl Worker {
     }
 
     /// The answer for an engine error. A fault drops the engine; it opens again from its files.
-    fn engine_error(&mut self, error: EngineError) -> ApiError {
+    pub(crate) fn engine_error(&mut self, error: EngineError) -> ApiError {
         let message = error.to_string();
         match error {
             EngineError::Stopped(stop) => {
