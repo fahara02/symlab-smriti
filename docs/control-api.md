@@ -163,12 +163,12 @@ A place the daemon was not opened with gets `404 unknown_place`.
 | B | `POST /v1/holds/release` | `hold`, `person` (required), `reason` | the hold, with `released_ms`. The object stays held while any other hold on it is open. |
 | B | `GET /v1/holds?object=<id>&after=<cursor>&limit=<n>` | `object` optional | `holds` (open ones, ascending `hold`), `next` |
 | B | `POST /v1/removals/approve` | `object`, `place`, `approvers` (list of persons, at least one), `reason` | `object`, `place`, `approved: true`. The removal runs only with proof (two other checked copies on different devices, one at another site, held); approval alone removes nothing. |
-| R | `POST /v1/removals/approve` with `approvers_required` > 1 | | feature `approvals_n` |
-| R | `GET /v1/removals/{object}/certificate?place=` | | a signed record of the removal. Feature `removal_certificates` |
+| R | `POST /v1/removals/approve` with `approvers_required` > 1 | | use `POST /v1/removals/request` (3.8); feature `approvals_n` |
 | R | `POST /v1/corrections` | `object`, `derived_from` or `withdraw: true`, `person`, `reason` | feature `corrections` |
 | R | `GET /v1/head` | | the journal head anchor: `number`, `hash`, `signed`. Feature `head_anchor` |
 
-A hold is kept until released. In 1.0.0 `until_ms` is recorded and shown, and a hold whose
+Holds map to the engine's named holds with feature `holds_named` (3.8). A hold is kept until
+released. In 1.0.0 `until_ms` is recorded and shown, and a hold whose
 `until_ms` has passed is still open until released; automatic release is feature `retention`.
 
 In 1.0.0 the person, approvers and reason are recorded in the event stream and the daemon's
@@ -245,9 +245,6 @@ is final, and a final job never runs again. To try again, queue a new job.
 | B | `POST /v1/pause` | `person`, `reason` | `state: paused`. The daemon finishes the wish in hand, then starts no more background work: no new jobs, no routine checks or repairs. Status, query and events still answer. Commands that change the archive (offer, attach, detach, holds, approvals) get `409 paused`. |
 | B | `POST /v1/resume` | `person`, `reason` | `state: running` |
 | R | `POST /v1/drill` | `seed`, `sample` (count), `destination_place` | a job of kind `drill`. Feature `drill` |
-| R | `POST /v1/policy` | `policy` (object), `dry_run` (bool) | with `dry_run`: the changes it would cause (`due`, `removals`, `copies_to_make`), applying nothing. Feature `policy` |
-| R | `GET /v1/policy` | | the policy in force: copies, retention, holds by rule |
-| R | `GET /v1/due?after=&limit=` | | objects due for check, repair or retention, in due order. Feature `due_list` |
 | R | `POST /v1/views` | `name`, `root`, `select` | a view built by reflink. Feature `views` |
 | R | `POST /v1/share-lock` | `place`, `person`, `reason` | feature `share_lock` |
 | R | `POST /v1/places/encryption` | `place`, `key_ref` | feature `encryption` |
@@ -337,6 +334,71 @@ recorded at every place with its person, reason and the daemon's clock (`at_ms`)
 event `conflict.resolved` is written. Conflicts that do not block opening (`damaged_tail`,
 `damaged_reading`) are listed and resolved while the archive runs.
 
+### 3.8 Governance: policy, named holds, retention, removals, certificates (R)
+
+Placement policy, named holds, retention and the two removal flows are journaled facts of the
+engine's governance (its `GovernanceCommand`, explained in `docs/governance.md`); nothing here
+weakens guarantee 5. Every command below takes `dry_run` (bool, default false): with it the
+daemon answers the engine's dry run for that command and writes nothing (no idempotency key is
+needed then). `today_ms` is the daemon's calendar clock (ms since 1970 UTC) unless a dry run
+passes its own.
+
+| | Method and path | Request | Result (not `dry_run`) | Feature |
+|---|---|---|---|---|
+| R | `POST /v1/policy` | `policy`, `person`, `reason`, `dry_run` | an outcome | `policy` |
+| R | `GET /v1/policy` | | `policy` (as below) and `set_ms`, `person`, `reason` of the last change | `policy` |
+| R | `POST /v1/retention/set` | `object`, `until_ms`, `person`, `dry_run` | an outcome | `retention` |
+| R | `POST /v1/retention/apply` | `person`, `dry_run` (sets each object's retention end from the first matching rule) | an outcome | `retention` |
+| R | `POST /v1/removals/request` | `object`, `cause` (`{ "kind": "end_of_retention" }` or `{ "kind": "leave_place", "place": <id> }`), `approvers` (persons, distinct, at least the policy's `approvers_min`), optional `unreachable_override` (`{person, reason}`: go on although some copies are unreachable; they are left and listed), `dry_run` | an outcome | `approvals_n` |
+| R | `GET /v1/due?today_ms=&after=<cursor>&limit=` | | `rows`: `{until_ms, object, held, authorized}`, by `until_ms` then object; `next` | `due_list` |
+| R | `POST /v1/certificates/issue` | `person` | `certificates`: those issued for removals finished since the last issue | `removal_certificates` |
+| R | `GET /v1/certificates?object=<id>` | | `certificates` of the object, oldest first | `removal_certificates` |
+| R | `POST /v1/certificates/verify` | `certificate` (base64 of its bytes), optional `trusted_key` (64 hex) | `valid: true` and the certificate, or an error below; needs no archive | `removal_certificates` |
+
+**A policy**: `approvers_min` (1..255) and `rules`, in order, each `{selector, target,
+protective}`. `selector`: `{terms: [...]}`, each term `{key, value}` (equals) or `{key}`
+(exists); no terms is every object. `target`: `copies` (each `{level: site|device|volume,
+media: <media_kind> or null, count}`), `offline_min`, `off_site_min`, `retain_for_ms` (or null),
+`leave` (`{place, not_before_ms, copies_elsewhere}` or null). A `protective` rule may not leave a
+place, and nothing is removed from an object it matches.
+
+**An outcome** (the engine's `GovernOutcome`): `facts` (journaled), `approvals` (`{object,
+place}` authorized for removal), `left_out` (`{object, reason}`).
+
+**A dry run** (the engine's `DryRunReport`): `facts`, `objects_touched`, `bytes_touched`,
+`copies_removed`, `objects_removed_everywhere`, `bytes_freed`, `left_out`, and `before` and
+`after`, each `{objects, bytes, meeting, short_of_copies, short_of_media, short_of_off_site}`.
+
+**Why an object is left out** (closed, the engine's `LeftOutReason`): `unknown_object`,
+`unknown_place`, `held`, `protected`, `no_retention`, `retention_not_ended`,
+`already_authorized`, `too_few_approvers`, `copy_unreachable`, `no_copy_there`,
+`offline_only_place`, `leave_not_yet`, `too_few_copies_elsewhere`, `no_offline_copy_elsewhere`,
+`below_policy`, `nothing_to_remove`. Why a copy was left by an authorized removal: `unreachable`,
+`offline_only`.
+
+**A certificate**: `object`, `public_key` (64 hex), `bytes` (base64 of the signed certificate,
+which `verify` takes back), and `body`, the signed fields as the engine's `CertificateBody` has
+them (completed from it when the feature is built).
+
+**Named holds and the holds of 3.4.** The wire names of 3.4 stay; with feature `holds_named`
+they map to the engine's `SetHold` / `ReleaseHold`:
+
+| Wire (3.4) | Engine |
+|---|---|
+| `name` (optional, new; default `<kind>-<hold>`) | `name` (`HoldName`) |
+| `object` | `scope: Object(object)` |
+| `selector` (new, instead of `object`) | `scope: Selector(LabelSelector)`; feature `holds_selector` |
+| `person` | `by` (`PersonId`) |
+| `reason` | `reason` |
+| `kind`, `set_ms`, `until_ms`, `hold` | kept by the daemon beside the engine's hold; `until_ms` releases nothing by itself |
+
+Errors of governance: `policy_invalid` (400; `details.problem`), `selector_invalid` (400),
+`unknown_object` (404), `hold_exists` (409), `unknown_hold` (404, for the engine's
+`HoldNotFound`), `too_many_holds` (409), `too_many_approvers` (400), `certificate_unreadable`
+(400), `certificate_bad_key` (400), `certificate_bad_signature` (422),
+`certificate_untrusted_key` (422), `certificate_key_unfit` (503: the daemon's signing key file
+is missing, unreadable, on a place, or of the wrong form; the operator fixes it).
+
 ## 4 Error codes
 
 A closed set; each maps to one HTTP status. The same codes are the variants of the typed error
@@ -360,6 +422,16 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `unknown_hold` | 404 | no | No open hold has this number. | List holds. |
 | `unknown_domain` | 404 | no | No domain node has this number. | Read `GET /v1/places`. |
 | `too_many_groups` | 409 | no | A grouping query met more than 4,096 groups. | Group by another key. |
+| `policy_invalid` | 400 | no | The policy breaks a rule; `details.problem`. | Fix the policy. |
+| `selector_invalid` | 400 | no | The label selector breaks a rule. | Fix the selector. |
+| `hold_exists` | 409 | no | A hold of this name and scope is open. | Use another name, or release it. |
+| `too_many_holds` | 409 | no | The holds are at their limit. | Release holds first. |
+| `too_many_approvers` | 400 | no | More approvers than a removal takes. | Name fewer. |
+| `certificate_unreadable` | 400 | no | Not the bytes of a certificate. | Send the certificate's bytes. |
+| `certificate_bad_key` | 400 | no | The certificate's key is not a valid key. | Check the certificate. |
+| `certificate_bad_signature` | 422 | no | The signature does not match. | The certificate was changed. |
+| `certificate_untrusted_key` | 422 | no | Signed by another key than the trusted one. | Check the trusted key. |
+| `certificate_key_unfit` | 503 | yes | The daemon's signing key file is missing, unreadable, on a place, or of the wrong form. | The operator fixes the key file. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
@@ -448,7 +520,7 @@ background work carry neither.
 |---|---|
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
 | `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts` | built |
-| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `holds_named`, `holds_selector`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
 For `adopt`, `progress.total` and `bytes_total` stay null while the tree is walked.
 
