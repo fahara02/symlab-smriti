@@ -582,7 +582,7 @@ impl World {
             return;
         }
         let mut offer = incoming(n);
-        if n % 5 == 0 {
+        if n.is_multiple_of(5) {
             offer.derived_from = Some(object(n - 1));
         }
         let step = self.step(Command::Accept(offer));

@@ -89,14 +89,14 @@ impl World {
             .get(&object)
             .map(|record| record.governance.holds.iter().cloned().collect())
             .unwrap_or_default();
-        if let Some((epoch, taken)) = self.governed.holds.get(&object) {
-            if *epoch == self.epoch {
-                for (name, set) in taken {
-                    if *set {
-                        names.insert(name.clone());
-                    } else {
-                        names.remove(name);
-                    }
+        if let Some((epoch, taken)) = self.governed.holds.get(&object)
+            && *epoch == self.epoch
+        {
+            for (name, set) in taken {
+                if *set {
+                    names.insert(name.clone());
+                } else {
+                    names.remove(name);
                 }
             }
         }

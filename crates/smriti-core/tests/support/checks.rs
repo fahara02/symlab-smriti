@@ -36,7 +36,7 @@ impl World {
             );
         }
         self.check_bounds();
-        if self.steps % 97 == 0 {
+        if self.steps.is_multiple_of(97) {
             self.check_counts();
         }
         if self.now >= self.next_rebuild_check && !self.stops_allowed {
@@ -302,10 +302,10 @@ impl World {
         let (mut fresh, _) = Archive::open(check(&draft), StandHash, TimeMs(0), Epoch(1));
         let mut rebuilt = Index::default();
         for round in self.journal_rounds() {
-            if let MergeInput::Round { number, .. } = &round {
-                if number.0 > head {
-                    break;
-                }
+            if let MergeInput::Round { number, .. } = &round
+                && number.0 > head
+            {
+                break;
             }
             let step = fresh.step(TimeMs(0), &Command::Merge(round));
             assert!(

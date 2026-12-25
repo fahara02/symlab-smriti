@@ -304,12 +304,12 @@ fn count_unaccounted(source: &ViewSource<'_>, report: &mut ViewReport) -> Result
         .collect();
     let suffix = format!("/{SIDECAR_FILE}");
     let _end = source.place.list(&Prefix::root(), &mut |listed: Listed| {
-        if let Some(folder) = listed.key.as_str().strip_suffix(&suffix) {
-            if !known.contains(folder) {
-                report.unaccounted = report.unaccounted.saturating_add(1);
-                if report.unaccounted_examples.len() < EXAMPLES_MAX {
-                    report.unaccounted_examples.push(folder.to_owned());
-                }
+        if let Some(folder) = listed.key.as_str().strip_suffix(&suffix)
+            && !known.contains(folder)
+        {
+            report.unaccounted = report.unaccounted.saturating_add(1);
+            if report.unaccounted_examples.len() < EXAMPLES_MAX {
+                report.unaccounted_examples.push(folder.to_owned());
             }
         }
         ControlFlow::Continue(())
