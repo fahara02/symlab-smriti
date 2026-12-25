@@ -11,6 +11,10 @@
 //! - holds are granted by the place on its own monotonic clock; a removal is refused by the
 //!   place once the core's last moment has passed;
 //! - the journal lies at every place as one create-only file per record;
+//! - a merge that stops for a person is reported by [`Engine::open`] as
+//!   [`EngineError::Stopped`]; [`conflicts`] lists every disagreement in words, [`preview`]
+//!   shows what a choice would do, and [`resolve`] carries it out in the journal files, keeping
+//!   every byte, and records who decided, why and when;
 //! - the index is a cache: every record, folded from the facts the core commits, kept encoded
 //!   in memory and written to a file; [`rebuild_index`] makes it again from the places' journals.
 //!
@@ -20,24 +24,37 @@
 mod carry;
 mod clock;
 mod config;
+mod conflicts;
 mod copies;
+mod decisions;
 mod engine;
 mod error;
 mod home;
 mod ids;
 mod index;
 mod journal;
+mod kinds;
 mod pickup;
+mod plan;
 mod rebuild;
 mod report;
+mod resolve;
+mod words;
 
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
 pub use engine::Engine;
 pub use error::EngineError;
+/// The engine's one error type: every failure is one of its variants, with its data.
+pub type SmritiError = EngineError;
+pub use conflicts::{Conflict, FactView, ReadingView, conflict_id};
+pub use decisions::{Choice, DECISIONS_FOLDER, DecisionRecord, choice_name};
+pub use error::ResolveError;
 pub use ids::Sha256Chain;
 pub use index::Index;
-pub use journal::{JOURNAL_FOLDER, record_key};
+pub use journal::{JOURNAL_ASIDE_FOLDER, JOURNAL_FOLDER, record_key};
+pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
 pub use pickup::Offer;
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
+pub use resolve::{Decider, Preview, RecordRef, Resolution, conflicts, preview, resolve};

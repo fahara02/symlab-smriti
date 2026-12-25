@@ -5,7 +5,7 @@
 //! the rebuild child runs under `time -v` as well.
 //!
 //! `cargo test --release -p smriti-engine --test large -- --ignored --nocapture rebuild_100k`
-//! runs `SMRITI_LARGE_FILES` files (default 100,000) at two places.
+//! runs `SMRITI_LARGE_FILES` files (default 100,000) at `SMRITI_LARGE_PLACES` places (default 2).
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -39,8 +39,10 @@ fn peak_rss_kib() -> u64 {
         .unwrap_or(0)
 }
 
-/// Two places, at two sites, on two devices; two copies wanted.
-fn two_places(work: &Path) -> EngineConfig {
+/// `SMRITI_LARGE_PLACES` places (default 2), each at its own site on its own device; one copy
+/// wanted at each.
+fn large_places(work: &Path) -> EngineConfig {
+    let count: u8 = std::env::var("SMRITI_LARGE_PLACES").map_or(2, |text| text.parse().unwrap());
     let spec = |n: u8| {
         PlaceSpec::new(
             work.join(format!("place-{n}")),
@@ -49,11 +51,11 @@ fn two_places(work: &Path) -> EngineConfig {
         )
     };
     let mut settings = SettingsDraft::new(writer());
-    settings.copies_target = 2;
+    settings.copies_target = u64::from(count);
     EngineConfig {
         home: work.join("home"),
         settings,
-        places: vec![spec(1), spec(2)],
+        places: (1..=count).map(spec).collect(),
     }
 }
 
@@ -67,13 +69,13 @@ fn child_fill_or_rebuild() {
     };
     let work = PathBuf::from(std::env::var_os("SMRITI_CHILD_WORK").unwrap());
     let report = PathBuf::from(std::env::var_os("SMRITI_CHILD_REPORT").unwrap());
-    let config = two_places(&work);
+    let config = large_places(&work);
     let started = Instant::now();
     let line = if mode == "fill" {
         let mut engine = Engine::open(&config, Box::new(SystemHostClock::new())).unwrap();
         let adopted = engine
             .adopt_tree(
-                &work.join("tree"),
+                &tree_root(&work),
                 &invented_config(),
                 Some(&InventedChecker),
             )
@@ -100,6 +102,12 @@ fn child_fill_or_rebuild() {
     };
     let millis = started.elapsed().as_millis();
     fs::write(report, format!("{} {millis} {line}\n", peak_rss_kib())).unwrap();
+}
+
+/// Where the tree lies: `SMRITI_LARGE_TREE` if set (it is only read, so it may lie on another
+/// file system than the places), else `tree` in the work folder.
+fn tree_root(work: &Path) -> PathBuf {
+    std::env::var_os("SMRITI_LARGE_TREE").map_or_else(|| work.join("tree"), PathBuf::from)
 }
 
 fn run_child(work: &Path, mode: &str) -> String {
@@ -137,8 +145,8 @@ fn run_child(work: &Path, mode: &str) -> String {
 fn rebuild_100k_files_from_the_files() {
     let files = std::env::var("SMRITI_LARGE_FILES").map_or(100_000, |text| text.parse().unwrap());
     let work = fresh_folder("large");
-    let root = work.join("tree");
-    fs::create_dir(&root).unwrap();
+    let root = tree_root(&work);
+    fs::create_dir_all(&root).unwrap();
     let started = Instant::now();
     let spec = TreeSpec {
         seed: 2026,
@@ -169,5 +177,6 @@ fn rebuild_100k_files_from_the_files() {
     assert!(rebuild.contains(&format!("objects {files}")), "{rebuild}");
     if std::env::var_os("SMRITI_LARGE_KEEP").is_none() {
         fs::remove_dir_all(&work).unwrap();
+        let _tree_elsewhere = fs::remove_dir_all(&root);
     }
 }
