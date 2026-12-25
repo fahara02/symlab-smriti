@@ -41,7 +41,7 @@ exit codes: 0 done, 3 removal refused for now, 4 problems found, 5 index differs
 errors: 1 configuration, 2 usage, 6 settings, 7 place, 8 storage,
         9 journals disagree, 10 internal (a bug), 11 home in use, 12 choice not allowed,
         13 no such conflict, 14 cannot keep both, 15 no sound reading there,
-        16 restore source unfit, 17 resolved before another way";
+        16 restore source unfit, 17 resolved before another way, 18 label refused";
 
 /// One command.
 #[derive(Clone, Debug, PartialEq, Eq)]

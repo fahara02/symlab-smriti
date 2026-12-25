@@ -47,6 +47,8 @@ pub enum ErrorClass {
     RestoreSourceUnfit,
     /// 17: the conflict was resolved before with another choice.
     AlreadyResolved,
+    /// 18: a label change the archive refuses.
+    Label,
 }
 
 impl ErrorClass {
@@ -67,6 +69,7 @@ impl ErrorClass {
             ErrorClass::NoSoundReading => 15,
             ErrorClass::RestoreSourceUnfit => 16,
             ErrorClass::AlreadyResolved => 17,
+            ErrorClass::Label => 18,
         }
     }
 
@@ -83,6 +86,7 @@ impl ErrorClass {
                 ErrorClass::Internal
             }
             EngineError::Resolve(error) => ErrorClass::of_resolve(error),
+            EngineError::Labels(_) => ErrorClass::Label,
         }
     }
 
@@ -119,7 +123,8 @@ impl ErrorClass {
             | ErrorClass::NotOnlyCorrections
             | ErrorClass::NoSoundReading
             | ErrorClass::RestoreSourceUnfit
-            | ErrorClass::AlreadyResolved => "",
+            | ErrorClass::AlreadyResolved
+            | ErrorClass::Label => "",
         }
     }
 }
@@ -263,6 +268,7 @@ mod tests {
             ErrorClass::NoSoundReading,
             ErrorClass::RestoreSourceUnfit,
             ErrorClass::AlreadyResolved,
+            ErrorClass::Label,
         ];
         let mut codes: Vec<u8> = all.iter().map(|class| class.code()).collect();
         codes.sort_unstable();

@@ -69,6 +69,7 @@ running is taken over, and the program says so. Elsewhere such a lock is removed
 | 15 | the place chosen has no sound reading of the record |
 | 16 | the folder to restore from has no sound reading, or is not a place |
 | 17 | the conflict was resolved before with another choice |
+| 18 | a label change the archive refuses |
 
 Every engine error falls in exactly one class by an exhaustive match; nothing panics. The same
 archive gives the same output bytes: no wall-clock reading is printed, lists are sorted.
