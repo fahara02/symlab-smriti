@@ -87,6 +87,8 @@ fn p1_every_receipt_survives_hard_kills_during_intake() {
         let batch: Vec<(usize, std::path::PathBuf)> = (next..files.len())
             .map(|n| (n, files[n].0.clone()))
             .collect();
+        let progress = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = std::sync::Arc::clone(&progress);
         let offering = std::thread::spawn(move || {
             let mut got = Vec::new();
             let mut tried = 0_usize;
@@ -97,6 +99,7 @@ fn p1_every_receipt_survives_hard_kills_during_intake() {
                 match call_at(&socket, "POST", "/v1/offer", Some((&key, &body))) {
                     Some((200, answer)) => {
                         got.push((answer["object"].as_str().unwrap().to_owned(), n));
+                        seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
                     Some((status, answer)) => panic!("offer {n}: {status} {answer}"),
                     None => break,
@@ -104,7 +107,17 @@ fn p1_every_receipt_survives_hard_kills_during_intake() {
             }
             (got, tried)
         });
-        std::thread::sleep(Duration::from_millis(20 + rng.below(400)));
+        // The kill falls mid-stream whatever the machine's speed: after a few receipts of this
+        // round, then a random part of the next offer.
+        let wanted = 1 + rng.below(6) as usize;
+        let started = std::time::Instant::now();
+        while progress.load(std::sync::atomic::Ordering::SeqCst) < wanted
+            && !offering.is_finished()
+            && started.elapsed() < Duration::from_secs(60)
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(rng.below(50)));
         work.kill_hard();
         let (got, tried) = offering.join().unwrap();
         eprintln!(
@@ -504,6 +517,86 @@ fn p7_a_hard_kill_in_every_kind_of_job_leaves_nothing_half_done() {
         }
     }
     assert_eq!(exit_code(&work.smriti(&["rebuild-index"])), 0);
+}
+
+// covers: REQ-ACCEPT-014
+/// The side-by-side kill points: SIGKILL while copies stream to a volume, and right after a
+/// removal is authorized by two people. After each restart no object is lost, no place holds
+/// an object twice, no object counts more copies than it has, and the index rebuilt from the
+/// files equals the live one.
+#[test]
+fn kills_during_a_copy_to_a_volume_and_after_an_authorization_lose_nothing() {
+    let mut rng = Rng::new(seed() ^ 14);
+    let mut work = Work::with_volume("kills", 4);
+    work.start();
+    label_vault(&work);
+    let files: Vec<(std::path::PathBuf, Vec<u8>)> = (0..24)
+        .map(|n| {
+            let bytes = invented_bytes(5_000 + n, 32_768 + n as usize * 1_024);
+            (work.invented(&format!("k-{n}.bin"), &bytes), bytes)
+        })
+        .collect();
+    let mut objects = Vec::new();
+    for (n, (path, _)) in files.iter().enumerate() {
+        objects.push(work.offer(path, &format!("k-{n}")).expect("a receipt"));
+    }
+    // Copies are streaming to the volume and the other places: kill.
+    std::thread::sleep(Duration::from_millis(rng.below(60)));
+    work.kill_hard();
+    work.start();
+    let path = work
+        .root
+        .join("volumes")
+        .join("vault")
+        .display()
+        .to_string();
+    let (status, back) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("again", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200, "{back}");
+    for object in &objects {
+        work.wait_copies(object, 4, 120);
+    }
+    // A removal authorized by two people, then a kill at once.
+    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    let (status, _) = work.call("POST", "/v1/policy", Some(("policy", &policy)));
+    assert_eq!(status, 200);
+    let ask = json!({ "object": objects[0], "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": ["anna", "bob"] });
+    let (status, authorized) = work.call("POST", "/v1/removals/request", Some(("ask", &ask)));
+    assert_eq!(status, 200, "{authorized}");
+    work.kill_hard();
+    work.start();
+    let (status, again) = work.call("POST", "/v1/removals/request", Some(("ask-again", &ask)));
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(
+        again["left_out"][0]["reason"], "already_authorized",
+        "the authorization survived: {again}"
+    );
+    for (n, object) in objects.iter().enumerate() {
+        let record = work.record(object);
+        assert_eq!(record["found"], true, "{object} lost");
+        let copies = record["copies"].as_array().unwrap();
+        let counted = copies.iter().filter(|copy| copy["counts"] == true).count() as u64;
+        assert_eq!(
+            record["valid_copies"].as_u64(),
+            Some(counted),
+            "counted once: {record}"
+        );
+        assert!(counted <= copies.len() as u64);
+        for place in ["one", "two", "three"] {
+            let bytes = &files[n].1;
+            let held = work.copies_on(place, bytes);
+            assert!(held <= 1, "{object} twice on {place}");
+        }
+    }
+    work.stop();
+    assert_eq!(
+        exit_code(&work.smriti(&["rebuild-index"])),
+        0,
+        "the ledger equals the places"
+    );
 }
 
 // covers: REQ-ACCEPT-008, REQ-ACCEPT-011

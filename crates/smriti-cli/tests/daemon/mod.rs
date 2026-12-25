@@ -232,6 +232,14 @@ impl Work {
             })
     }
 
+    /// How many files on place `name` hold exactly `bytes`.
+    pub fn copies_on(&self, name: &str, bytes: &[u8]) -> usize {
+        files_below(&self.root.join("places").join(name))
+            .iter()
+            .filter(|path| fs::read(path).is_ok_and(|read| read == bytes))
+            .count()
+    }
+
     /// True when the volume holds a file with exactly `bytes`.
     pub fn copy_on_volume(&self, bytes: &[u8]) -> bool {
         files_below(&self.root.join("volumes").join("vault"))

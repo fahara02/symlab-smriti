@@ -465,6 +465,7 @@ are the operator's proof numbers; proofs not listed here are not in the suite ye
 | REQ-ACCEPT-011 | P11: `rebuild-index` with the live index present finds them equal. | `p8_p11_the_places_alone_give_back_the_index` |
 | REQ-ACCEPT-012 | P12: an approved removal waits while the other places are away and the copy stays; with them back it is carried out, the other copies kept. | `p12_a_removal_waits_for_its_proof` |
 | REQ-ACCEPT-013 | P12 (b to g): removals asked of the governance through the API: one approver where the policy wants two, the same person twice, a copy unreachable, the unreachable override while it is not allowed, and a held object are each left out with their own typed reason and nothing changes; the plain approval counts the policy's approvers too; the right request is authorized into the holding area and can be cancelled there. | `p12_each_wrong_removal_is_refused_with_its_own_reason` |
+| REQ-ACCEPT-014 | The side-by-side kill points: SIGKILL while copies stream to a volume, and right after a removal authorized by two people: after each restart no object is lost, the authorization stands, no place holds an object twice, no object counts more copies than it has, and the index rebuilt from the files equals the live one. | `kills_during_a_copy_to_a_volume_and_after_an_authorization_lose_nothing` |
 
 ## Removable volumes (smriti-store, smriti-engine)
 
