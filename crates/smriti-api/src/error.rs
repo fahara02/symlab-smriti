@@ -58,6 +58,8 @@ pub enum Code {
     CertificateKeyUnfit,
     /// An unreachable override while the setting forbids it.
     OverrideNotAllowed,
+    /// A configuration change does not pass the check.
+    ConfigInvalid,
     /// The offered file cannot be read.
     FileUnreadable,
     /// The file's hash is not the one given.
@@ -271,6 +273,13 @@ const SPECS: &[(Code, &str, u16, bool, &str)] = &[
         409,
         false,
         "ask the operator",
+    ),
+    (
+        Code::ConfigInvalid,
+        "config_invalid",
+        400,
+        false,
+        "fix the values",
     ),
     (
         Code::FileUnreadable,

@@ -253,7 +253,8 @@ fn a_fetch_with_one_file_refused_ends_partly_failed_with_per_file_results() {
         job["state"], "done",
         "an exact copy at the destination counts as sent"
     );
-    let outside = json!([{ "object": sha256(bytes), "destination": work.join("elsewhere").display().to_string() }]);
+    let elsewhere = work.join("elsewhere").display().to_string();
+    let outside = json!([{ "object": sha256(bytes), "destination": elsewhere }]);
     let refused = client.post("/v1/fetch", "fetch-3", json!({ "items": outside }));
     let job = client.final_job(refused.body["job"].as_u64().unwrap());
     assert_eq!(job["state"], "failed");
@@ -376,7 +377,9 @@ fn holds_places_and_approvals_are_taken_and_shown() {
         code(&client.post("/v1/removals/approve", "approve-1", approval)),
         "unknown_place"
     );
-    let approval = json!({ "object": object, "place": place_text(place(1)), "approvers": ["a"], "reason": "r" });
+    let place_one = place_text(place(1));
+    let approval =
+        json!({ "object": object, "place": place_one, "approvers": ["a"], "reason": "r" });
     let approved = client.post("/v1/removals/approve", "approve-2", approval);
     assert_eq!(approved.status, 200, "{:?}", approved.body);
     assert_eq!(approved.body["approved"], true);

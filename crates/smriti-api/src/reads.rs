@@ -42,6 +42,8 @@ const FEATURES: &[(&str, bool)] = &[
     ("at_risk", false),
     ("query_labels", false),
     ("conflicts", true),
+    ("config", true),
+    ("places_live", false),
     ("volumes", false),
     ("places_s3", false),
     ("places_http", false),
@@ -116,6 +118,8 @@ impl Worker {
             Command::Pause(body) => self.pause(body, meta, true),
             Command::Resume(body) => self.pause(body, meta, false),
             Command::Conflicts => self.list_conflicts(),
+            Command::ConfigGet => Ok(self.config_get()),
+            Command::ConfigPatch(body) => self.config_patch(body, meta),
             Command::ConflictPreview(body) => self.preview_conflict(body),
             Command::ConflictResolve(body) => self.resolve_conflict(body, meta),
         }
@@ -123,7 +127,7 @@ impl Worker {
 
     /// The counting rule of the open engine.
     pub(crate) fn rule(&self) -> Option<Rule<'_>> {
-        let settings = &self.shared.config.engine.settings;
+        let settings = self.shared.live().engine.settings.clone();
         let engine = self.engine.as_ref()?;
         Some(rule_of(
             engine,

@@ -210,7 +210,7 @@ impl Worker {
     }
 
     pub(crate) fn list_conflicts(&self) -> Result<Value, ApiError> {
-        let listed = conflicts(&self.shared.config.engine).map_err(conflict_error)?;
+        let listed = conflicts(&self.engine_config()).map_err(conflict_error)?;
         let listed: Vec<Value> = listed.iter().map(conflict_json).collect();
         Ok(json!({ "conflicts": listed }))
     }
@@ -218,7 +218,7 @@ impl Worker {
     pub(crate) fn preview_conflict(&self, body: Value) -> Result<Value, ApiError> {
         let body: PreviewBody = parse(body)?;
         let choice = self.choice_of(body.choice)?;
-        let shown = preview(&self.shared.config.engine, &body.conflict, &choice);
+        let shown = preview(&self.engine_config(), &body.conflict, &choice);
         Ok(preview_json(&shown.map_err(conflict_error)?))
     }
 
@@ -236,7 +236,7 @@ impl Worker {
             note: &body.reason,
             at_ms: now_ms(),
         };
-        let config = self.shared.config.engine.clone();
+        let config = self.engine_config();
         let done = resolve(&config, &body.conflict, &choice, decider).map_err(conflict_error)?;
         if !done.already {
             self.reopen();

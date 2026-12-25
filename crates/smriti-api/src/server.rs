@@ -22,6 +22,7 @@ use crate::holds::HoldBook;
 use crate::http::{read_request, write_response};
 use crate::jobs::JobTable;
 use crate::keys::KeyStore;
+use crate::live_config::LiveConfig;
 use crate::routes::{answer, error_response};
 use crate::token::Token;
 use crate::worker::{self, Msg, Shared};
@@ -105,6 +106,10 @@ impl Server {
             jobs: Mutex::new(
                 JobTable::open(&folder.join("jobs.json"))
                     .map_err(StartError::files("open the jobs"))?,
+            ),
+            live: Mutex::new(
+                LiveConfig::open(&folder.join("config.jsonl"), config.engine.clone())
+                    .map_err(StartError::files("open the configuration journal"))?,
             ),
             holds: Mutex::new(
                 HoldBook::open(&folder.join("holds.json"))

@@ -21,6 +21,7 @@ mod job_run;
 mod jobs;
 mod keys;
 mod lines_file;
+mod live_config;
 mod reads;
 mod records;
 mod routes;

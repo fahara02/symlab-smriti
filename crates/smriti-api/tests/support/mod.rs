@@ -135,7 +135,8 @@ impl Client {
     ) -> Answer {
         let body = body.map(Value::to_string).unwrap_or_default();
         let mut head = format!(
-            "{method} {path} HTTP/1.1\r\nHost: smriti\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: smriti\r\n\
+             Authorization: Bearer {}\r\nContent-Length: {}\r\n",
             self.token,
             body.len()
         );

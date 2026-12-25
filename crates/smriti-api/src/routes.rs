@@ -29,6 +29,7 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("GET", "/v1/query/oldest_check", "labels"),
     ("POST", "/v1/labels/set", "labels"),
     ("POST", "/v1/places/describe", "media"),
+    ("POST", "/v1/places", "places_live"),
     ("POST", "/v1/devices/group", "media"),
     ("POST", "/v1/volumes/attach", "volumes"),
     ("POST", "/v1/volumes/detach", "volumes"),
@@ -81,6 +82,7 @@ const READS: &[&str] = &[
     "/v1/holds",
     "/v1/jobs",
     "/v1/conflicts",
+    "/v1/config",
 ];
 
 /// The answer to one request.
@@ -96,6 +98,9 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
     let command = COMMANDS.iter().find(|(known, _)| *known == path);
     let result = match (method, command) {
         ("POST", Some((_, make))) => return command_response(shared, sender, request, *make),
+        ("PATCH", None) if path == "/v1/config" => {
+            return command_response(shared, sender, request, Command::ConfigPatch);
+        }
         ("POST", None) if path == "/v1/query" => body_object(request)
             .and_then(|body| call(sender, Command::Query(body), Meta::default())),
         ("POST", None) if path == "/v1/conflicts/preview" => body_object(request)
@@ -127,6 +132,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
         "/v1/status" => call(sender, Command::Status, Meta::default()),
         "/v1/places" => call(sender, Command::Places, Meta::default()),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
+        "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
             let filter = request.query("state").unwrap_or("all");
             let filter =

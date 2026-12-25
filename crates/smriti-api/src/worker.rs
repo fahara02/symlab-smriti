@@ -20,6 +20,7 @@ use crate::holds::HoldBook;
 use crate::ids::place_text;
 use crate::jobs::JobTable;
 use crate::keys::KeyStore;
+use crate::live_config::LiveConfig;
 use crate::records::Filter;
 use crate::token::Token;
 
@@ -46,6 +47,8 @@ pub struct Shared {
     pub jobs: Mutex<JobTable>,
     /// The open holds.
     pub holds: Mutex<HoldBook>,
+    /// The configuration in force, changed live.
+    pub live: Mutex<LiveConfig>,
     /// Set when the API stops.
     pub stopping: AtomicBool,
 }
@@ -54,6 +57,11 @@ impl Shared {
     /// The jobs, locked.
     pub fn jobs(&self) -> MutexGuard<'_, JobTable> {
         self.jobs.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The live configuration, locked.
+    pub fn live(&self) -> MutexGuard<'_, LiveConfig> {
+        self.live.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The holds, locked.
@@ -100,6 +108,10 @@ pub enum Command {
     Cancel(Value),
     /// `POST /v1/pause`.
     Pause(Value),
+    /// `GET /v1/config`.
+    ConfigGet,
+    /// `PATCH /v1/config`.
+    ConfigPatch(Value),
     /// `GET /v1/conflicts`.
     Conflicts,
     /// `POST /v1/conflicts/preview`.
@@ -196,7 +208,8 @@ impl Worker {
     /// Opens the engine; a merge stopped for a person is kept, not an error.
     fn open_engine(&mut self) -> Result<(), String> {
         let clock = Box::new(SystemHostClock::new());
-        match Engine::open(&self.shared.config.engine, clock) {
+        let config = self.engine_config();
+        match Engine::open(&config, clock) {
             Ok(engine) => {
                 self.attached = self
                     .shared
