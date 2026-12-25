@@ -19,6 +19,7 @@ pub mod contract;
 pub mod contract_sealing;
 mod digest;
 mod error;
+mod external;
 mod fault;
 mod folder;
 mod hold;
@@ -31,6 +32,10 @@ mod seal;
 
 pub use digest::{copy_hashing, sha256_bytes, sha256_of};
 pub use error::{CloneRefusal, PlaceError, Refusal, RemoteFault, SealFault, StoreCode, SyncTarget};
+pub use external::{
+    CheckMode, CheckSchedule, CheckedBy, DigestHeader, ExternalCheck, ExternalConfig,
+    ExternalLimits, ExternalPlace,
+};
 pub use fault::{FaultAt, FaultHook, NoFaults, PutStep};
 pub use folder::{BOOKKEEPING_FOLDER, FolderLimits, FolderPlace, FolderSetup};
 pub use ids::{Mono, MonotonicClock, PlaceId, Sha256Bytes, SystemClock, to_hex};

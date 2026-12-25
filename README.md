@@ -102,6 +102,9 @@ slower. The rebuild only reads.
   XChaCha20-Poly1305 in 64 KiB chunks. The identity stays the SHA-256 of the plain file; the key
   file must not lie inside the place. The sealed folder and the sealed S3 place pass the whole
   contract.
+- **A read-only external place** (`ExternalPlace`): a store run by someone else, on its own
+  declared domain, read over HTTP by a URL template and checked by a digest header or a full
+  `GET` on a schedule. Every write, hold and removal is refused by type and never sent.
 
 ## Building
 

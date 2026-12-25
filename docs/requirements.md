@@ -192,6 +192,19 @@ Tests are in `crates/smriti-store/tests/sealed_contract.rs` (folder) and `s3_con
 | REQ-SEAL-003 | The key comes from a host-given file that must not lie inside the place: a key file inside it, reached through `..` or through a link from outside, is refused with `SealFault::KeyOnSamePlace`; a malformed file with `KeyMalformed`. | `a_key_file_inside_the_place_is_refused`; `key_text_is_read_strictly` |
 | REQ-SEAL-004 | A changed byte, a cut at a chunk boundary, or a wrong key is refused by type (`Tampered`, `WrongKey`, `NotSealed`), never returned as plain bytes. | `damage_and_a_wrong_key_are_refused_by_type`; `changes_cuts_and_wrong_keys_are_refused` |
 
+## The read-only external place (smriti-store)
+
+Tests are in `crates/smriti-store/tests/external_place.rs`, against a small HTTP server run
+inside the test, and the schedule's unit test in `crates/smriti-store/src/external/check.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-EXT-001 | An external place is never written, held or removed by Smriti: `put_new`, `hold`, `hold_status` and `remove` are refused with `Refusal::ReadOnly` before anything is sent, a clone with `NotByThisPlace`; it carries the failure domain a person declared for it. | `every_write_hold_and_removal_is_refused_and_never_sent` |
+| REQ-EXT-002 | Objects are found by a URL template (`{base}`, `{key}`, `{name}`), read by `GET` and sized by `HEAD`; a 404 is `NotFound`; only `GET` and `HEAD` are ever sent. | `objects_are_read_and_sized_through_the_template` |
+| REQ-EXT-003 | A check compares the expected SHA-256 with a digest header (hexadecimal under a configured name, or RFC 9530 `Repr-Digest`) from `HEAD`, or hashes a full `GET`; it answers `Matches`/`Differs` with what it rests on, `Missing`, or `NoDigestHeader`, never a guess. | `checks_use_the_digest_header_or_hash_the_whole_object` |
+| REQ-EXT-004 | A listing is read from a configured listing address (lines `<key> <size>`), bounded, and visited in component-wise byte order under a prefix; without an address it is refused with `Refusal::NotOffered`. | `the_listing_is_in_component_order_or_refused_when_not_offered` |
+| REQ-EXT-005 | Checks follow a schedule on the checker's monotonic clock: an object is due when never checked or `every` has passed; the first check and every `full_every`-th are full `GET`s, the others use the digest header. | `the_schedule_is_deterministic` |
+
 ## The engine (smriti-engine)
 
 Tests are in `crates/smriti-engine/tests/end_to_end.rs` and `large.rs`; they run on real folder
