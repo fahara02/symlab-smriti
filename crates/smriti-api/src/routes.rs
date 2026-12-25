@@ -69,6 +69,7 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/volumes/attach", Command::VolumeAttach),
     ("/v1/volumes/detach", Command::VolumeDetach),
     ("/v1/corrections", Command::Correct),
+    ("/v1/corrections/revoke", Command::RevokeCorrection),
     ("/v1/volumes/label", |body| {
         Command::Volume(VolumeCommand::Label(body))
     }),

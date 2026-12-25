@@ -133,6 +133,9 @@ pub enum Fact {
     /// A person said that one object supersedes another: the retired one is hidden from
     /// views and kept; the link is kept both ways.
     Corrected(Correction),
+    /// A person revoked the correction that stands for the retired object: it is current
+    /// again, and a new correction of it may be made. The link is kept in the journal.
+    CorrectionRevoked(Correction),
     /// A person declared a place's medium and offline mark; it replaces an earlier one.
     PlaceDescribed(PlaceAttributes),
     /// A person declared that several disks form one device.
@@ -163,7 +166,9 @@ impl Fact {
             | Fact::Witnessed { object, .. }
             | Fact::Removed { object, .. } => Some(*object),
             Fact::Governance(fact) => fact.object(),
-            Fact::Corrected(correction) => Some(correction.retired),
+            Fact::Corrected(correction) | Fact::CorrectionRevoked(correction) => {
+                Some(correction.retired)
+            }
         }
     }
 
@@ -171,7 +176,9 @@ impl Fact {
     #[must_use]
     pub fn also_about(&self) -> Option<ObjectId> {
         match self {
-            Fact::Corrected(correction) => Some(correction.by),
+            Fact::Corrected(correction) | Fact::CorrectionRevoked(correction) => {
+                Some(correction.by)
+            }
             Fact::DomainDeclared(_)
             | Fact::PlaceDeclared(_)
             | Fact::Accepted { .. }
@@ -276,6 +283,8 @@ mod tag {
     pub const GOVERNANCE: u8 = 23;
     /// In 30..=36, the range set aside for corrections, so parallel additions do not meet it.
     pub const CORRECTED: u8 = 30;
+    /// The revocation of a correction, from the same range.
+    pub const CORRECTION_REVOKED: u8 = 31;
     pub const DESCRIBED: u8 = 20;
     pub const GROUPED: u8 = 21;
     pub const LABELLED: u8 = 22;
@@ -318,7 +327,8 @@ impl Encode for Fact {
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_)
             | Fact::Governance(_)
-            | Fact::Corrected(_) => encode_addition(self, out),
+            | Fact::Corrected(_)
+            | Fact::CorrectionRevoked(_) => encode_addition(self, out),
         }
     }
 }
@@ -345,6 +355,10 @@ fn encode_addition(fact: &Fact, out: &mut Encoder) {
         }
         Fact::Corrected(correction) => {
             out.tag(tag::CORRECTED);
+            correction.encode(out);
+        }
+        Fact::CorrectionRevoked(correction) => {
+            out.tag(tag::CORRECTION_REVOKED);
             correction.encode(out);
         }
         Fact::DomainDeclared(_)
@@ -397,6 +411,7 @@ fn encode_copy_fact(fact: &Fact, out: &mut Encoder) {
         | Fact::Removed { .. }
         | Fact::Governance(_)
         | Fact::Corrected(_)
+        | Fact::CorrectionRevoked(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -437,6 +452,7 @@ fn encode_decision(fact: &Fact, out: &mut Encoder) {
         | Fact::SetAside { .. }
         | Fact::Governance(_)
         | Fact::Corrected(_)
+        | Fact::CorrectionRevoked(_)
         | Fact::PlaceDescribed(_)
         | Fact::DevicesGrouped(_)
         | Fact::Labelled(_) => {}
@@ -469,6 +485,7 @@ impl Decode for Fact {
                 GovernanceFact::decode(input).map(|fact| Fact::Governance(Box::new(fact)))
             }
             tag::CORRECTED => Correction::decode(input).map(Fact::Corrected),
+            tag::CORRECTION_REVOKED => Correction::decode(input).map(Fact::CorrectionRevoked),
             tag::DESCRIBED => PlaceAttributes::decode(input).map(Fact::PlaceDescribed),
             tag::GROUPED => DeviceGroup::decode(input).map(Fact::DevicesGrouped),
             tag::LABELLED => LabelChange::decode(input).map(Fact::Labelled),

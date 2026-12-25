@@ -27,7 +27,8 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::GroupDevices(group) => presence::group_devices(st, group),
         Command::Label(change) => label(st, change),
         Command::Merge(input) => opening::merge(st, input),
-        Command::Correct(correction) => correct(st, correction),
+        Command::Correct(correction) => correct(st, correction, false),
+        Command::RevokeCorrection(correction) => correct(st, correction, true),
         Command::Tick => {}
         Command::Compare { peer } => comparing::start(st, *peer),
         Command::Govern(fact) => governing::record(st, fact),
@@ -137,7 +138,7 @@ fn decide(st: &mut Stepper<'_>, decision: Decision) {
 
 /// Records a person's correction, once it fits its own limits. The retired object is only
 /// hidden: no wish follows from it.
-fn correct(st: &mut Stepper<'_>, correction: &Correction) {
+fn correct(st: &mut Stepper<'_>, correction: &Correction, revoke: bool) {
     if !can_record(st) {
         return;
     }
@@ -145,7 +146,12 @@ fn correct(st: &mut Stepper<'_>, correction: &Correction) {
         st.answer(Answer::Refused(Refused::Correction(problem)));
         return;
     }
-    st.fact(Fact::Corrected(correction.clone()));
+    let fact = if revoke {
+        Fact::CorrectionRevoked(correction.clone())
+    } else {
+        Fact::Corrected(correction.clone())
+    };
+    st.fact(fact);
 }
 
 /// Checks an approval and queues its object for a person's request; false when refused.

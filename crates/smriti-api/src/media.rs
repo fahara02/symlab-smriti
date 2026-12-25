@@ -152,7 +152,13 @@ impl Worker {
         Ok(data)
     }
 
-    pub(crate) fn correct(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
+    /// A correction, or with `revoke` the revocation of the one that stands.
+    pub(crate) fn correct(
+        &mut self,
+        body: Value,
+        meta: &Meta,
+        revoke: bool,
+    ) -> Result<Value, ApiError> {
         let body: CorrectionBody = parse(body)?;
         reason_field(&body.reason)?;
         if body.person.is_empty() {
@@ -169,11 +175,20 @@ impl Worker {
             who: body.person.clone(),
             why: body.reason.clone(),
         };
-        let answer = self.with_engine(|engine| engine.correct(correction))?;
+        let answer = if revoke {
+            self.with_engine(|engine| engine.revoke_correction(correction))?
+        } else {
+            self.with_engine(|engine| engine.correct(correction))?
+        };
         taken(answer)?;
         let data = json!({ "retired": object_text(retired), "by": object_text(by),
             "person": body.person, "reason": body.reason });
-        let _seq = self.emit("object.corrected", data.clone(), Some(meta))?;
+        let kind = if revoke {
+            "correction.revoked"
+        } else {
+            "object.corrected"
+        };
+        let _seq = self.emit(kind, data.clone(), Some(meta))?;
         Ok(data)
     }
 }

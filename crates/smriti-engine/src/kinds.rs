@@ -172,7 +172,8 @@ fn nature(fact: &Fact) -> Nature {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Governance(_)
-        | Fact::Corrected(_) => Nature::Correction,
+        | Fact::Corrected(_)
+        | Fact::CorrectionRevoked(_) => Nature::Correction,
         Fact::Removed { .. } | Fact::Witnessed { .. } => Nature::Removal,
         Fact::DomainDeclared(_)
         | Fact::PlaceDeclared(_)
@@ -232,7 +233,8 @@ fn corrections_kind(differing: &[&Fact]) -> ConflictKind {
             | Fact::Removed { .. }
             | Fact::Witnessed { .. }
             | Fact::Governance(_)
-            | Fact::Corrected(_) => {}
+            | Fact::Corrected(_)
+            | Fact::CorrectionRevoked(_) => {}
         }
     }
     let distinct: BTreeSet<ObjectId> = linked.iter().copied().collect();

@@ -31,6 +31,14 @@ pub enum CorrectionRefusal {
     },
     /// The successor supersedes as many objects as one record may name.
     SuccessorFull(ObjectId),
+    /// A revocation names a correction that does not stand: the object is not retired by
+    /// that successor.
+    NotStanding {
+        /// The object named as retired.
+        retired: ObjectId,
+        /// The successor named.
+        by: ObjectId,
+    },
 }
 
 impl Engine {
@@ -42,6 +50,27 @@ impl Engine {
     pub fn correct(&mut self, correction: Correction) -> Result<Answer, EngineError> {
         self.allow_correction(&correction)?;
         let answer = self.core.step(&Command::Correct(correction))?;
+        self.run_until_idle()?;
+        Ok(answer)
+    }
+
+    /// Revokes the correction that stands for `correction.retired` (its successor named in
+    /// `correction.by`), then runs: the retired object is current again, and may be corrected
+    /// anew.
+    ///
+    /// # Errors
+    /// [`EngineError::Correction`] when that correction does not stand; any error of a step.
+    pub fn revoke_correction(&mut self, correction: Correction) -> Result<Answer, EngineError> {
+        let standing = self
+            .record(correction.retired)?
+            .is_some_and(|record| record.superseded_by == Some(correction.by));
+        if !standing {
+            return Err(EngineError::Correction(CorrectionRefusal::NotStanding {
+                retired: correction.retired,
+                by: correction.by,
+            }));
+        }
+        let answer = self.core.step(&Command::RevokeCorrection(correction))?;
         self.run_until_idle()?;
         Ok(answer)
     }

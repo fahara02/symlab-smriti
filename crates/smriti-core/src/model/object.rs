@@ -169,6 +169,7 @@ impl ObjectRecord {
             | Fact::Labelled(_) => self.decided(fact),
             Fact::Governance(governance) => self.governance.apply(governance),
             Fact::Corrected(correction) => self.corrected(correction),
+            Fact::CorrectionRevoked(correction) => self.correction_revoked(correction),
         }
     }
 
@@ -192,6 +193,7 @@ impl ObjectRecord {
             | Fact::Removed { .. }
             | Fact::Governance(_)
             | Fact::Corrected(_)
+            | Fact::CorrectionRevoked(_)
             | Fact::PlaceDescribed(_)
             | Fact::DevicesGrouped(_)
             | Fact::Labelled(_) => {}
@@ -209,6 +211,19 @@ impl ObjectRecord {
         }
         if correction.by == self.object {
             insert_sorted(&mut self.supersedes, correction.retired);
+        }
+    }
+
+    /// Revokes the correction that stands: the retired object is current again and forgets its
+    /// successor, the successor forgets it. A revocation that names another correction than
+    /// the one standing changes nothing.
+    fn correction_revoked(&mut self, correction: &Correction) {
+        if correction.retired == self.object && self.superseded_by == Some(correction.by) {
+            self.superseded_by = None;
+        }
+        if correction.by == self.object {
+            self.supersedes
+                .retain(|retired| *retired != correction.retired);
         }
     }
 

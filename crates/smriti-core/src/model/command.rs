@@ -138,6 +138,8 @@ pub enum Command {
     Merge(MergeInput),
     /// A person's correction: one object supersedes another.
     Correct(Correction),
+    /// A person revokes the correction that stands: the retired object is current again.
+    RevokeCorrection(Correction),
     /// Time passed.
     Tick,
     /// Compare with another engine and pull the objects only it holds.

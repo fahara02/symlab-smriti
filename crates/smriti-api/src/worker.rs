@@ -152,6 +152,8 @@ pub enum Command {
     VolumeDetach(Value),
     /// `POST /v1/corrections`.
     Correct(Value),
+    /// `POST /v1/corrections/revoke`.
+    RevokeCorrection(Value),
     /// A volume's label and custody.
     Volume(VolumeCommand),
     /// Governance: the policy, removals asked by people, the holding area.

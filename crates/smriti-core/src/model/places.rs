@@ -172,6 +172,7 @@ impl PlaceTable {
             | Fact::Removed { .. }
             | Fact::Governance(_)
             | Fact::Corrected(_)
+            | Fact::CorrectionRevoked(_)
             | Fact::Labelled(_) => {}
         }
     }
