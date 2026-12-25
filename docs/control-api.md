@@ -1,0 +1,337 @@
+# Smriti control API, version 1
+
+The wire contract between the Smriti daemon and the program that drives it (the host). It is
+the only thing a host binds to: names, shapes, codes and numbers here do not change within
+`/v1`. Additions inside `/v1` are only new fields, new event kinds, new error codes in
+`details`, and endpoints that move from "reserved" to "built"; a host must ignore what it does
+not know. Anything that would break a host goes to `/v2`, served beside `/v1` for at least one
+release.
+
+Status of this text: **stable for the parts marked built (B)**; parts marked reserved (R) have
+their path, request and result fixed now and answer the error `not_built` until they are built.
+A host can call `GET /v1/status` and read `features` to learn which are built in the daemon it
+talks to.
+
+## 1 Transport
+
+| Item | Rule |
+|---|---|
+| Protocol | HTTP/1.1, request and response bodies JSON (`Content-Type: application/json`, UTF-8). |
+| Linux | A unix socket, by default `<home>/api.sock`, made with mode `0600`. The host connects with any HTTP client that can dial a unix socket; the `Host` header may be anything. |
+| Windows and others | Loopback TCP only (`127.0.0.1`, never another address). The port is chosen by the operator or by the system; the daemon writes the address it listens on, as `127.0.0.1:<port>` and a newline, to `<home>/api.address` once it is ready. |
+| Token | The operator creates a file holding the token (at least 32 bytes of printable ASCII, no spaces; a trailing newline is ignored), by default `<home>/api.token`. On unix the daemon refuses to start if the file can be read by group or others. The token is never taken from a command line or an environment variable, and the daemon never writes it to a log or an answer. Every request carries `Authorization: Bearer <token>`; the daemon compares in constant time. A missing or wrong token gets `401 unauthorized`, with no detail of which. |
+| Connections | The daemon may close the connection after each response (`Connection: close`). A host must not rely on keep-alive. |
+| Sizes | A request body is at most 1 MiB (`413 body_too_large`). A request line and headers are at most 16 KiB. |
+| Later | gRPC (R): one service `smriti.v1.Control` with one method per command below, the same field names (the JSON names here are the proto field names), the same error codes in `google.rpc.Status.details`. The event stream becomes a server stream with the same cursor. Nothing in this text depends on HTTP beyond the status-code mapping in section 4. |
+
+## 2 Common shapes
+
+- **Object id**: 64 lowercase hex characters, the SHA-256 of the whole file.
+- **Place id**: a UUID in its canonical lowercase form, `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`.
+- **Times**: `*_ms` fields are milliseconds since 1970-01-01 UTC, as JSON integers.
+- **Numbers**: all counters and sequence numbers are JSON integers, unsigned, below 2^53.
+- **Paths**: absolute, in the daemon machine's own form. An offered file must lie under one of
+  the daemon's configured offer roots, a fetch destination under one of its fetch roots
+  (`403 path_not_allowed` otherwise). Paths with `..` components are refused (`400 path_invalid`).
+- **Labels**: an object of string keys to string values; keys `[a-z0-9_.-]{1,64}`, values at
+  most 1,024 bytes, at most 64 labels.
+- **Person**: a string of 1 to 128 bytes naming who acts, as the host knows them (an account
+  id). The daemon records it; it does not check it.
+- **Lists** are always in a stated, deterministic order (given per endpoint).
+
+### Commands
+
+`POST /v1/query` is a read: it needs no idempotency key and changes nothing. Every other `POST`
+is a command.
+
+Every command is a `POST` with a JSON body (`{}` when it has no fields) and a header
+`Idempotency-Key: <key>`, where `<key>` is 1 to 128 characters of `[A-Za-z0-9._:-]`.
+
+- The first request with a key is carried out; its answer (status code and body) is kept.
+- A later request with the same key and the same body gets the kept answer again, with the
+  header `Idempotent-Replay: true`, and is not carried out again.
+- A later request with the same key and a different body gets `422 idempotency_key_reused`.
+- A missing key gets `400 idempotency_key_missing`.
+- Kept answers survive a restart of the daemon. At least the last 65,536 keys are kept; an older
+  key is forgotten and is carried out again as new. Every command is safe to carry out twice
+  (the archive itself is idempotent), so a forgotten key costs time, never data.
+- A request that waited more than 30 seconds for the daemon without starting gets
+  `503 busy` and was **not** carried out; it may be sent again with the same key.
+
+A command's success is `200` with its result object. Every result carries `at_seq`: the number
+of the last event written when the command finished, so a host can read the events that the
+command caused with `GET /v1/events?after=<earlier at_seq>`.
+
+### Errors
+
+Every error is a non-2xx status with this body:
+
+```json
+{
+  "error": {
+    "code": "cursor_too_old",
+    "message": "events before 1001 are no longer kept",
+    "next": "read GET /v1/status, then follow GET /v1/events?after=<last_seq>",
+    "retryable": false,
+    "details": { "oldest_seq": 1001, "last_seq": 5210 }
+  }
+}
+```
+
+`code` is one of the closed set in section 4. `message` is for people and may change. `next`
+says what to do. `retryable` is true when the same request, sent again later with the same
+idempotency key, may succeed. `details` is an object whose fields depend on the code.
+
+## 3 Endpoints
+
+B = built in 1.0.0. R = reserved: answers `501 not_built` in 1.0.0.
+
+### 3.1 Status and query
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `GET /v1/status` | | `api_version` (`"1"`), `daemon_version`, `stream` (the event stream's id, a UUID), `last_seq`, `oldest_seq`, `state` (`running` \| `paused`), `epoch` (this run's number), `places` (sorted by place id: `place`, `attached`), `counts` (`objects`, `offered`, `accepted`, `already_accepted`, `not_accepted`, `receipts`, `committed`, `replayed`, `failures`), `jobs` (`queued`, `running`), `features` (each feature name below to `true`/`false`) |
+| B | `POST /v1/query` | `objects`: list of object ids (at most 1,000) | `records`: one per id asked, in the order asked: `object`, `found` (bool), and when found `size`, `derived_from` (id or null), `withdrawn`, `held`, `copies` (sorted by place id: `place`, `state` (`verified` \| `damaged` \| `missing` \| `set_aside` \| `removed`), `at_ms` or null), `approvals` (sorted place ids) |
+| B | `GET /v1/objects?after=<object id>&limit=<n>` | `after` optional, `limit` 1..1000 (default 100) | `objects`: ids in ascending order after `after`; `next` (the last id, or null at the end) |
+| R | `POST /v1/query` with `labels` or `where` | `labels`: labels every object must carry; `where`: reserved expression | as above; feature `query_labels` |
+
+### 3.2 Taking objects in
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `POST /v1/offer` | `path`, optional `sha256` (the host's own hash, checked: `422 digest_mismatch`), `labels`, optional `origin` (string), `names` (list of strings), `derived_from` (object id) | `object`, `outcome` (`accepted` \| `already_accepted` \| `not_accepted`), `copies` (as in query), `labels_kept` (bool) |
+| B | `POST /v1/adopt` | `root`, `labels`, `manifest_suffix` (e.g. `.manifest.json`), optional `foreign_digest_method` | a job (section 3.5) of kind `adopt`; its items are the files found |
+
+The daemon reads and hashes the offered file itself; it never writes or moves it. The answer
+comes once the archive has decided: `accepted` means the object's first copy is durable and
+journaled. In 1.0.0 labels are checked and recorded in the event `object.offered`, and
+`labels_kept` is `false`; once feature `labels` is built they are kept with the object and
+`labels_kept` is `true`.
+
+### 3.3 Places and volumes
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `POST /v1/places/attach` | `place` | `place`, `attached: true` |
+| B | `POST /v1/places/detach` | `place` | `place`, `attached: false`. Its copies are away, never missing. |
+| R | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
+| R | `POST /v1/volumes/detach` | `place` | `place`, `attached: false`, `safe_to_unplug` (bool) |
+| R | `POST /v1/places/add` | `kind` (`folder` \| `s3` \| `http`), `settings`, `domain` | `place`. Features `places_s3`, `places_http` |
+
+A place the daemon was not opened with gets `404 unknown_place`.
+
+### 3.4 People's decisions
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `POST /v1/holds/set` | `object`, `person`, `reason` (1..1,024 bytes) | `object`, `held: true` |
+| B | `POST /v1/holds/release` | `object`, `person`, `reason` | `object`, `held: false` |
+| B | `POST /v1/removals/approve` | `object`, `place`, `approvers` (list of persons, at least one), `reason` | `object`, `place`, `approved: true`. The removal runs only with proof (two other checked copies on different devices, one at another site, held); approval alone removes nothing. |
+| R | `POST /v1/removals/approve` with `approvers_required` > 1 | | feature `approvals_n` |
+| R | `GET /v1/removals/{object}/certificate?place=` | | a signed record of the removal. Feature `removal_certificates` |
+| R | `POST /v1/corrections` | `object`, `derived_from` or `withdraw: true`, `person`, `reason` | feature `corrections` |
+| R | `GET /v1/head` | | the journal head anchor: `number`, `hash`, `signed`. Feature `head_anchor` |
+
+In 1.0.0 the person, approvers and reason are recorded in the event stream and the daemon's
+kept answers; the archive's journal records the decision itself. They move into the journal
+with feature `decision_audit` (R).
+
+### 3.5 Jobs: fetch back, adopt, cancel
+
+A job is long work done in the background, in the order queued.
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `POST /v1/fetch` | `items`: list (1..10,000) of `{object, destination}` | the job, `state: queued` |
+| B | `GET /v1/jobs/{job}` | | the job |
+| B | `GET /v1/jobs?after=<job>&limit=<n>` | | `jobs` in ascending job number; `next` |
+| B | `POST /v1/jobs/cancel` | `job` | the job, `state: cancelled` (or its final state if it had ended: then `409 job_finished`) |
+| R | `POST /v1/jobs/settings` | `job`, `priority`, `window` (daily start and end), `bandwidth_bytes_per_s` | features `job_priorities`, `job_windows`, `bandwidth_cap` |
+
+A job: `job` (an integer, ascending, never reused), `kind` (`fetch` \| `adopt`), `state`,
+`created_ms`, `finished_ms` or null, `progress` (`done`, `total` or null), `counts` (`sent`,
+`refused`, `failed`), and `items` (in the order given; for adopt, in the walk's order, at most
+the last 10,000 kept): `object`, `destination` (fetch) or `path` (adopt), `result` (`pending`
+\| `sent` \| `refused` \| `failed` for fetch; `accepted` \| `already_accepted` \|
+`not_accepted` \| `held_back` \| `failed` for adopt), `reason` (a code from the table below, or
+null), `attempts`.
+
+Job states: `queued` → `running` → one of `done` (every item sent or accepted), `partly_failed`
+(at least one item refused or failed, at least one done), `failed` (no item done),
+`cancelled`. A job waits in `queued` while the daemon is paused.
+
+Fetch back writes each object to its destination as a new file (never over an existing one),
+hashing every byte on the way; a file whose hash is not the object id is removed and the item
+fails. Item reasons:
+
+| Item reason | Result | Meaning |
+|---|---|---|
+| `unknown_object` | refused | The archive has no such object. |
+| `withdrawn` | refused | A person withdrew it. |
+| `destination_exists` | refused | Something lies at the destination already. |
+| `path_not_allowed` | refused | The destination is outside the fetch roots. |
+| `no_reachable_copy` | failed | No verified copy at an attached place. |
+| `digest_mismatch` | failed | The bytes read did not hash to the object id. |
+| `io` | failed | Reading or writing failed. |
+
+A refused item is final at once. A failed item is tried again at most twice more (three
+attempts in all), then is final. A job never retries forever: once every item is final the job
+is final, and a final job never runs again. To try again, queue a new job.
+
+### 3.6 Control
+
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `POST /v1/pause` | `person`, `reason` | `state: paused`. The daemon finishes the wish in hand, then starts no more background work: no new jobs, no routine checks or repairs. Status, query and events still answer. Commands that change the archive (offer, attach, detach, holds, approvals) get `409 paused`. |
+| B | `POST /v1/resume` | `person`, `reason` | `state: running` |
+| R | `POST /v1/drill` | `seed`, `sample` (count), `destination_place` | a job of kind `drill`. Feature `drill` |
+| R | `POST /v1/policy` | `policy` (object), `dry_run` (bool) | with `dry_run`: the changes it would cause (`due`, `removals`, `copies_to_make`), applying nothing. Feature `policy` |
+| R | `GET /v1/policy` | | the policy in force: copies, retention, holds by rule |
+| R | `GET /v1/due?after=&limit=` | | objects due for check, repair or retention, in due order. Feature `due_list` |
+| R | `POST /v1/views` | `name`, `root`, `select` | a view built by reflink. Feature `views` |
+| R | `POST /v1/share-lock` | `place`, `person`, `reason` | feature `share_lock` |
+| R | `POST /v1/places/encryption` | `place`, `key_ref` | feature `encryption` |
+| R | `GET /v1/health` | | the health gate: `ok` and reasons. Feature `health_gate` |
+| R | `GET /v1/telemetry` | | counters and timings, text. Feature `telemetry` |
+
+### 3.7 Conflicts (R in 1.0.0, feature `conflicts`)
+
+When the journals of the places disagree, the archive stops for a person. The daemon lists the
+conflicts and takes a choice for each.
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/conflicts` | | `conflicts`, sorted by (`number`, `writer`): `conflict` (an id string), `kind`, `number` (record number), `writer` (place id), `places` (the places involved, sorted), `summary`, `choices` (allowed, in the order to show), `recommended` |
+| `POST /v1/conflicts/resolve` | `conflict`, `choice` (`{ "kind": "<choice>", "place": <id or omitted> }`), `person`, `reason` | `conflict`, `resolved: true`, or `409 conflict_choice_not_allowed` |
+
+Choices: `keep_reading` (with `place`: keep the reading from that place), `keep_both` (keep
+both, as two facts, for a person to sort later), `resume_as_new_writer` (leave the held records
+untouched on disk and write from now on under a new writer id), `defer` (leave it open; what it
+blocks stays blocked), `restore_from_place` (with `place`: take that place's journal as right
+for this range).
+
+Conflict kinds known so far (a closed set; completed from the engine's own list before
+release; a host shows `choices` and `recommended` as given and must accept a kind it does not
+know by showing its `summary`):
+
+| `kind` | When | Allowed choices | Recommended |
+|---|---|---|---|
+| `same_number_different_content` | Two places hold different records under one (number, writer). | keep_reading{place}, keep_both, resume_as_new_writer, defer | keep_reading{the place whose reading is sealed and followed by its writer's next record} |
+| `gap` | A writer's record before this one is missing everywhere. | restore_from_place{place}, resume_as_new_writer, defer | restore_from_place when a place not attached may hold it, else resume_as_new_writer |
+| `two_writers_one_run` | Two engines claim one writer id and run. | resume_as_new_writer, defer | resume_as_new_writer |
+| `removal_vs_check_or_correction` | A removal and a check or correction of the same copy cross. | keep_both, keep_reading{place}, defer | keep_both |
+| `two_corrections_one_fact` | Two corrections of one fact differ. | keep_reading{place}, keep_both, defer | defer |
+| `withdrawal_vs_link` | A withdrawal and a link correction of one object cross. | keep_both, keep_reading{place}, defer | keep_both |
+| `old_journal_vs_newer` | An old disk's journal is behind a newer one and differs in its range. | restore_from_place{place}, keep_reading{place}, defer | keep_reading{the newer place} |
+| `damaged_record` | A record's seal does not match: torn, cut or edited. | restore_from_place{place}, keep_reading{place}, defer | restore_from_place{a place with a sound reading} |
+
+In 1.0.0 a stopped merge keeps the daemon from opening the archive; it then answers every
+command with `409 stopped_for_person` and `details.stop` (`kind`, `number`, `writer`).
+
+## 4 Error codes
+
+A closed set; each maps to one HTTP status. The same codes are the variants of the typed error
+of the Smriti library (`SmritiError`), written in lowercase with underscores. A new code is
+added only with a new feature, and an older host treats an unknown code by its HTTP status.
+
+| Code | HTTP | Retryable | Meaning | Next |
+|---|---|---|---|---|
+| `unauthorized` | 401 | no | Token missing or wrong. | Read the token file again. |
+| `bad_request` | 400 | no | Body not JSON, a field missing or of the wrong type, a value out of range; `details.field` names it. | Fix the request. |
+| `idempotency_key_missing` | 400 | no | A command without `Idempotency-Key`. | Add one. |
+| `idempotency_key_reused` | 422 | no | Same key, other body. | Use a new key for a new command. |
+| `path_invalid` | 400 | no | Not absolute, or has `..`. | Send an absolute path. |
+| `path_not_allowed` | 403 | no | Outside the configured roots. | Use a path under a root, or ask the operator. |
+| `not_found` | 404 | no | No such endpoint. | Check the path and `/v1`. |
+| `method_not_allowed` | 405 | no | Wrong method for the path. | Use the method in section 3. |
+| `body_too_large` | 413 | no | Body over 1 MiB. | Split the request. |
+| `unknown_object` | 404 | no | No such object. | Check the id; offer it first. |
+| `unknown_place` | 404 | no | The daemon was not opened with this place. | Check the id or the daemon's configuration. |
+| `unknown_job` | 404 | no | No such job. | List jobs. |
+| `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
+| `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
+| `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
+| `paused` | 409 | yes | The daemon is paused. | `POST /v1/resume`, then send again. |
+| `job_finished` | 409 | no | The job had ended. | Nothing to cancel. |
+| `stopped_for_person` | 409 | no | The journals' merge stopped for a person. | Resolve the conflicts (section 3.7). |
+| `conflict_choice_not_allowed` | 409 | no | Not one of the conflict's choices. | Pick from `choices`. |
+| `cursor_too_old` | 410 | no | The cursor is not in the kept window: older than `oldest_seq`, ahead of `last_seq`, or from another `stream`; `details.reason` is `older`, `ahead` or `other_stream`. Never a partial list. | Read `GET /v1/status` and follow from its `last_seq`. |
+| `busy` | 503 | yes | Full for now (queues full, or the request waited 30 s without starting; it was not carried out). `details.retry_after_ms`. | Send again later, same key. |
+| `unavailable` | 503 | yes | The archive is not open (starting, or stopped by a fault). | Wait; read status. |
+| `not_built` | 501 | no | Reserved in this version; `details.feature` names it. | Check `features` in status. |
+| `internal` | 500 | yes | The daemon met a broken rule of its own; it reopens the archive from its files. | Send again with the same key. |
+
+## 5 Events
+
+Events are numbered from 1, one by one, without holes, and never renumbered: a number names one
+event for the life of the stream. The stream is kept on the daemon's disk and survives
+restarts; its id (`stream`, a UUID) changes only if the daemon's event file is lost and made
+again, and then numbers start again at 1 (a host that sees another `stream` treats its cursor
+as too old). The daemon keeps at least the last 100,000 events (configurable); older ones are
+dropped from the front.
+
+### Reading
+
+`GET /v1/events?after=<seq>&limit=<n>&wait_ms=<ms>`
+
+- `after`: the last number the host has handled; `0` for the start.
+- `limit`: 1..1,000, default 500.
+- `wait_ms`: 0..60,000, default 30,000. With no event after `after`, the daemon waits up to
+  this long for one (long poll), then answers with an empty list.
+- Answer: `stream`, `events` (ascending, consecutive, starting at `after + 1`), `last_seq`,
+  `oldest_seq`. The next request uses the `seq` of the last event handled.
+- `after` below `oldest_seq - 1` or above `last_seq`: `410 cursor_too_old`, never a partial list.
+
+A host keeps its cursor (and `stream`) in its own storage after handling each batch; after any
+restart of either side it reads on from there.
+
+`GET /v1/events/stream?after=<seq>` (R, feature `events_sse`): the same events as Server-Sent
+Events, `id:` being the seq, honouring `Last-Event-ID`.
+
+### Event shape
+
+```json
+{ "seq": 42, "at_ms": 1798200000000, "kind": "object.accepted", "data": { "object": "…", "copies": 2 } }
+```
+
+`kind` is a stable string; a host ignores kinds it does not know. Kinds in 1.0.0:
+
+| Kind | `data` |
+|---|---|
+| `daemon.started` | `epoch`, `daemon_version` |
+| `daemon.paused`, `daemon.resumed` | `person`, `reason` |
+| `object.offered` | `object`, `path`, `labels`, `idempotency_key` |
+| `object.accepted`, `object.already_accepted`, `object.not_accepted` | `object`, `copies` (count of verified copies) |
+| `place.attached`, `place.detached` | `place` |
+| `hold.set`, `hold.released` | `object`, `person`, `reason` |
+| `removal.approved` | `object`, `place`, `approvers`, `reason` |
+| `job.queued`, `job.started` | `job`, `kind` |
+| `job.item` | `job`, `index`, `object`, `result`, `reason` |
+| `job.finished` | `job`, `state`, `counts` |
+| `archive.counts` | the `counts` of status, written when they change after background work |
+
+Reserved kinds (written once their features are built): `copy.verified`, `copy.damaged`,
+`copy.missing`, `copy.removed`, `conflict.opened`, `conflict.resolved`, `volume.recognized`,
+`policy.applied`, `drill.finished`.
+
+## 6 Features
+
+`features` in `GET /v1/status` maps each name to `true` when built in the running daemon.
+
+| Feature | 1.0.0 |
+|---|---|
+| `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
+| `labels`, `query_labels`, `conflicts`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_progress`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+
+`job_progress` (R) adds byte counts and rates to `progress`; `done` and `total` item counts are
+built.
+
+## 7 A host's loop
+
+1. Read the token file; dial the socket (or the address in `api.address`).
+2. `GET /v1/status`. If the kept `stream` differs, or there is none, take `last_seq` as the cursor
+   after reconciling from status and query.
+3. Loop on `GET /v1/events?after=<cursor>`; handle each event; store the cursor.
+4. Send commands with a fresh idempotency key each, stored before sending, so a command whose
+   answer was lost is sent again with the same key.
+5. On `cursor_too_old`: go to step 2.
