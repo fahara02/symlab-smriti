@@ -118,6 +118,18 @@ pub enum Command {
     VolumeDetach(Value),
     /// `POST /v1/corrections`.
     Correct(Value),
+    /// `POST /v1/volumes/label`.
+    VolumeLabel(Value),
+    /// `POST /v1/volumes/checkout`.
+    VolumeCheckOut(Value),
+    /// `POST /v1/volumes/checkin`.
+    VolumeCheckIn(Value),
+    /// `POST /v1/volumes/location`.
+    VolumeLocation(Value),
+    /// `POST /v1/volumes/custodian`.
+    VolumeCustodian(Value),
+    /// `GET /v1/volumes/custody?place=`.
+    VolumeCustody(String),
     /// `GET /v1/config`.
     ConfigGet,
     /// `PATCH /v1/config`.

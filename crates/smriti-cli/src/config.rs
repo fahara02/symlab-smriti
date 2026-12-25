@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use smriti_core::{PlaceId, Settings, SettingsDraft};
-use smriti_engine::{EngineConfig, PlaceSpec};
+use smriti_engine::{EngineConfig, PlaceSpec, VolumeSpec};
 use smriti_layout::adopted::AdoptConfig;
+use smriti_store::ArchiveId;
 
 use crate::ids::{domain_id, parse_place, place_text};
 use crate::out::CliError;
@@ -28,6 +29,9 @@ pub const DEFAULT_CONFIG: &str = "smriti.toml";
 struct FileConfig {
     home: PathBuf,
     writer: String,
+    /// The archive's UUID, written on every removable volume it labels; needed once a place
+    /// is removable.
+    archive: Option<String>,
     #[serde(default)]
     adopt: AdoptSection,
     #[serde(default)]
@@ -96,6 +100,10 @@ struct PlaceSection {
     #[serde(default)]
     offline_only: bool,
     check_age_days: Option<u64>,
+    /// A removable volume: opened when the host says it is mounted at `root`, offline-only,
+    /// and granting no holds.
+    #[serde(default)]
+    removable: bool,
 }
 
 /// The default of `can_hold`.
@@ -191,8 +199,12 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
     file.settings.draft(&mut settings)?;
     let mut specs = Vec::new();
     let mut places = Vec::new();
+    let archive = archive_of(file.archive.as_deref())?;
     for section in &file.places {
-        let (spec, info) = place_of(base, section)?;
+        let (mut spec, info) = place_of(base, section)?;
+        if section.removable {
+            spec = removable(spec, section, archive)?;
+        }
         specs.push(spec);
         places.push(info);
     }
@@ -218,6 +230,33 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         places,
         api,
     })
+}
+
+/// The archive's UUID, when the file names one.
+fn archive_of(text: Option<&str>) -> Result<Option<ArchiveId>, String> {
+    text.map(|text| {
+        parse_place(text)
+            .map(|id| ArchiveId(id.0))
+            .ok_or_else(|| format!("archive {text:?} is not a UUID"))
+    })
+    .transpose()
+}
+
+/// The spec of a removable volume at the place's folder; it needs the archive's UUID.
+fn removable(
+    spec: PlaceSpec,
+    section: &PlaceSection,
+    archive: Option<ArchiveId>,
+) -> Result<PlaceSpec, String> {
+    let archive = archive.ok_or_else(|| {
+        format!(
+            "place {:?} is removable: the file needs `archive = \"<uuid>\"`",
+            section.name
+        )
+    })?;
+    let mut volume = PlaceSpec::removable(spec.root, spec.id, spec.nodes, VolumeSpec::new(archive));
+    volume.check_age_ms = spec.check_age_ms;
+    Ok(volume)
 }
 
 /// The engine's spec of one place, and its names.

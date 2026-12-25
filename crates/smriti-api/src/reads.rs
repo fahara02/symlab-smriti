@@ -122,6 +122,12 @@ impl Worker {
             Command::VolumeAttach(body) => self.attach_volume(body, meta),
             Command::VolumeDetach(body) => self.detach_volume(body, meta),
             Command::Correct(body) => self.correct(body, meta),
+            Command::VolumeLabel(body) => self.label_volume(body, meta),
+            Command::VolumeCheckOut(body) => self.check_out_volume(body, meta),
+            Command::VolumeCheckIn(body) => self.check_in_volume(body, meta),
+            Command::VolumeLocation(body) => self.locate_volume(body, meta),
+            Command::VolumeCustodian(body) => self.keep_volume(body, meta),
+            Command::VolumeCustody(place) => self.volume_custody(&place),
             Command::Conflicts => self.list_conflicts(),
             Command::ConfigGet => Ok(self.config_get()),
             Command::ConfigPatch(body) => self.config_patch(body, meta),
@@ -218,7 +224,16 @@ impl Worker {
             .into_iter()
             .map(|spec| {
                 let (site, device, volume) = spec.nodes;
+                let removable = spec.volume.is_some();
+                let checked_out = (removable)
+                    .then(|| {
+                        self.engine
+                            .as_ref()
+                            .map(|engine| engine.volume_custody(spec.id).checked_out.is_some())
+                    })
+                    .flatten();
                 json!({
+                    "removable": removable, "checked_out": checked_out,
                     "place": place_text(spec.id), "attached": self.attached.contains(&spec.id),
                     "site": site.0, "device": device.0, "device_group": null, "volume": volume.0,
                     "media_kind": null, "offline": spec.offline_only,

@@ -44,6 +44,15 @@ pub struct Work {
 
 impl Work {
     pub fn new(label: &str, copies_target: u64) -> Work {
+        Work::made(label, copies_target, false)
+    }
+
+    /// Three folder places and a removable volume `vault` at a site of its own.
+    pub fn with_volume(label: &str, copies_target: u64) -> Work {
+        Work::made(label, copies_target, true)
+    }
+
+    fn made(label: &str, copies_target: u64, volume: bool) -> Work {
         let base =
             std::env::var_os("SMRITI_TEST_ROOT").map_or_else(std::env::temp_dir, PathBuf::from);
         let stamp = SystemTime::now()
@@ -78,6 +87,19 @@ impl Work {
                  id = \"{}\"\nsite = \"{site}\"\ndevice = \"{device}\"\nvolume = \"{device}-1\"\n",
                 place_id(n)
             ));
+        }
+        if volume {
+            text = text.replacen(
+                "\n[settings]",
+                "archive = \"7a000000-0000-4000-8000-000000000001\"\n\n[settings]",
+                1,
+            );
+            text.push_str(&format!(
+                "\n[[place]]\nname = \"vault\"\nroot = \"volumes/vault\"\nid = \"{}\"\n\
+                 site = \"vault\"\ndevice = \"disk-v\"\nvolume = \"disk-v-1\"\nremovable = true\n",
+                place_id(3)
+            ));
+            fs::create_dir_all(root.join("volumes").join("vault")).unwrap();
         }
         let config = root.join("smriti.toml");
         fs::write(&config, text).unwrap();
@@ -208,6 +230,13 @@ impl Work {
                 fs::metadata(path).is_ok_and(|meta| meta.len() == bytes.len() as u64)
                     && fs::read(path).is_ok_and(|read| read == bytes)
             })
+    }
+
+    /// True when the volume holds a file with exactly `bytes`.
+    pub fn copy_on_volume(&self, bytes: &[u8]) -> bool {
+        files_below(&self.root.join("volumes").join("vault"))
+            .iter()
+            .any(|path| fs::read(path).is_ok_and(|read| read == bytes))
     }
 
     /// The API's socket.

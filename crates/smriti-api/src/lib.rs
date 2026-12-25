@@ -28,6 +28,7 @@ mod records;
 mod routes;
 mod server;
 mod token;
+mod volumes;
 mod worker;
 
 pub use config::{ApiConfig, EVENTS_KEPT_DEFAULT, KEYS_KEPT_DEFAULT, Listen, StartError};

@@ -291,6 +291,133 @@ fn p5_p9_damage_is_found_set_aside_and_repaired_both_ways() {
     }
 }
 
+// covers: REQ-ACCEPT-006
+/// P6: a blank disk is labelled by a person and becomes a volume; copies reach it; its custody
+/// is recorded (where, who, taken out); detached, its copies are away and a removal there
+/// waits, never prepared while the disk is unplugged; the working place is wiped; attached again
+/// the volume is recognised, checked in, and every object is whole again.
+#[test]
+fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
+    let mut work = Work::with_volume("p6", 4);
+    let vault = place_id(3);
+    let mount = work.root.join("volumes").join("vault");
+    let path = mount.display().to_string();
+    work.start();
+    let (status, blank) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("attach-blank", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200, "{blank}");
+    assert_eq!(
+        blank["recognized"], false,
+        "a blank disk is not written without a decision"
+    );
+    let label = json!({ "path": path, "place": vault, "person": "tester", "reason": "new disk" });
+    let (status, labelled) = work.call("POST", "/v1/volumes/label", Some(("label", &label)));
+    assert_eq!(status, 200, "{labelled}");
+    assert_eq!(labelled["attached"], true, "{labelled}");
+    let kept = offered(&work, 6, 4);
+    for (_, bytes) in &kept {
+        assert!(work.copy_on_volume(bytes), "a copy on the volume");
+    }
+    note(
+        &work,
+        "where",
+        "/v1/volumes/location",
+        json!({ "place": vault, "value": "shelf 2", "person": "tester", "reason": "stored" }),
+    );
+    note(
+        &work,
+        "who",
+        "/v1/volumes/custodian",
+        json!({ "place": vault, "value": "keeper", "person": "tester", "reason": "assigned" }),
+    );
+    let out = note(
+        &work,
+        "out",
+        "/v1/volumes/checkout",
+        json!({ "place": vault, "taken_by": "courier", "to": "far site", "person": "tester", "reason": "off-site copy" }),
+    );
+    assert_eq!(out["checked_in"], false, "{out}");
+    let (status, detached) = work.call(
+        "POST",
+        "/v1/volumes/detach",
+        Some(("detach", &json!({ "place": vault }))),
+    );
+    assert_eq!(status, 200, "{detached}");
+    let (_, places) = work.call("GET", "/v1/places", None);
+    let row = places["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["place"] == json!(vault))
+        .unwrap()
+        .clone();
+    assert_eq!(row["removable"], true, "{row}");
+    assert_eq!(
+        row["attached"], false,
+        "attached now and checked in are told apart: {row}"
+    );
+    assert_eq!(row["checked_out"], true, "{row}");
+    // A removal of the copy on the unplugged disk is not prepared.
+    let (object, bytes) = &kept[0];
+    let approval = json!({ "object": object, "place": vault, "approvers": ["tester"], "reason": "acceptance" });
+    let (status, answer) = work.call(
+        "POST",
+        "/v1/removals/approve",
+        Some(("approve-away", &approval)),
+    );
+    // Refused outright for a place kept offline (typed), or taken and left waiting.
+    let refused = status == 409 && answer["error"]["details"]["reason"] == "offline_only";
+    assert!(refused || status == 200, "{answer}");
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        work.copy_on_volume(bytes),
+        "nothing removed while the disk is unplugged"
+    );
+    work.stop();
+    // The working place is wiped.
+    fs::remove_dir_all(work.root.join("places").join("one")).unwrap();
+    work.start();
+    let (status, back) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("attach-again", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200, "{back}");
+    assert_eq!(back["recognized"], true, "{back}");
+    assert_eq!(back["attached"], true, "{back}");
+    let custody = note(
+        &work,
+        "in",
+        "/v1/volumes/checkin",
+        json!({ "place": vault, "returned_by": "courier", "location": "shelf 2", "condition": "good", "person": "tester", "reason": "back" }),
+    );
+    assert_eq!(custody["checked_in"], true, "{custody}");
+    assert_eq!(custody["attached"], true, "{custody}");
+    let kinds: Vec<&str> = custody["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["change"]["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        kinds,
+        ["location", "custodian", "check_out", "check_in"],
+        "{custody}"
+    );
+    work.stop();
+    age_past_scan_pause();
+    let _check = work.smriti(&["check", "--all"]);
+    for (object, bytes) in &kept[1..] {
+        assert!(
+            work.copy_on("one", bytes).is_some(),
+            "{object} whole on the wiped place again"
+        );
+    }
+}
+
 // covers: REQ-ACCEPT-007
 /// P7: a hard kill in the middle of a fetch, a check with repairs, and a removal. After the
 /// restart the fetch job goes on and every file comes out whole; the check run again finds and
@@ -455,6 +582,13 @@ fn p12_a_removal_waits_for_its_proof() {
     }
     assert!(work.copy_on("two", bytes).is_some() && work.copy_on("three", bytes).is_some());
     work.stop();
+}
+
+/// Posts a custody change and returns the volume's custody.
+fn note(work: &Work, key: &str, path: &str, body: Value) -> Value {
+    let (status, custody) = work.call("POST", path, Some((key, &body)));
+    assert_eq!(status, 200, "{path}: {custody}");
+    custody
 }
 
 /// `check --all` reads every copy not checked within the last scan pause (one second in

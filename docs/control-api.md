@@ -144,13 +144,19 @@ journaled. In 1.0.0 labels are checked and recorded in the event `object.offered
 
 | | Method and path | Request | Result |
 |---|---|---|---|
-| B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `unknown`, `spinning_disk`, `solid_state`, `tape`, `optical_disc`, `object_store`, `removable_disk`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
+| B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `removable`, `checked_out` (removable volumes; null for others), `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `unknown`, `spinning_disk`, `solid_state`, `tape`, `optical_disc`, `object_store`, `removable_disk`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
 | B | `POST /v1/places/attach` | `place` | `place`, `attached: true` |
 | B | `POST /v1/places/detach` | `place` | `place`, `attached: false`. Its copies are away, never missing. |
 | B | `POST /v1/places/describe` | `place`, `media_kind`, `offline` (bool) | `place`, `changed` (false when the same as before). Feature `media` (the engine's `describe_place`) |
 | B | `POST /v1/devices/group` | `group` (a node number), `disks` (device node numbers), `arrangement` (`striped` \| `mirrored` \| `parity` \| `spanned`) | `group`, `changed`. Feature `media` (the engine's `group_devices`); a group counts as one device |
 | B | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
 | B | `POST /v1/volumes/detach` | `place` | `place`, `attached: false`, `safe_to_unplug` (bool) |
+| B | `POST /v1/volumes/label` | `path` (a mount point), `place` (a declared removable place), `person`, `reason` | `place`, `labelled: true`, `attached`. A blank disk is written only after this. Feature `volumes` |
+| B | `POST /v1/volumes/location` | `place`, `value` (where it is), `person`, `reason` | the volume's custody, as `GET /v1/volumes/custody`. Feature `volumes` |
+| B | `POST /v1/volumes/custodian` | `place`, `value` (who keeps it), `person`, `reason` | as above |
+| B | `POST /v1/volumes/checkout` | `place`, `taken_by`, `to`, `person`, `reason` | as above, `checked_in: false` |
+| B | `POST /v1/volumes/checkin` | `place`, `returned_by`, `location`, `condition`, `person`, `reason` | as above, `checked_in: true` |
+| B | `GET /v1/volumes/custody?place=<id>` | | `place`, `attached` (plugged in now), `checked_in` (not taken out), `location`, `custodian`, `checked_out` (`taken_by`, `to`, `reason`, `at_ms`, `recorded_by`, or null), `condition`, `history` (each `number`, `at_ms`, `person`, `reason`, `change` with its `kind`: `location` \| `custodian` \| `check_out` \| `check_in`). Attached and checked in are told apart: a removal is never prepared for a copy on a disk that is not attached. |
 | R | `POST /v1/places/add` | `kind` (`folder` \| `s3` \| `http`), `settings`, `domain` | `place`. Features `places_s3`, `places_http` |
 
 A place the daemon was not opened with gets `404 unknown_place`.

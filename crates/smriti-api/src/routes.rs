@@ -70,6 +70,11 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/volumes/attach", Command::VolumeAttach),
     ("/v1/volumes/detach", Command::VolumeDetach),
     ("/v1/corrections", Command::Correct),
+    ("/v1/volumes/label", Command::VolumeLabel),
+    ("/v1/volumes/checkout", Command::VolumeCheckOut),
+    ("/v1/volumes/checkin", Command::VolumeCheckIn),
+    ("/v1/volumes/location", Command::VolumeLocation),
+    ("/v1/volumes/custodian", Command::VolumeCustodian),
     ("/v1/conflicts/resolve", Command::ConflictResolve),
 ];
 
@@ -83,6 +88,7 @@ const READS: &[&str] = &[
     "/v1/jobs",
     "/v1/conflicts",
     "/v1/config",
+    "/v1/volumes/custody",
 ];
 
 /// The answer to one request.
@@ -131,6 +137,13 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
     match request.path.as_str() {
         "/v1/status" => call(sender, Command::Status, Meta::default()),
         "/v1/places" => call(sender, Command::Places, Meta::default()),
+        "/v1/volumes/custody" => {
+            let place = request
+                .query("place")
+                .ok_or_else(|| ApiError::field("place", "required"))?
+                .to_owned();
+            call(sender, Command::VolumeCustody(place), Meta::default())
+        }
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
