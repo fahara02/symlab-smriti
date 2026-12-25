@@ -256,6 +256,7 @@ impl World {
             "seed {seed}: {object:?} lost from the world"
         );
         let record = self.index.objects.get(&object).expect("entry");
+        self.check_correction_links(object, record);
         for copy in record
             .copies
             .iter()
@@ -304,6 +305,28 @@ impl World {
                 "seed {seed}: {object:?} has {count} valid copies, expected {expected} \
                  at {now:?}:\n{}",
                 places.join("\n")
+            );
+        }
+    }
+}
+
+impl World {
+    /// A correction's link is kept both ways: the successor names what it supersedes, and
+    /// what an object supersedes is retired (the first correction of it stands).
+    fn check_correction_links(&self, object: ObjectId, record: &ObjectRecord) {
+        let seed = self.cfg.seed;
+        if let Some(by) = record.superseded_by {
+            let successor = self.index.objects.get(&by).expect("successor entry");
+            assert!(
+                successor.supersedes.contains(&object),
+                "seed {seed}: {by:?} does not name {object:?} it supersedes"
+            );
+        }
+        for retired in &record.supersedes {
+            let entry = self.index.objects.get(retired).expect("retired entry");
+            assert!(
+                entry.superseded_by.is_some(),
+                "seed {seed}: {retired:?} superseded by {object:?} but not retired"
             );
         }
     }

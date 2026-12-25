@@ -4,6 +4,7 @@ use crate::base::fault::InternalFault;
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::WishId;
 use crate::model::answer::WishFailure;
+use crate::model::correction::CorrectionProblem;
 use crate::model::places::DeclarationProblem;
 use crate::model::record::RecordError;
 
@@ -57,6 +58,8 @@ pub enum Refused {
     UnknownWish,
     /// The answer is not one this kind of wish can have.
     WrongAnswer,
+    /// A correction that does not fit its own limits.
+    Correction(CorrectionProblem),
 }
 
 /// The answer to a command.

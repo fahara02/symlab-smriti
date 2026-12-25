@@ -17,12 +17,15 @@
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
 
+mod anchor;
 mod carry;
 mod clock;
 mod config;
 mod copies;
+mod corrections;
 mod engine;
 mod error;
+mod head;
 mod home;
 mod ids;
 mod index;
@@ -31,10 +34,15 @@ mod pickup;
 mod rebuild;
 mod report;
 
+pub use anchor::{
+    HeadChoice, HeadResolution, HeadSituation, HeadStanding, check_head, resolve_head,
+};
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
+pub use corrections::CorrectionRefusal;
 pub use engine::Engine;
 pub use error::EngineError;
+pub use head::{HEAD_HEADER, HeadFile, HeadMark, HeadRead};
 pub use ids::Sha256Chain;
 pub use index::Index;
 pub use journal::{JOURNAL_FOLDER, record_key};

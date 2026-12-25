@@ -80,6 +80,10 @@ pub use ledger::rank::{RepairRank, check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
 pub use model::answer::{WishAnswer, WishFailure};
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
+pub use model::correction::{
+    CORRECTION_WHO_BYTES_MAX, CORRECTION_WHY_BYTES_MAX, Correction, CorrectionProblem,
+    SUPERSEDES_MAX,
+};
 pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};

@@ -3,6 +3,7 @@
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, RecordNo, WishId};
 use crate::model::answer::WishAnswer;
+use crate::model::correction::Correction;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
 
@@ -125,6 +126,8 @@ pub enum Command {
     DeclarePlace(PlaceDeclaration),
     /// The journals read at opening.
     Merge(MergeInput),
+    /// A person's correction: one object supersedes another.
+    Correct(Correction),
     /// Time passed.
     Tick,
 }

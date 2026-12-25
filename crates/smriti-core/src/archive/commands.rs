@@ -5,6 +5,7 @@ use crate::archive::opening;
 use crate::archive::presence;
 use crate::archive::stepper::Stepper;
 use crate::model::command::{Command, Decision, Incoming};
+use crate::model::correction::Correction;
 use crate::model::fact::{Fact, foreign_fits};
 use crate::model::outcome::{Answer, Refused, WorkClass};
 use crate::plan::queue::{IncomingSlot, Slot};
@@ -19,6 +20,7 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::DeclareDomain(node) => presence::declare_domain(st, node),
         Command::DeclarePlace(place) => presence::declare_place(st, place),
         Command::Merge(input) => opening::merge(st, input),
+        Command::Correct(correction) => correct(st, correction),
         Command::Tick => {}
     }
 }
@@ -109,6 +111,19 @@ fn decide(st: &mut Stepper<'_>, decision: Decision) {
         Decision::Resume { .. } => return,
     };
     st.fact(fact);
+}
+
+/// Records a person's correction, once it fits its own limits. The retired object is only
+/// hidden: no wish follows from it.
+fn correct(st: &mut Stepper<'_>, correction: &Correction) {
+    if !can_record(st) {
+        return;
+    }
+    if let Err(problem) = correction.check() {
+        st.answer(Answer::Refused(Refused::Correction(problem)));
+        return;
+    }
+    st.fact(Fact::Corrected(correction.clone()));
 }
 
 /// Checks an approval and queues its object for a person's request; false when refused.

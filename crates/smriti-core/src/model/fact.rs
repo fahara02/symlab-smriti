@@ -7,6 +7,7 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
+use crate::model::correction::Correction;
 use crate::model::defaults::{
     FOREIGN_DIGESTS_MAX, FOREIGN_METHOD_BYTES_MAX, FOREIGN_VALUE_BYTES_MAX,
 };
@@ -124,6 +125,9 @@ pub enum Fact {
         /// The place.
         place: PlaceId,
     },
+    /// A person said that one object supersedes another: the retired one is hidden from
+    /// views and kept; the link is kept both ways.
+    Corrected(Correction),
 }
 
 impl Fact {
@@ -143,7 +147,35 @@ impl Fact {
             | Fact::RemovalApproved { object, .. }
             | Fact::Witnessed { object, .. }
             | Fact::Removed { object, .. } => Some(*object),
+            Fact::Corrected(correction) => Some(correction.retired),
         }
+    }
+
+    /// The second object a fact is about, if it has one: the successor of a correction.
+    #[must_use]
+    pub fn also_about(&self) -> Option<ObjectId> {
+        match self {
+            Fact::Corrected(correction) => Some(correction.by),
+            Fact::DomainDeclared(_)
+            | Fact::PlaceDeclared(_)
+            | Fact::Accepted { .. }
+            | Fact::Stored { .. }
+            | Fact::Checked { .. }
+            | Fact::SetAside { .. }
+            | Fact::Linked { .. }
+            | Fact::Withdrawn { .. }
+            | Fact::Held { .. }
+            | Fact::Released { .. }
+            | Fact::RemovalApproved { .. }
+            | Fact::Witnessed { .. }
+            | Fact::Removed { .. } => None,
+        }
+    }
+
+    /// True when the fact is about `object`, as its first or its second object.
+    #[must_use]
+    pub fn concerns(&self, object: ObjectId) -> bool {
+        self.object() == Some(object) || self.also_about() == Some(object)
     }
 }
 
@@ -220,6 +252,8 @@ mod tag {
     pub const APPROVED: u8 = 10;
     pub const WITNESSED: u8 = 11;
     pub const REMOVED: u8 = 12;
+    /// In 30..=36, the range set aside for corrections, so parallel additions do not meet it.
+    pub const CORRECTED: u8 = 30;
 }
 
 impl Encode for Fact {
@@ -255,6 +289,10 @@ impl Encode for Fact {
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
             | Fact::Removed { .. } => encode_decision(self, out),
+            Fact::Corrected(correction) => {
+                out.tag(tag::CORRECTED);
+                correction.encode(out);
+            }
         }
     }
 }
@@ -290,7 +328,8 @@ fn encode_copy_fact(fact: &Fact, out: &mut Encoder) {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. } => {}
+        | Fact::Removed { .. }
+        | Fact::Corrected(_) => {}
     }
 }
 
@@ -325,7 +364,8 @@ fn encode_decision(fact: &Fact, out: &mut Encoder) {
         | Fact::Accepted { .. }
         | Fact::Stored { .. }
         | Fact::Checked { .. }
-        | Fact::SetAside { .. } => {}
+        | Fact::SetAside { .. }
+        | Fact::Corrected(_) => {}
     }
 }
 
@@ -351,6 +391,7 @@ impl Decode for Fact {
             tag::ACCEPTED => decode_accepted(input),
             tag::STORED | tag::CHECKED | tag::SET_ASIDE => decode_copy_fact(found, input),
             tag::LINKED..=tag::REMOVED => decode_decision(found, input),
+            tag::CORRECTED => Correction::decode(input).map(Fact::Corrected),
             _ => Err(DecodeError::BadTag { at }),
         }
     }

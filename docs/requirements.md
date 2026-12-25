@@ -177,3 +177,29 @@ places on the build machine.
 | REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
+
+## Corrections (smriti-core, smriti-engine)
+
+Tests are in `crates/smriti-engine/tests/corrections.rs`; corrections are also in the
+simulator's mix (`crates/smriti-core/tests/simulation.rs`).
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CORR-001 | A correction says that object B supersedes object A; the link is kept both ways: A's record names B (`superseded_by`), B's record names A (`supersedes`). | `a_correction_retires_links_both_ways_and_keeps_every_copy` |
+| REQ-CORR-002 | A retired object is only hidden from views: every copy stays, recorded as before, with its bytes at every place; the correction gives no wish and removes nothing. | `a_correction_retires_links_both_ways_and_keeps_every_copy` |
+| REQ-CORR-003 | A correction is one journal fact with who decided and why; it holds after the index is rebuilt from the files and after a reopen. | `a_correction_retires_links_both_ways_and_keeps_every_copy`; `the_journal_record_names_who_and_why` |
+| REQ-CORR-004 | Corrections the index does not allow (an unknown object, a retired object again, a retired successor, a full successor) are refused by the engine with a typed `CorrectionRefusal`; corrections over their own limits (the same object, nobody named, no reason, too long) are refused by the core with `Refused::Correction`. | `corrections_the_index_or_the_core_does_not_allow_are_refused_typed` |
+| REQ-CORR-005 | Corrections in the seeded simulator's mix keep every guarantee, and every link is kept both ways. | `seeded_worlds_keep_every_guarantee` |
+
+## The anchored journal head (smriti-engine)
+
+Tests are in `crates/smriti-engine/tests/head_anchor.rs`.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-HEAD-001 | An anchored engine writes the newest record's number, writer and hash to a head file at a path the host chose, outside the places, after every commit (replaced whole); a journal whose newest record is the anchored one opens. | `the_head_follows_every_commit_and_a_matching_journal_opens` |
+| REQ-HEAD-002 | Before anything is written, a journal that ends before the anchored record, lacks it below newer records, or exists without a readable head file is refused with a typed `HeadSituation`. | `a_journal_behind_the_head_is_refused_and_a_person_chooses`; `a_missing_anchored_record_below_newer_ones_is_refused`; `a_missing_or_unreadable_head_with_a_journal_is_refused` |
+| REQ-HEAD-003 | A record of the anchored number and writer with another hash (another chain under the same names) is refused as `DifferentChain`. | `another_chain_under_the_same_names_is_refused` |
+| REQ-HEAD-004 | A journal that holds the anchored record and newer ones (a crash between a commit and the head's write) opens, and the head catches up. | `a_journal_ahead_of_the_head_opens_and_the_head_catches_up` |
+| REQ-HEAD-005 | Each situation has a closed list of choices; a choice outside it is refused, a choice about a situation the files no longer show is refused, `AcceptJournal` re-anchors the head at the journal's newest record, and the others change nothing. | `a_journal_behind_the_head_is_refused_and_a_person_chooses` |
+

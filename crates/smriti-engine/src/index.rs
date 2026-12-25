@@ -58,15 +58,13 @@ impl Index {
                 .or_insert_with(|| encode_record(&record));
             return Ok(());
         }
-        let Some(stored) = fact
-            .object()
-            .and_then(|object| self.objects.get_mut(&object))
-        else {
-            return Ok(());
-        };
-        let mut record = decode_record(stored)?;
-        record.apply(fact);
-        *stored = encode_record(&record);
+        for object in [fact.object(), fact.also_about()].into_iter().flatten() {
+            if let Some(stored) = self.objects.get_mut(&object) {
+                let mut record = decode_record(stored)?;
+                record.apply(fact);
+                *stored = encode_record(&record);
+            }
+        }
         Ok(())
     }
 

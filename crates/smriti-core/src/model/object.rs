@@ -8,6 +8,7 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, TimeMs};
 use crate::encoding::reader::{Decode, DecodeError, Decoder};
 use crate::encoding::writer::{Encode, Encoder};
+use crate::model::correction::Correction;
 use crate::model::fact::{CheckOutcome, Fact, ForeignDigest};
 
 /// The state of one copy.
@@ -77,6 +78,11 @@ pub struct ObjectRecord {
     pub approvals: Vec<PlaceId>,
     /// Open witnesses of removals: (witness, removal), sorted.
     pub witnesses: Vec<(PlaceId, PlaceId)>,
+    /// The object that supersedes this one, once a person corrected it: retired, hidden from
+    /// views, kept.
+    pub superseded_by: Option<ObjectId>,
+    /// The objects this one supersedes; sorted.
+    pub supersedes: Vec<ObjectId>,
 }
 
 impl ObjectRecord {
@@ -93,7 +99,15 @@ impl ObjectRecord {
             copies: Vec::new(),
             approvals: Vec::new(),
             witnesses: Vec::new(),
+            superseded_by: None,
+            supersedes: Vec::new(),
         }
+    }
+
+    /// True when views show the object: neither withdrawn nor retired by a correction.
+    #[must_use]
+    pub fn is_current(&self) -> bool {
+        !self.withdrawn && self.superseded_by.is_none()
     }
 
     /// The record an `Accepted` fact starts; none for any other fact.
@@ -125,7 +139,7 @@ impl ObjectRecord {
     /// Changes the record by one fact about its object. Facts about another object, and facts
     /// older than the state they would replace, change nothing.
     pub fn apply(&mut self, fact: &Fact) {
-        if fact.object() != Some(self.object) {
+        if !fact.concerns(self.object) {
             return;
         }
         match fact {
@@ -146,6 +160,7 @@ impl ObjectRecord {
             | Fact::Released { .. }
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. } => self.decided(fact),
+            Fact::Corrected(correction) => self.corrected(correction),
         }
     }
 
@@ -166,7 +181,22 @@ impl ObjectRecord {
             | Fact::Stored { .. }
             | Fact::Checked { .. }
             | Fact::SetAside { .. }
-            | Fact::Removed { .. } => {}
+            | Fact::Removed { .. }
+            | Fact::Corrected(_) => {}
+        }
+    }
+
+    /// Applies a correction: the retired object learns its successor (the first correction
+    /// stands), the successor learns what it supersedes. Copies are never touched.
+    fn corrected(&mut self, correction: &Correction) {
+        if correction.retired == correction.by {
+            return;
+        }
+        if correction.retired == self.object && self.superseded_by.is_none() {
+            self.superseded_by = Some(correction.by);
+        }
+        if correction.by == self.object {
+            insert_sorted(&mut self.supersedes, correction.retired);
         }
     }
 
@@ -331,6 +361,8 @@ impl Encode for ObjectRecord {
             .map(|(witness, removal)| WitnessPair(*witness, *removal))
             .collect();
         out.list(&pairs);
+        out.option(self.superseded_by.as_ref());
+        out.list(&self.supersedes);
     }
 }
 
@@ -346,6 +378,8 @@ impl Decode for ObjectRecord {
         let approvals = input.ordered_list(|place: &PlaceId| *place)?;
         let pairs = input.ordered_list(|pair: &WitnessPair| *pair)?;
         let witnesses = pairs.into_iter().map(|pair| (pair.0, pair.1)).collect();
+        let superseded_by = input.option()?;
+        let supersedes = input.ordered_list(|object: &ObjectId| *object)?;
         Ok(ObjectRecord {
             object,
             size,
@@ -356,6 +390,8 @@ impl Decode for ObjectRecord {
             copies,
             approvals,
             witnesses,
+            superseded_by,
+            supersedes,
         })
     }
 }

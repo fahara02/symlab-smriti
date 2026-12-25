@@ -109,7 +109,8 @@ impl PlaceTable {
             | Fact::Released { .. }
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
-            | Fact::Removed { .. } => {}
+            | Fact::Removed { .. }
+            | Fact::Corrected(_) => {}
         }
     }
 

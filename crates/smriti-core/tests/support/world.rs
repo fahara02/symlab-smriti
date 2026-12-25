@@ -527,6 +527,9 @@ impl World {
             }
         } else if roll < 42 {
             Decision::Withdraw { object }
+        } else if roll < 47 {
+            self.correct(object, &objects);
+            return;
         } else {
             let Some(record) = self.index.objects.get(&object) else {
                 return;
@@ -548,6 +551,23 @@ impl World {
             Decision::ApproveRemoval { object, place }
         };
         self.step(Command::Decide(decision));
+    }
+
+    /// A person's correction: `object` is superseded by another current object, as the
+    /// engine's door allows (both current by the index).
+    fn correct(&mut self, object: ObjectId, objects: &[ObjectId]) {
+        let by = *self.rng.pick(objects);
+        let current = |id: &ObjectId| self.index.objects.get(id).is_some_and(|r| r.is_current());
+        if by == object || !current(&object) || !current(&by) {
+            return;
+        }
+        self.note(object, format!("corrected by {by:?}"));
+        self.step(Command::Correct(Correction {
+            retired: object,
+            by,
+            who: "keeper".to_owned(),
+            why: "a better reading".to_owned(),
+        }));
     }
 
     /// One command into the archive, at the host's moment (now and then an old one).

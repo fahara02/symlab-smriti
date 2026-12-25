@@ -135,7 +135,7 @@ fn readings(places: &[&dyn Place], name: (u64, PlaceId), holders: &[usize]) -> V
 }
 
 /// A record's bytes, if they can be read and are not longer than any record.
-fn read_record(place: &dyn Place, key: &Key) -> Option<Vec<u8>> {
+pub fn read_record(place: &dyn Place, key: &Key) -> Option<Vec<u8>> {
     let reader = place.get(key).ok()?;
     let mut bytes = Vec::new();
     let _count = reader

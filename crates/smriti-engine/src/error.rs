@@ -7,6 +7,9 @@ use smriti_core::{Answer, DecodeError, InternalFault, PlaceId, SettingsProblem, 
 use smriti_layout::LayoutError;
 use smriti_store::PlaceError;
 
+use crate::anchor::{HeadChoice, HeadSituation};
+use crate::corrections::CorrectionRefusal;
+
 /// Why the engine stopped.
 #[derive(Debug)]
 pub enum EngineError {
@@ -50,6 +53,25 @@ pub enum EngineError {
     Index(DecodeError),
     /// The merge of the journals stopped for a person.
     Stopped(Stop),
+    /// The journal does not reach the head file anchored outside: opening is refused, and a
+    /// person chooses among the situation's choices.
+    Head(Box<HeadSituation>),
+    /// A choice the situation does not allow.
+    HeadChoiceNotAllowed {
+        /// The situation.
+        situation: Box<HeadSituation>,
+        /// The choice.
+        choice: HeadChoice,
+    },
+    /// The files no longer show the situation the person decided about.
+    HeadChanged {
+        /// The situation they saw.
+        seen: Box<HeadSituation>,
+        /// The situation now; none when the journal reaches the head again.
+        now: Option<Box<HeadSituation>>,
+    },
+    /// A correction the index does not allow.
+    Correction(CorrectionRefusal),
 }
 
 impl EngineError {
@@ -74,6 +96,18 @@ impl fmt::Display for EngineError {
             EngineError::Fault(fault) => write!(formatter, "archive fault: {fault:?}"),
             EngineError::Index(error) => write!(formatter, "index record: {error:?}"),
             EngineError::Stopped(stop) => write!(formatter, "merge stopped: {stop:?}"),
+            EngineError::Head(situation) => write!(
+                formatter,
+                "journal does not reach its head: {situation:?}; choices {:?}",
+                situation.choices()
+            ),
+            EngineError::HeadChoiceNotAllowed { situation, choice } => {
+                write!(formatter, "{choice:?} is not allowed when {situation:?}")
+            }
+            EngineError::HeadChanged { seen, now } => {
+                write!(formatter, "head situation changed from {seen:?} to {now:?}")
+            }
+            EngineError::Correction(refusal) => write!(formatter, "correction: {refusal:?}"),
         }
     }
 }
