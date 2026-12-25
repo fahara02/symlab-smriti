@@ -159,7 +159,10 @@ impl ObjectRecord {
             | Fact::Held { .. }
             | Fact::Released { .. }
             | Fact::RemovalApproved { .. }
-            | Fact::Witnessed { .. } => self.decided(fact),
+            | Fact::Witnessed { .. }
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_) => self.decided(fact),
             Fact::Corrected(correction) => self.corrected(correction),
         }
     }
@@ -182,7 +185,10 @@ impl ObjectRecord {
             | Fact::Checked { .. }
             | Fact::SetAside { .. }
             | Fact::Removed { .. }
-            | Fact::Corrected(_) => {}
+            | Fact::Corrected(_)
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_) => {}
         }
     }
 

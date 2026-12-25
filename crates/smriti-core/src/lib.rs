@@ -78,7 +78,11 @@ pub use ledger::count::{
 };
 pub use ledger::rank::{RepairRank, check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
+pub use ledger::spread::{RULE_AWAY, RULE_COPIES, RULE_MEDIA_KINDS, Spread, ThreeTwoOne, spread};
 pub use model::answer::{WishAnswer, WishFailure};
+pub use model::attributes::{
+    Arrangement, DeviceGroup, MediaKind, Membership, PlaceAttributes, group_size_fits,
+};
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
 pub use model::correction::{
     CORRECTION_WHO_BYTES_MAX, CORRECTION_WHY_BYTES_MAX, Correction, CorrectionProblem,
@@ -88,6 +92,10 @@ pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};
 pub use model::fact::{CheckOutcome, Fact, ForeignDigest, foreign_fits};
+pub use model::label::{
+    Label, LabelChange, LabelProblem, changed_labels, check_change, check_key, check_label,
+    label_value,
+};
 pub use model::object::{CopyRecord, CopyState, ObjectRecord};
 pub use model::outcome::{Answer, Failure, Refused, WorkClass};
 pub use model::places::{DeclarationProblem, PlaceTable};

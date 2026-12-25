@@ -5,6 +5,7 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::WishId;
 use crate::model::answer::WishFailure;
 use crate::model::correction::CorrectionProblem;
+use crate::model::label::LabelProblem;
 use crate::model::places::DeclarationProblem;
 use crate::model::record::RecordError;
 
@@ -60,6 +61,8 @@ pub enum Refused {
     WrongAnswer,
     /// A correction that does not fit its own limits.
     Correction(CorrectionProblem),
+    /// Labels that do not keep their limits.
+    Label(LabelProblem),
 }
 
 /// The answer to a command.
