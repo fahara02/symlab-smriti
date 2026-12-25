@@ -26,7 +26,7 @@ pub fn clippy(root: &Path) -> bool {
 
 /// Group 3: every test of the workspace passes.
 pub fn tests(root: &Path) -> bool {
-    run(root, "tests", &["test", "--workspace"])
+    run(root, "tests", &["test", "--release", "--workspace"])
 }
 
 /// The `same` task: the same seed always gives the same bytes.
