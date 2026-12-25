@@ -4,7 +4,7 @@
 use std::fmt;
 use std::io::{self, Write};
 
-use smriti_engine::EngineError;
+use smriti_engine::{EngineError, ResolveError};
 
 /// The work was done.
 pub const EXIT_OK: u8 = 0;
@@ -37,6 +37,16 @@ pub enum ErrorClass {
     Busy,
     /// 12: a choice not allowed for a conflict of that kind.
     NotAllowed,
+    /// 13: no open conflict has the id given.
+    NoSuchConflict,
+    /// 14: keeping both readings does not fit: a reading adds more than corrections.
+    NotOnlyCorrections,
+    /// 15: the place chosen has no sound reading of the record.
+    NoSoundReading,
+    /// 16: the folder to restore from has no sound reading, or is not a place.
+    RestoreSourceUnfit,
+    /// 17: the conflict was resolved before with another choice.
+    AlreadyResolved,
 }
 
 impl ErrorClass {
@@ -52,6 +62,11 @@ impl ErrorClass {
             ErrorClass::Internal => 10,
             ErrorClass::Busy => 11,
             ErrorClass::NotAllowed => 12,
+            ErrorClass::NoSuchConflict => 13,
+            ErrorClass::NotOnlyCorrections => 14,
+            ErrorClass::NoSoundReading => 15,
+            ErrorClass::RestoreSourceUnfit => 16,
+            ErrorClass::AlreadyResolved => 17,
         }
     }
 
@@ -67,6 +82,22 @@ impl ErrorClass {
             EngineError::Refused { .. } | EngineError::Fault(_) | EngineError::Index(_) => {
                 ErrorClass::Internal
             }
+            EngineError::Resolve(error) => ErrorClass::of_resolve(error),
+        }
+    }
+
+    /// The class of a resolution's error.
+    pub const fn of_resolve(error: &ResolveError) -> ErrorClass {
+        match error {
+            ResolveError::NoSuchConflict { .. } => ErrorClass::NoSuchConflict,
+            ResolveError::ChoiceNotAllowed { .. } => ErrorClass::NotAllowed,
+            ResolveError::NotOnlyCorrections { .. } => ErrorClass::NotOnlyCorrections,
+            ResolveError::NoSoundReading { .. } => ErrorClass::NoSoundReading,
+            ResolveError::RestoreSourceUnfit { .. } => ErrorClass::RestoreSourceUnfit,
+            ResolveError::NoDecider => ErrorClass::Usage,
+            ResolveError::AlreadyResolved { .. } => ErrorClass::AlreadyResolved,
+            ResolveError::CannotWrite { .. } => ErrorClass::Storage,
+            ResolveError::NoKey { .. } => ErrorClass::Internal,
         }
     }
 
@@ -82,8 +113,13 @@ impl ErrorClass {
                 " Nothing more was written. See the conflicts with: smriti conflicts"
             }
             ErrorClass::Internal => " This is a bug in smriti; please report it with this line.",
-            ErrorClass::Busy => "",
-            ErrorClass::NotAllowed => "",
+            ErrorClass::Busy
+            | ErrorClass::NotAllowed
+            | ErrorClass::NoSuchConflict
+            | ErrorClass::NotOnlyCorrections
+            | ErrorClass::NoSoundReading
+            | ErrorClass::RestoreSourceUnfit
+            | ErrorClass::AlreadyResolved => "",
         }
     }
 }
@@ -222,6 +258,11 @@ mod tests {
             ErrorClass::Internal,
             ErrorClass::Busy,
             ErrorClass::NotAllowed,
+            ErrorClass::NoSuchConflict,
+            ErrorClass::NotOnlyCorrections,
+            ErrorClass::NoSoundReading,
+            ErrorClass::RestoreSourceUnfit,
+            ErrorClass::AlreadyResolved,
         ];
         let mut codes: Vec<u8> = all.iter().map(|class| class.code()).collect();
         codes.sort_unstable();

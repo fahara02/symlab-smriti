@@ -421,3 +421,129 @@ fn a_lock_left_by_a_dead_process_of_this_host_is_taken_over() {
     assert!(!lock.exists());
     fs::remove_dir_all(&work).unwrap();
 }
+
+/// Every file below `root` whose name ends with `suffix`, sorted; walked with a list.
+fn files_below(root: &Path, suffix: &str) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.to_string_lossy().ends_with(suffix) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Copies a folder tree, with a list instead of recursion.
+fn copy_tree(from: &Path, to: &Path) {
+    let mut folders = vec![(from.to_path_buf(), to.to_path_buf())];
+    while let Some((source, target)) = folders.pop() {
+        fs::create_dir_all(&target).unwrap();
+        for entry in fs::read_dir(&source).unwrap() {
+            let entry = entry.unwrap();
+            let into = target.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                folders.push((entry.path(), into));
+            } else {
+                fs::copy(entry.path(), into).unwrap();
+            }
+        }
+    }
+}
+
+/// An archive at two places whose journals lost one record everywhere (a gap), and a copy of
+/// one place taken before: (config, the copy).
+fn archive_with_a_gap(work: &Path) -> (PathBuf, PathBuf) {
+    invented_tree(&work.join("tree"), 2);
+    let config = two_places(work);
+    let tree = work.join("tree");
+    assert_eq!(
+        code(&smriti(&config, &["adopt", tree.to_str().unwrap()])),
+        0
+    );
+    for n in 0..3 {
+        let file = work.join(format!("note-{n}.txt"));
+        fs::write(&file, format!("an invented note {n}\n")).unwrap();
+        assert_eq!(code(&smriti(&config, &["add", file.to_str().unwrap()])), 0);
+    }
+    let old_disk = work.join("old-disk");
+    copy_tree(&work.join("places").join("one"), &old_disk);
+    let one = files_below(&work.join("places").join("one").join("journal"), ".rec");
+    assert!(one.len() >= 3, "{one:?}");
+    let middle = one[one.len() / 2]
+        .strip_prefix(work.join("places").join("one"))
+        .unwrap();
+    for place in ["one", "two"] {
+        fs::remove_file(work.join("places").join(place).join(middle)).unwrap();
+    }
+    (config, old_disk)
+}
+
+// covers: REQ-CLI-011
+#[test]
+fn a_gap_is_listed_shown_refused_a_wrong_choice_and_restored_from_an_old_disk() {
+    let work = fresh_folder("conflict");
+    let (config, old_disk) = archive_with_a_gap(&work);
+    let stopped = smriti(&config, &["check"]);
+    assert_eq!(code(&stopped), 9);
+    assert!(String::from_utf8_lossy(&stopped.stderr).contains("smriti conflicts"));
+
+    let listed = json(&smriti(&config, &["conflicts", "--json"]));
+    let conflicts = listed.as_array().unwrap();
+    assert_eq!(conflicts.len(), 1);
+    assert_eq!(conflicts[0]["kind"], "Gap");
+    assert_eq!(conflicts[0]["recommended"], "--new-writer");
+    let id = conflicts[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(code(&smriti(&config, &["conflicts"])), 0);
+    let shown = smriti(&config, &["conflicts", "show", &id]);
+    assert_eq!(code(&shown), 0);
+    assert!(stdout(&shown).contains("--restore-from"));
+
+    let wrong = smriti(
+        &config,
+        &["resolve", &id, "--keep", "one", "--by", "a keeper"],
+    );
+    assert_eq!(code(&wrong), 12);
+    assert!(String::from_utf8_lossy(&wrong.stderr).contains("--new-writer --by <name>"));
+    let unknown = smriti(
+        &config,
+        &["resolve", "c000000000000", "--defer", "--by", "a keeper"],
+    );
+    assert_eq!(code(&unknown), 13);
+    let old = old_disk.to_str().unwrap();
+    let preview = smriti(
+        &config,
+        &["resolve", &id, "--restore-from", old, "--preview"],
+    );
+    assert_eq!(code(&preview), 0);
+    assert!(stdout(&preview).contains("preview of restore-from-place"));
+
+    let decide = [
+        "resolve",
+        &id,
+        "--restore-from",
+        old,
+        "--by",
+        "a keeper",
+        "--note",
+        "the old disk still had it",
+        "--at",
+        "1800000500000",
+    ];
+    let resolved = smriti(&config, &decide);
+    assert_eq!(code(&resolved), 0);
+    assert!(stdout(&resolved).contains("resolved"));
+    let again = smriti(&config, &decide);
+    assert_eq!(code(&again), 0);
+    assert!(stdout(&again).contains("nothing done again"));
+    assert!(stdout(&smriti(&config, &["conflicts"])).contains("no conflicts"));
+    assert_eq!(code(&smriti(&config, &["check"])), 0);
+    assert_eq!(code(&smriti(&config, &["rebuild-index"])), 0);
+    fs::remove_dir_all(&work).unwrap();
+}

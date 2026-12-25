@@ -89,6 +89,8 @@ pub struct PlaceInfo {
 /// The configuration, read and checked.
 #[derive(Clone, Debug)]
 pub struct Loaded {
+    /// The file it was read from.
+    pub path: PathBuf,
     /// What the engine is opened with.
     pub engine: EngineConfig,
     /// How an adopted tree is read.
@@ -141,12 +143,12 @@ pub fn load(path: &Path) -> Result<Loaded, CliError> {
         let message = format!("config {}: {}", path.display(), problems.join("; "));
         return Err(CliError::failed(message));
     }
-    build(base, file)
+    build(path, base, file)
         .map_err(|problem| CliError::failed(format!("config {}: {problem}", path.display())))
 }
 
 /// Makes the loaded configuration from a file whose names were checked.
-fn build(base: &Path, file: FileConfig) -> Result<Loaded, String> {
+fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
     let writer = parse_place(&file.writer)
         .ok_or_else(|| format!("writer {:?} is not a UUID", file.writer))?;
     let mut settings = SettingsDraft::new(writer);
@@ -164,6 +166,7 @@ fn build(base: &Path, file: FileConfig) -> Result<Loaded, String> {
         places: specs,
     };
     Ok(Loaded {
+        path: path.to_path_buf(),
         engine,
         adopt: adopt_of(&file.adopt),
         places,

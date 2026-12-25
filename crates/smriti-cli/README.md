@@ -37,8 +37,9 @@ every run. A device named at two sites, or a volume on two devices, is refused.
 | `show <id or file> [--json]` | one object's record and copies |
 | `remove <id> --place <name> --approve` | records the approval; the proof rule decides |
 | `rebuild-index` | rebuilds the index from every place's files and compares it with the live file |
-| `conflicts [show <id>] [--json]` | journal conflicts that stopped the merge (lands with the engine's conflict interface) |
-| `resolve <id> --keep <place> \| --both \| --new-writer \| --defer --by <name> [--note <text>] [--preview]` | a person's choice for one conflict |
+| `conflicts [--json]` | journal conflicts, sorted by id: kind, whether it stops opening, the recommended command |
+| `conflicts show <id> [--json]` | one conflict's readings side by side, and every allowed choice with what it does and its command |
+| `resolve <id> --keep <place> \| --both \| --new-writer \| --defer \| --restore-from <folder> --by <name> [--note <text>] [--at <ms>] [--preview]` | previews or carries out one choice; `--at` fixes the recorded moment so the same decision writes the same bytes |
 | `run` | the daemon: run until idle, sleep to the next deadline, repeat; SIGTERM or Ctrl-C stops it cleanly |
 
 `status` and `show` read the places' journals and write nothing. The commands that write hold a
@@ -62,7 +63,12 @@ running is taken over, and the program says so. Elsewhere such a lock is removed
 | 9 | the places' journals disagree; the merge stopped for a person (`smriti conflicts`) |
 | 10 | internal: the archive refused a command it had to take; a bug, to report |
 | 11 | another smriti program holds the home folder |
-| 12 | a conflict choice not allowed for that kind |
+| 12 | a conflict choice not allowed for that kind (the allowed ones are named) |
+| 13 | no open conflict has that id |
+| 14 | keeping both readings does not fit: a reading adds more than corrections |
+| 15 | the place chosen has no sound reading of the record |
+| 16 | the folder to restore from has no sound reading, or is not a place |
+| 17 | the conflict was resolved before with another choice |
 
 Every engine error falls in exactly one class by an exhaustive match; nothing panics. The same
 archive gives the same output bytes: no wall-clock reading is printed, lists are sorted.

@@ -25,8 +25,8 @@ commands:
                                 approve removing one copy; the proof rule still decides
   rebuild-index                 rebuild the index from the places' files and compare
   conflicts [show <id>]         journal conflicts that stopped the merge
-  resolve <id> --keep <place> | --both | --new-writer | --defer
-          --by <name> [--note <text>] [--preview]
+  resolve <id> --keep <place> | --both | --new-writer | --defer | --restore-from <folder>
+          --by <name> [--note <text>] [--at <ms>] [--preview]
                                 a person's choice for one conflict
   run                           the daemon: work, sleep to the next deadline, repeat;
                                 SIGTERM or Ctrl-C stops it
@@ -39,7 +39,9 @@ options:
 
 exit codes: 0 done, 3 removal refused for now, 4 problems found, 5 index differs;
 errors: 1 configuration, 2 usage, 6 settings, 7 place, 8 storage,
-        9 journals disagree, 10 internal (a bug), 11 home in use, 12 choice not allowed";
+        9 journals disagree, 10 internal (a bug), 11 home in use, 12 choice not allowed,
+        13 no such conflict, 14 cannot keep both, 15 no sound reading there,
+        16 restore source unfit, 17 resolved before another way";
 
 /// One command.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +96,8 @@ pub enum Choice {
     NewWriter,
     /// `--defer`: decide later.
     Defer,
+    /// `--restore-from <path>`: copy a sound reading from this place folder (an old disk).
+    Restore(PathBuf),
 }
 
 /// `smriti resolve <id> <choice> --by <name> [--note <text>] [--preview]`.
@@ -109,6 +113,9 @@ pub struct Resolve {
     pub note: Option<String>,
     /// Show what the choice would do, and record nothing.
     pub preview: bool,
+    /// The moment recorded with the decision, in milliseconds since 1970 (`--at`); the clock
+    /// when not given.
+    pub at_ms: Option<u64>,
 }
 
 /// The whole command line.
@@ -137,6 +144,7 @@ struct Raw {
     by: Option<String>,
     note: Option<String>,
     preview: bool,
+    at_ms: Option<String>,
 }
 
 /// Reads the command line (without the program's name).
@@ -179,6 +187,11 @@ fn read_raw(mut arguments: impl Iterator<Item = String>) -> Result<Raw, CliError
             "--both" => raw.choices.push(Choice::Both),
             "--new-writer" => raw.choices.push(Choice::NewWriter),
             "--defer" => raw.choices.push(Choice::Defer),
+            "--restore-from" => {
+                let path = value(&mut arguments, "--restore-from")?;
+                raw.choices.push(Choice::Restore(PathBuf::from(path)));
+            }
+            "--at" => raw.at_ms = Some(value(&mut arguments, "--at")?),
             "--by" => raw.by = Some(value(&mut arguments, "--by")?),
             "--note" => raw.note = Some(value(&mut arguments, "--note")?),
             "--preview" => raw.preview = true,
@@ -250,7 +263,8 @@ fn conflicts_of(rest: &[String]) -> Result<Command, CliError> {
 fn resolve_of(raw: &Raw, conflict: String) -> Result<Resolve, CliError> {
     let [choice] = raw.choices.as_slice() else {
         return Err(CliError::usage(
-            "resolve needs one choice: --keep <place>, --both, --new-writer or --defer",
+            "resolve needs one choice: --keep <place>, --both, --new-writer, --defer or \
+             --restore-from <folder>",
         ));
     };
     if raw.by.is_none() && !raw.preview {
@@ -259,7 +273,15 @@ fn resolve_of(raw: &Raw, conflict: String) -> Result<Resolve, CliError> {
              (or add --preview to see what it would do)",
         ));
     }
+    let at_ms =
+        match &raw.at_ms {
+            Some(text) => Some(text.parse::<u64>().map_err(|_| {
+                CliError::usage(format!("--at {text}: give milliseconds since 1970"))
+            })?),
+            None => None,
+        };
     Ok(Resolve {
+        at_ms,
         conflict,
         choice: choice.clone(),
         by: raw.by.clone(),
