@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Corrections, the anchored head, views and the share lock
+
+- smriti-core: `Command::Correct(Correction)` records that one object supersedes another, with
+  who and why, as `Fact::Corrected` (tag 30). The link is kept both ways (`superseded_by`,
+  `supersedes`); the retired object is only hidden (`ObjectRecord::is_current`), never removed by
+  it. Corrections are in the simulator's mix.
+- smriti-engine: `Engine::correct` with typed `CorrectionRefusal`s from the index;
+  `Engine::open_anchored` with a head file outside the places, written after every commit, and
+  `check_head` / `resolve_head` with a closed set of `HeadSituation`s and their `HeadChoice`s.
+- smriti-views (new): `rebuild_view` builds a people's tree of reflink clones of current objects,
+  named by a rule, switched in atomically; `ShareLock` guards a shared folder, judged by the
+  share's own clock. See [docs/corrections-and-views.md](docs/corrections-and-views.md).
 ### smriti-sync 0.1.0 (first code, not released)
 
 - Comparison of two engines' (object id, state) pairs by rateless IBLT (integer-only walk), sans

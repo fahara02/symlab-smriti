@@ -77,6 +77,43 @@ the default run:
   small queue and the check scan returned copies at places that were away. The scan wish now names
   the attached places, and the index returns only objects a wish could help.
 
+## Corrections, the anchored head, views and the share lock
+
+Run the same way (a throwaway copy on the build machine, release build, the real source never
+changed), with the files under `crates/smriti-engine/tests/` and `crates/smriti-views/tests/`.
+
+| Promise | Change | Caught by (failed / tests in the file) |
+|---|---|---|
+| Retiring only hides (guarantee 3; REQ-CORR-002) | `smriti-core/src/model/object.rs`: a correction marks every copy of the retired object removed | `corrections.rs`: `a_correction_retires_links_both_ways_and_keeps_every_copy` ("copy … Verified") (1 of 3) |
+| The link is kept both ways (REQ-CORR-001, -005) | `model/object.rs`: the successor does not record what it supersedes | `corrections.rs`: `a_correction_retires_links_both_ways_and_keeps_every_copy` (1 of 3); `simulation.rs` with 40 seeds: seeds 3, 4, 9, 15, 24, 30 ("object … does not name object … it supersedes") |
+| Another chain is refused (REQ-HEAD-003) | `smriti-engine/src/anchor.rs`: the anchored record's hash is not compared | `head_anchor.rs`: `another_chain_under_the_same_names_is_refused` ("the engine opened") (1 of 6) |
+| A journal behind its head is refused (REQ-HEAD-002) | `anchor.rs`: a missing anchored record below the head opens as fresh | `head_anchor.rs`: `a_journal_behind_the_head_is_refused_and_a_person_chooses` (1 of 6) |
+| No view from bare files (REQ-VIEW-006) | `smriti-views/src/build.rs`: signs of a journal are ignored | `views.rs`: `a_place_with_signs_of_a_journal_but_no_record_stops_journal_missing` (built a view) (1 of 5) |
+| Retired objects are hidden (REQ-VIEW-002) | `build.rs`: retired objects are shown | `views.rs`: `the_view_shows_current_objects_by_name_and_hides_retired_and_withdrawn`, `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` (2 of 5) |
+| Unaccounted copies are counted (REQ-VIEW-003) | `build.rs`: copies the index does not know are not counted | `views.rs`: `copies_the_journal_does_not_account_for_are_counted_and_never_shown` (1 of 5) |
+| No silent copy (REQ-VIEW-004, -005) | `build.rs`: a refused reflink is copied without a person's permission | `views.rs`: `a_refused_reflink_stops_typed_and_nothing_is_copied` ("copied: 2") (1 of 5) |
+| A whole switch (REQ-VIEW-008) | `build.rs`: the new tree is kept after an error | `views.rs`: `a_refused_reflink_stops_typed_and_nothing_is_copied`, `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` (2 of 5) |
+| The lock is created once (REQ-LOCK-001, -004) | `lock_file.rs`: create-or-truncate instead of a no-replace create | `lock.rs`: five tests, among them `two_engines_racing_for_a_free_lock_never_both_hold_it` ("Lost") and `the_lock_is_created_once_and_names_its_holder` ("Held") (5 of 7) |
+| Staleness by the share's clock (REQ-LOCK-005) | `lock.rs`: age from the holder's written moment and the local clock | `lock.rs`: `clocks_of_hosts_hours_apart_never_decide_staleness` (took over a fresh lock), `a_lock_left_by_a_power_cut_is_taken_over_when_stale`, `engines_racing_to_take_over_a_stale_lock_never_both_win` (3 of 7) |
+| The lock is confirmed before a switch (REQ-LOCK-006) | `switch.rs`: no confirmation before the rename | `views.rs`: `a_rebuild_switches_whole_and_a_lost_lock_leaves_the_old_view` (switched without the lock) (1 of 5) |
+| A takeover never removes a fresh lock (REQ-LOCK-004) | `lock.rs`: the takeover guard is not taken | `lock.rs`: `engines_racing_to_take_over_a_stale_lock_never_both_win`, three runs out of three (an error on the guard of another taker) (1 of 7) |
+
+### A fault the tests found in the lock
+
+The first takeover renamed the stale lock aside and, when the file taken was not the one judged
+stale, put it back. `engines_racing_to_take_over_a_stale_lock_never_both_win` failed: while the
+folder was briefly without a lock, a third engine created one, the put-back failed, and the
+engine that had truly taken over found its lock "Lost" at release. Takeovers now run under a
+guard created with a no-replace create; the guard's holder removes the lock only if it still
+holds the very bytes judged stale.
+
+### A fault the Samba test found in the setup
+
+On one Samba folder used from its disk and through a CIFS mount (vers=3.0, `cache=strict`), the
+mount's side took over a live lock: it held a leased, cached copy of the lock file, and
+renewals written on the disk did not break the lease. With `veto oplock files =
+/.smriti-share-*/` on the share both two-sided tests pass; the setting is required in
+[corrections-and-views.md](corrections-and-views.md).
 ## Sync promises (smriti-sync)
 
 Each sync promise was broken once on purpose (10 changes, all 10 caught) in a throwaway copy on the build machine (release

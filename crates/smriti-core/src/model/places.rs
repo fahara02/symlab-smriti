@@ -171,6 +171,7 @@ impl PlaceTable {
             | Fact::Witnessed { .. }
             | Fact::Removed { .. }
             | Fact::Governance(_)
+            | Fact::Corrected(_)
             | Fact::Labelled(_) => {}
         }
     }

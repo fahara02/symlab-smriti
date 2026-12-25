@@ -100,6 +100,10 @@ pub use model::compare::{
     COMPARE_DEADLINE, COMPARE_PAGE_MAX, CompareEntry, CompareState, CompareTally, PULL_DEADLINE,
     PeerId, Presence, compare_entry,
 };
+pub use model::correction::{
+    CORRECTION_WHO_BYTES_MAX, CORRECTION_WHY_BYTES_MAX, Correction, CorrectionProblem,
+    SUPERSEDES_MAX,
+};
 pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};

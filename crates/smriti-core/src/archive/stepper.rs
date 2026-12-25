@@ -116,6 +116,12 @@ impl Stepper<'_> {
         {
             entry.record.apply(&fact);
         }
+        if let Some(entry) = fact
+            .also_about()
+            .and_then(|object| self.state.window.get_mut(object))
+        {
+            entry.record.apply(&fact);
+        }
         self.state.chain.add(fact);
     }
 

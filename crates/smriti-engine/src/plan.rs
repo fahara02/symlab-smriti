@@ -189,6 +189,7 @@ fn as_decision(fact: &Fact) -> Option<Decision> {
         | Fact::Witnessed { .. }
         | Fact::Removed { .. }
         | Fact::Governance(_) => None,
+        | Fact::Corrected(_) => None,
     }
 }
 

@@ -5,6 +5,7 @@ pub mod answer;
 pub mod attributes;
 pub mod command;
 pub mod compare;
+pub mod correction;
 pub mod defaults;
 pub mod domain;
 pub mod event;

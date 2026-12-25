@@ -22,17 +22,20 @@
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
 
+mod anchor;
 mod carry;
 mod clock;
 mod config;
 mod conflicts;
 mod copies;
+mod corrections;
 mod decisions;
 pub mod drill;
 mod engine;
 mod entries;
 mod error;
 mod governance;
+mod head;
 mod home;
 mod ids;
 mod index;
@@ -49,8 +52,12 @@ mod resolve;
 mod status;
 mod words;
 
+pub use anchor::{
+    HeadChoice, HeadResolution, HeadSituation, HeadStanding, check_head, resolve_head,
+};
 pub use clock::{HostClock, ManualHostClock, SystemHostClock};
 pub use config::{EngineConfig, PlaceSpec};
+pub use corrections::CorrectionRefusal;
 pub use engine::Engine;
 pub use error::EngineError;
 pub use governance::certify::{
@@ -58,6 +65,7 @@ pub use governance::certify::{
 };
 pub use governance::rebuild::rebuild_governance;
 pub use governance::{GovernOutcome, GovernanceError};
+pub use head::{HEAD_HEADER, HeadFile, HeadMark, HeadRead};
 /// The engine's one error type: every failure is one of its variants, with its data.
 pub type SmritiError = EngineError;
 pub use conflicts::{Conflict, FactView, ReadingView, conflict_id};

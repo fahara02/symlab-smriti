@@ -99,6 +99,7 @@ fn kind_of(fact: &Fact) -> (&'static str, Option<PlaceId>, String) {
         Fact::RemovalApproved { place, .. } => ("removal approved", Some(*place), String::new()),
         Fact::Witnessed { witness, .. } => ("witness of a removal", Some(*witness), String::new()),
         Fact::Removed { place, .. } => ("removal", Some(*place), String::new()),
+        Fact::Corrected(fix) => ("superseded", None, format!(": by {}", short(&fix.by.0))),
     }
 }
 

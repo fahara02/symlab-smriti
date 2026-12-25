@@ -22,6 +22,7 @@ use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
 use crate::decisions::Decisions;
 use crate::error::EngineError;
+use crate::head::{HeadFile, HeadMark, newest_in};
 use crate::home::{self, INDEX_FILE};
 use crate::ids::{Sha256Chain, store_place};
 use crate::index::{Index, IndexLimits};
@@ -74,6 +75,10 @@ pub(crate) struct Core {
     clock: Box<dyn HostClock>,
     last_ms: u64,
     next_deadline: Option<TimeMs>,
+    /// The head file outside the archive, written after every commit, when anchored.
+    pub head: Option<HeadFile>,
+    /// The newest record committed or replayed.
+    pub latest: Option<HeadMark>,
 }
 
 impl Core {
@@ -113,6 +118,7 @@ impl Core {
         }
         self.index.take_step(&step)?;
         crate::governance::fold_book(&mut self.book, &step);
+        self.follow_head(&step)?;
         for event in &step.events {
             self.report.note(&event.kind);
             self.pickup.note(&event.kind);
@@ -123,6 +129,19 @@ impl Core {
         }
         self.next_deadline = step.next_deadline;
         Ok(step.answer)
+    }
+
+    /// Notes the newest record of a step; after a commit, writes it to the head file.
+    fn follow_head(&mut self, step: &Step) -> Result<(), EngineError> {
+        let (newest, committed) = newest_in(step, self.archive.writer());
+        if newest <= self.latest {
+            return Ok(());
+        }
+        self.latest = newest;
+        if let (true, Some(file), Some(mark)) = (committed, &self.head, newest) {
+            file.write(&mark)?;
+        }
+        Ok(())
     }
 
     /// Queues a wish; a `Forget` drops the wish it names if it is still waiting.
@@ -193,6 +212,15 @@ impl Engine {
     /// number, merges every place's journal into the archive, declares what the journal does
     /// not know yet, attaches every place, and carries out what follows.
     pub fn open(config: &EngineConfig, clock: Box<dyn HostClock>) -> Result<Engine, EngineError> {
+        Engine::open_with(config, clock, None)
+    }
+
+    /// Opens, with the head file to follow, if any.
+    pub(crate) fn open_with(
+        config: &EngineConfig,
+        clock: Box<dyn HostClock>,
+        head: Option<HeadFile>,
+    ) -> Result<Engine, EngineError> {
         let epoch = home::next_epoch(&config.home)?;
         let spots = config
             .places
@@ -219,6 +247,8 @@ impl Engine {
             clock,
             last_ms: now.0,
             next_deadline: None,
+            head,
+            latest: None,
         };
         let mut engine = Engine {
             core,

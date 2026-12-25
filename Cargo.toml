@@ -8,6 +8,7 @@ members = [
     "crates/smriti-engine",
     "crates/smriti-control",
     "crates/smriti-cli",
+    "crates/smriti-views",
     "xtask",
 ]
 
