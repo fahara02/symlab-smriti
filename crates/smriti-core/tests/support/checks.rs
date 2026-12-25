@@ -305,7 +305,8 @@ impl World {
                 })
                 .map(|&(granted, _)| granted)
                 .collect();
-            if running.is_empty() {
+            let dropped = record.dropped.get(&(object, witness)).copied().unwrap_or(0);
+            if running.iter().all(|&granted| granted < dropped) {
                 continue;
             }
             let checked = record.checked.get(&(object, witness)).copied();
@@ -502,6 +503,10 @@ pub struct WitnessRecord {
     /// The order of the latest Remove wish of each object: a hold granted before it belonged
     /// to that removal, not to a later one.
     pub last_remove: BTreeMap<ObjectId, u64>,
+    /// The order in which the archive last forgot a check it had asked at a place: the place
+    /// was dropped as a witness (its holder restarted, say), and a later removal does not rest
+    /// on it unless it is held and checked again.
+    pub dropped: BTreeMap<(ObjectId, PlaceId), u64>,
 }
 
 impl WitnessRecord {
@@ -522,6 +527,13 @@ impl WitnessRecord {
             WishKind::Check { place, object } => {
                 self.order += 1;
                 (false, object, place, self.order, 0)
+            }
+            WishKind::Forget { wish: forgotten } => {
+                if let Some((false, object, place, _, _)) = self.asked.remove(&forgotten) {
+                    self.order += 1;
+                    let _earlier = self.dropped.insert((object, place), self.order);
+                }
+                return;
             }
             _ => return,
         };
