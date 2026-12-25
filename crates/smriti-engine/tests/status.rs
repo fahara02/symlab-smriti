@@ -24,7 +24,7 @@ use smriti_engine::{Engine, SystemHostClock, rebuild_index};
 use smriti_layout::generator::{InventedChecker, invented_config};
 use support::*;
 
-// covers: REQ-ENGINE-008
+// covers: REQ-PLACEATTR-001
 #[test]
 fn the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture() {
     let work = fresh_folder("status");
