@@ -188,14 +188,13 @@ impl Engine {
         };
         entry.check().map_err(EngineError::VolumeSetting)?;
         self.allowed(&entry.change)?;
-        if let VolumeChange::Retire(id) = entry.change {
-            if self
+        if let VolumeChange::Retire(id) = entry.change
+            && self
                 .spots
                 .iter()
                 .any(|spot| spot.spec.id == id && spot.attached)
-            {
-                self.detach_volume(id)?;
-            }
+        {
+            self.detach_volume(id)?;
         }
         self.write_record(&entry)?;
         self.fold_volume_entry(entry.clone());

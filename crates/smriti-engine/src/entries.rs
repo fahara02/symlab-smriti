@@ -71,12 +71,12 @@ impl Iterator for Merged<'_> {
     type Item = Result<(ObjectId, Vec<u8>), DecodeError>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.disk_next.is_none() {
-            if let Some(next) = self.disk.as_mut().and_then(RunCursor::next_entry) {
-                match next {
-                    Ok(entry) => self.disk_next = Some(entry),
-                    Err(error) => return Some(Err(error)),
-                }
+        if self.disk_next.is_none()
+            && let Some(next) = self.disk.as_mut().and_then(RunCursor::next_entry)
+        {
+            match next {
+                Ok(entry) => self.disk_next = Some(entry),
+                Err(error) => return Some(Err(error)),
             }
         }
         let memory_id = self.memory.peek().map(|(id, _)| **id);

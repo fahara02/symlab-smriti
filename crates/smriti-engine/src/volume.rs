@@ -133,10 +133,10 @@ impl Volumes {
 
     /// Lifts the doubt on a copy when a read of the core hashes it to its object.
     pub fn note_answer(&mut self, kind: &WishKind, answer: &WishAnswer) {
-        if let WishKind::Check { place, object } | WishKind::ReadBack { place, object } = kind {
-            if *answer == WishAnswer::Hashed(*object) {
-                let _lifted = self.doubted.remove(&(*place, *object));
-            }
+        if let WishKind::Check { place, object } | WishKind::ReadBack { place, object } = kind
+            && *answer == WishAnswer::Hashed(*object)
+        {
+            let _lifted = self.doubted.remove(&(*place, *object));
         }
     }
 

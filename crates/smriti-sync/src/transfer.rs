@@ -517,11 +517,11 @@ impl Fetch {
         let mut frames: Vec<Frame> = Vec::new();
         for index in &wanted {
             let _asked = self.asked.insert(*index, now);
-            if let Some(Frame::Ask(last)) = frames.last_mut() {
-                if last.first.saturating_add(last.count) == *index {
-                    last.count = last.count.saturating_add(1);
-                    continue;
-                }
+            if let Some(Frame::Ask(last)) = frames.last_mut()
+                && last.first.saturating_add(last.count) == *index
+            {
+                last.count = last.count.saturating_add(1);
+                continue;
             }
             frames.push(Frame::Ask(Ask {
                 request: next_request(requests),
