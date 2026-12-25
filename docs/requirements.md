@@ -34,6 +34,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-COUNT-001 | A copy counts once per distinct domain node at the counting level, and only if verified within its place's maximum check age. |
 | REQ-COUNT-002 | Two folders on one device, or a place whose domain path is not declared, add nothing to the count at the device level. |
 | REQ-COUNT-003 | Repair writes the next copy only to a place on a node no fresh copy covers, by the plain rule: lowest place id; fewest valid copies first, then the oldest check, in the scan order. |
+| REQ-COUNT-004 | Several disks declared as one device (striped, mirrored, parity or spanned) count once at the device level, and repair never writes a second copy onto one group; a disk joins one group once, at its device's site; a group's device is no disk, and a disk heads no group; a declaration that does not fit is refused. |
 
 ## 5 Removal needs proof
 | Id | Requirement |
@@ -110,6 +111,15 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 |---|---|
 | REQ-ORDER-001 | Answers in any order are taken; records commit in number order and receipts follow commits. |
 
+## Media, offline marks and labels
+| Id | Requirement |
+|---|---|
+| REQ-ATTR-001 | A place's medium (a closed set; `Unknown` until declared) and offline mark are declared by a journaled fact; a later declaration replaces the earlier one, the same one again is `AlreadyHad`, and a place not declared is refused. |
+| REQ-ATTR-002 | The facts of earlier versions keep their encoding byte for byte, and a journal written without the new facts reads back with every medium unknown and no place offline. |
+| REQ-ATTR-003 | The 3-2-1 picture of an object counts only copies verified within their place's age, once per distinct node at the counting level: copies at least 3, kinds of medium at least 2 (one kind per node, the lowest declared; unknown is no kind), at least one copy offline or copies at two sites; kinds and offline copies never outnumber the copies. |
+| REQ-LABEL-001 | Labels are key and value strings within their limits (at most 32 per object and per change, keys of 1 to 64 bytes of `a-z0-9._-` starting with a letter or a digit, values of 1 to 256 bytes without control characters); a change outside them is refused with a typed problem, and random bytes read as one give typed errors. |
+| REQ-LABEL-002 | A change of labels is a journaled fact that sets and unsets keys; the fold applies changes in journal order, skips one that would leave more than 32 labels, and the journal keeps every change. |
+
 ## Types, encoding, display and simulation
 | Id | Requirement |
 |---|---|
@@ -176,6 +186,11 @@ places on the build machine.
 | REQ-ENGINE-004 | A damaged copy found by a routine check is moved aside, its bytes kept, and written again from a verified copy; a missing copy is written again. | `damaged_and_missing_copies_are_found_by_checks_and_repaired` |
 | REQ-ENGINE-005 | The index file written when the engine closes equals the live index, and equals, byte for byte, the index rebuilt from the places' journals alone after the index file was deleted. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
 | REQ-ENGINE-006 | A reopened engine takes a new run number, replays the journals into the same index, does not write again an object offered again, and goes on accepting new ones. | `the_index_rebuilt_from_the_files_equals_the_index_before` |
+| REQ-ENGINE-008 | Every disagreement of the journals is listed for a person, in words: what kind, which record, the records around it, and every place's reading side by side with its moment and facts. A preview shows what a choice would do without writing. Resolving by a named choice carries it out in the journal files (every byte kept) and records who decided, why and when at every place; the engine then opens with the same index (or, after a new writer, takes the objects again). A wrong id or a choice that does not fit is a typed error naming what is allowed; the same decision twice does nothing again; a deferred conflict leaves the rest working under a new writer. | `two_places_edited_differently_are_listed_previewed_resolved_and_reopened`; `keeping_both_gives_the_other_readings_corrections_again`; `deferring_keeps_the_rest_working_until_decided`; `a_gap_is_resolved_from_an_old_disk_or_by_a_new_writer` |
+| REQ-ENGINE-009 | The kinds of disagreement are a closed list; every stop of the core's merge maps to kinds without a wildcard; every kind has choices and a recommended one; random damage and edits at random places always end, after the recommended choices, in a clean merge with every guarantee. | `every_kind_has_a_way_forward_and_every_stop_has_kinds`; `random_damage_ends_in_a_clean_merge_after_the_recommended_choices` |
+| REQ-ENGINE-010 | The same journals at the same places give the same conflicts, in the same order, with the same ids; the same resolution writes the same bytes. | `the_same_journals_give_the_same_conflicts_ids_and_bytes` |
+| REQ-ENGINE-011 | The engine's index keeps its memory bounded whatever the archive's size: records wait in a table in memory up to a byte budget, then merge into a sorted run of pages on disk, read through a page cache with a byte budget; its canonical bytes, records and scan answers are the same whatever the budgets; at 100,000 and 1,000,000 objects its peak resident memory stays under 64 MB. | `a_paged_index_gives_the_same_bytes_records_and_scans_as_one_in_memory`; `the_index_of_100k_and_1m_objects_stays_under_64_mb` (ignored by default; run with `--ignored` on the build box) |
+| REQ-ENGINE-012 | A page of the index torn or changed on disk is found by its hash when read and never trusted: a lookup reports it, never a wrong record, and no canonical bytes come from a torn index. | `a_torn_page_is_found_and_never_trusted` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
 
 ## Process control (smriti-control)
@@ -224,3 +239,10 @@ Tests are the unit tests of `crates/smriti-control/src/settings.rs` and
 | REQ-ALERT-002 | Hysteresis: a level that wavers between the clear and the raise thresholds, or drops below the clear threshold for less than the quiet time, raises once and clears once. | `a_level_wavering_near_the_threshold_does_not_flap` |
 | REQ-ALERT-003 | Place alerts take their levels from the telemetry (used share, the full-in forecast, errors within the stated window) and the time away the host states. | `place_alerts_come_from_the_telemetry_and_the_time_away` |
 | REQ-ALERT-004 | A host-supplied sink hears every event, in order, as the event buffer has it; the default sink keeps nothing. | `a_sink_hears_every_event_in_order` |
+
+| REQ-ENGINE-008 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
+| REQ-LABEL-003 | Through the engine, labels are set at the offer and changed later; a change the fold would skip is refused with its typed problem; the labels are rebuilt from the files with the index, and `label_history` reads every change back from the journals, in order. | `labels_are_kept_and_queries_group_and_simulate_by_them` (`tests/queries.rs`) |
+| REQ-QUERY-001 | `status_by_label` gives counts and bytes by value of a key (objects without it first) and protection (protected, below target, at risk, lost), in that order; it keeps at most `groups_max` groups and fails with `TooManyGroups` beyond; the same index gives the same rows. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
+| REQ-QUERY-002 | `lost_if` gives, in id order, the objects that would keep fewer valid copies than a bound if every place under a site, device or volume were lost (a disk of a group stands for its whole device); an undeclared node is `UnknownNode`. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
+| REQ-QUERY-003 | `below_target` gives, in id order, the objects below their target, optionally only those with one label value; `oldest_check_by_label` gives, for each value, the verified copy checked longest ago. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
+| REQ-QUERY-004 | Every query reads one record at a time and gives its rows to a visitor that can stop it; a key that is not valid is a typed error. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
