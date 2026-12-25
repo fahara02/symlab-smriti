@@ -44,6 +44,7 @@ pub fn next(st: &Stepper<'_>) -> Option<TimeMs> {
     flights
         .chain(scans.into_iter().flatten())
         .chain(ship_retries(st))
+        .chain(crate::archive::requests::scans_due(st))
         .min()
 }
 

@@ -127,4 +127,8 @@ pub enum Command {
     Merge(MergeInput),
     /// Time passed.
     Tick,
+    /// A person asks for every copy at the place to be checked now (for example a removable
+    /// volume that came back): each copy read before this moment falls due, and the objects
+    /// come in as a person's requests, through the scheduler.
+    CheckPlace(PlaceId),
 }

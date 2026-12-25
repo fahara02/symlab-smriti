@@ -210,3 +210,68 @@ fn a_removed_copy_stays_removed_whatever_is_read_later() {
 //   "if matches!(state, CopyState::Missing { .. }) {
 //        self.copies.retain(|c| c.place != place); return; }"
 // Result recorded in docs/deliberate-breaks.md.
+
+// covers: REQ-LOSS-006
+#[test]
+fn a_check_of_a_place_records_damaged_and_missing_copies_at_once() {
+    let mut bench = Bench::new(&small_settings(1), &four_places());
+    for n in 1..=6 {
+        bench.step(Command::Accept(incoming(n)));
+    }
+    bench.settle(5_000);
+    let asked = bench.now + 1;
+    assert_eq!(
+        bench.step(Command::CheckPlace(place(3))).answer,
+        Answer::Taken
+    );
+    let (damaged, missing) = (object(1), object(2));
+    let (mut saw_damaged, mut saw_missing, mut checks_there) = (false, false, 0);
+    for _ in 0..5_000 {
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        let answer = match wish.kind {
+            WishKind::Check { place: at, object } if at == place(3) => {
+                checks_there += 1;
+                if object == damaged {
+                    Some(WishAnswer::Hashed(garbage(1)))
+                } else if object == missing {
+                    Some(WishAnswer::NotFound)
+                } else {
+                    bench.good_answer(&wish)
+                }
+            }
+            _ => bench.good_answer(&wish),
+        };
+        match answer {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+        let state = |object| bench.index.objects[&object].copy_at(place(3));
+        saw_damaged |= matches!(
+            state(damaged),
+            Some(CopyState::Damaged { .. } | CopyState::SetAside)
+        );
+        saw_missing |= matches!(state(missing), Some(CopyState::Missing { .. }));
+    }
+    // No time passed for a routine check: the request alone made every copy there due.
+    assert!(bench.now < asked + DAY_MS);
+    assert!(saw_damaged && saw_missing, "{:?}", bench.failures);
+    assert!(
+        checks_there >= 6,
+        "every copy at the place was read: {checks_there}"
+    );
+    for n in 3..=6 {
+        let copy = bench.index.objects[&object(n)].copy_at(place(3));
+        assert!(
+            matches!(copy, Some(CopyState::Verified { at }) if at.0 >= asked),
+            "{copy:?}"
+        );
+    }
+    let unknown = bench.step(Command::CheckPlace(place(99)));
+    assert_eq!(unknown.answer, Answer::Refused(Refused::UnknownPlace));
+}

@@ -22,6 +22,15 @@ pub enum ScanOrder {
     /// Objects with a copy due for a check (`check_due`), by object id after the cursor: a
     /// rotating scrub with a maximum interval.
     Check,
+    /// Objects with a verified copy at `place` read before `requested`
+    /// (`wants_place_check`), by object id after the cursor: a person asked for every copy at
+    /// the place to be checked now (`Command::CheckPlace`).
+    Place {
+        /// The place.
+        place: PlaceId,
+        /// When the check was asked for.
+        requested: TimeMs,
+    },
 }
 
 /// What is wished.

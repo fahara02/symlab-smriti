@@ -76,7 +76,7 @@ pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
 pub use ledger::count::{
     RemovalRule, is_fresh, repair_target, valid_count, valid_nodes, witnesses,
 };
-pub use ledger::rank::{RepairRank, check_due, repair_rank};
+pub use ledger::rank::{RepairRank, check_due, place_check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
 pub use model::answer::{WishAnswer, WishFailure};
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};

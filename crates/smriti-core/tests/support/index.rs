@@ -73,6 +73,21 @@ impl Index {
                 let objects = ranked.into_iter().take(limit).map(|(_, id)| id).collect();
                 WishAnswer::Scanned { objects, end }
             }
+            ScanOrder::Place { place, requested } => {
+                let wanted: Vec<ObjectId> = self
+                    .objects
+                    .range((
+                        after.map_or(std::ops::Bound::Unbounded, std::ops::Bound::Excluded),
+                        std::ops::Bound::Unbounded,
+                    ))
+                    .filter(|(_, record)| place_check_due(record, place, requested))
+                    .map(|(id, _)| *id)
+                    .take(limit + 1)
+                    .collect();
+                let end = wanted.len() <= limit;
+                let objects = wanted.into_iter().take(limit).collect();
+                WishAnswer::Scanned { objects, end }
+            }
             ScanOrder::Check => {
                 let lead = DurationMs(settings.check_lead_ms);
                 let wanted: Vec<ObjectId> = self

@@ -6,6 +6,7 @@
 use crate::archive::checking;
 use crate::archive::intake;
 use crate::archive::removal::{self, Progress};
+use crate::archive::requests;
 use crate::archive::stepper::Stepper;
 use crate::archive::writing;
 use crate::base::ids::{ObjectId, PlaceId};
@@ -78,7 +79,8 @@ fn decide(st: &mut Stepper<'_>, entry: &mut Entry) {
     }
     if let Some(place) = damaged_copy(st, entry) {
         set_aside_or_check(st, entry, place);
-    } else if let Some(place) = copy_due(st, entry) {
+    } else if let Some(place) = copy_due(st, entry).or_else(|| requests::requested_check(st, entry))
+    {
         checking::start_check(st, entry, place, CheckPurpose::Routine);
     } else if let Some((target, source)) = repair(st, entry) {
         writing::start(st, entry, target, Source::Place(source));

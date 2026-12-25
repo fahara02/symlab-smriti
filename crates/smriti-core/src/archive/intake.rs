@@ -143,6 +143,7 @@ pub fn scan(st: &mut Stepper<'_>) {
         let (scan, free) = match order {
             ScanOrder::Repair => (st.state.repair_scan, st.state.queues.repair.free()),
             ScanOrder::Check => (st.state.check_scan, st.state.queues.check.free()),
+            ScanOrder::Place { .. } => continue,
         };
         if scan.wish.is_some() || free == 0 || !scan.idle_until.has_come(st.now()) {
             continue;
@@ -173,6 +174,9 @@ fn scan_state(state: &mut State, order: ScanOrder) -> &mut ScanState {
     match order {
         ScanOrder::Repair => &mut state.repair_scan,
         ScanOrder::Check => &mut state.check_scan,
+        ScanOrder::Place { place, .. } => {
+            &mut state.presence.entry(place).or_default().request_scan
+        }
     }
 }
 
@@ -195,7 +199,8 @@ pub fn on_scanned(st: &mut Stepper<'_>, order: ScanOrder, answer: &WishAnswer) {
     scan.idle_until = if more { now } else { pause_end };
 }
 
-/// Queues the objects of a scan; the number queued.
+/// Queues the objects of a scan; the number queued. A place's request goes to a person's
+/// requests.
 fn enqueue(st: &mut Stepper<'_>, order: ScanOrder, objects: &[ObjectId]) -> u64 {
     let (now, turn) = (st.now(), st.state.scheduler.turn());
     let state: &mut State = st.state;
@@ -204,6 +209,7 @@ fn enqueue(st: &mut Stepper<'_>, order: ScanOrder, objects: &[ObjectId]) -> u64 
         let queue = match order {
             ScanOrder::Repair => &state.queues.repair,
             ScanOrder::Check => &state.queues.check,
+            ScanOrder::Place { .. } => &state.queues.person,
         };
         if state.window.contains(*object) || queue.iter().any(|slot| slot.object == *object) {
             continue;
@@ -216,6 +222,7 @@ fn enqueue(st: &mut Stepper<'_>, order: ScanOrder, objects: &[ObjectId]) -> u64 
         let queue = match order {
             ScanOrder::Repair => &mut state.queues.repair,
             ScanOrder::Check => &mut state.queues.check,
+            ScanOrder::Place { .. } => &mut state.queues.person,
         };
         if queue.push(slot).is_err() {
             break;

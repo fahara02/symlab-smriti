@@ -88,3 +88,64 @@ fn a_stream_of_new_work_never_starves_the_checks() {
 // "let index = self.position.saturating_add(offset).checked_rem(length)?;" becomes
 // "let index = offset;" so the cycle always starts with new work.
 // Result recorded in docs/deliberate-breaks.md.
+
+// covers: REQ-STARVE-003
+#[test]
+fn a_big_check_of_a_place_stays_within_the_bound_and_reads_every_copy() {
+    let mut draft = small_settings(1);
+    draft.window_entries_max = 2;
+    draft.queue_slots_max = 4;
+    let mut bench = Bench::new(&draft, &four_places());
+    for n in 1..=48 {
+        bench.step(Command::Accept(incoming(n)));
+        bench.settle(400);
+    }
+    bench.settle(20_000);
+    let asked = bench.now + 1;
+    assert_eq!(
+        bench.step(Command::CheckPlace(place(4))).answer,
+        Answer::Taken
+    );
+    let mut next = 1_000;
+    for _ in 0..6_000 {
+        while bench.archive.queue_len(WorkClass::New) < 4 {
+            bench.step(Command::Accept(incoming(next)));
+            next += 1;
+        }
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+        let waits = bench.archive.waits();
+        for (index, class) in WorkClass::ALL.iter().enumerate() {
+            let bound = bench.archive.wait_bound_turns(*class);
+            assert!(
+                waits.turns_max[index] <= bound,
+                "{class:?} waited {} > {bound}",
+                waits.turns_max[index]
+            );
+        }
+    }
+    bench.settle(50_000);
+    let unchecked: Vec<ObjectId> = (1..=48)
+        .map(object)
+        .filter(|object| {
+            let copy = bench.index.objects[object].copy_at(place(4));
+            !matches!(copy, Some(CopyState::Verified { at }) if at.0 >= asked)
+        })
+        .collect();
+    assert!(unchecked.is_empty(), "not read again: {unchecked:?}");
+    let waits = bench.archive.waits();
+    assert!(
+        waits.served[1] >= 48,
+        "served as a person's requests: {waits:?}"
+    );
+    assert!(waits.served[0] > 100, "new work went on: {waits:?}");
+}

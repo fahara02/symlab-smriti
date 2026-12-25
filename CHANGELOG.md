@@ -13,6 +13,11 @@
   read-only, then attach and run what waits), `detach_volume` (away, never missing),
   `label_volume` (a person's decision for a blank volume), `check_renewals`, `volume_age`,
   `volume_check`, `copy_doubted` and `take_volume_events`.
+- smriti-core: `Command::CheckPlace(place)`, a person's request to check every copy at a place
+  now. Each copy read before the request falls due; a scan in the new `ScanOrder::Place` order
+  brings the objects in as a person's requests, under the scheduler's bound, and the ordinary
+  check path records what is damaged or missing. `place_check_due` gives the index the rule.
+  `attach_volume` sends it after recognition.
 
 ### smriti-core 0.1.0 (first code, not released)
 

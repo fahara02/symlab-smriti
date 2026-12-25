@@ -11,7 +11,7 @@ use std::ops::Bound;
 use smriti_core::{
     Decode, DecodeError, Decoder, DomainLevel, DurationMs, Encode, Encoder, EventKind, Fact,
     ObjectId, ObjectRecord, PlaceId, PlaceTable, RepairRank, ScanOrder, Step, TimeMs, WishAnswer,
-    wants_check_scan, wants_repair_scan,
+    place_check_due, wants_check_scan, wants_repair_scan,
 };
 
 /// What a scan judges by: the counting level, the copies target and the check lead.
@@ -141,7 +141,33 @@ impl Index {
         match request.order {
             ScanOrder::Repair => self.repair_scan(rule, request),
             ScanOrder::Check => self.check_scan(rule, request),
+            ScanOrder::Place { place, requested } => self.place_scan((place, requested), request),
         }
+    }
+
+    /// Objects after the cursor whose copy at `place` was verified before `requested`.
+    fn place_scan(
+        &self,
+        (place, requested): (PlaceId, TimeMs),
+        request: &ScanRequest<'_>,
+    ) -> Result<WishAnswer, DecodeError> {
+        let limit = usize::try_from(request.limit).unwrap_or(usize::MAX);
+        let start = request.after.map_or(Bound::Unbounded, Bound::Excluded);
+        let mut wanted: Vec<ObjectId> = Vec::new();
+        for (id, stored) in self.objects.range((start, Bound::Unbounded)) {
+            if wanted.len() > limit {
+                break;
+            }
+            if place_check_due(&decode_record(stored)?, place, requested) {
+                wanted.push(*id);
+            }
+        }
+        let end = wanted.len() <= limit;
+        wanted.truncate(limit);
+        Ok(WishAnswer::Scanned {
+            objects: wanted,
+            end,
+        })
     }
 
     /// Objects below their target that a write among the attached places would help, fewest

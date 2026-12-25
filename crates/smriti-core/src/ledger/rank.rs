@@ -61,3 +61,10 @@ pub fn check_due(
         (now.since(at) >= due_after).then_some(copy.place)
     })
 }
+
+/// True when the copy at `place` is verified by a read that began before `requested`: a
+/// person's request to check every copy at the place (`Command::CheckPlace`) makes it due.
+#[must_use]
+pub fn place_check_due(record: &ObjectRecord, place: PlaceId, requested: TimeMs) -> bool {
+    matches!(record.copy_at(place), Some(CopyState::Verified { at }) if at < requested)
+}

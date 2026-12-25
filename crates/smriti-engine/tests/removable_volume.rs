@@ -168,6 +168,11 @@ fn a_volume_edited_while_away_is_found_out_and_its_copies_checked() {
     let (work, disk, clock, mut engine) = engine_with_written_volume("edited");
     let all: Vec<ObjectId> = engine.index().objects().collect();
     let (gone, changed, kept) = (all[1], all[4], all[6]);
+    let read_before = |engine: &Engine, object| match state_at(engine, object, VOLUME) {
+        Some(CopyState::Verified { at }) => at,
+        other => panic!("{other:?}"),
+    };
+    let earlier = [read_before(&engine, gone), read_before(&engine, changed)];
     engine.detach_volume(place(VOLUME)).unwrap();
     fs::remove_file(content_path(&disk, gone)).unwrap();
     let changed_path = content_path(&disk, changed);
@@ -193,30 +198,22 @@ fn a_volume_edited_while_away_is_found_out_and_its_copies_checked() {
     assert_eq!(check.missing, [gone]);
     assert_eq!(check.damaged, [changed]);
     assert_eq!(check.intact, 6);
-    assert!(engine.copy_doubted(place(VOLUME), gone));
-    assert!(engine.copy_doubted(place(VOLUME), changed));
     assert!(!engine.copy_doubted(place(VOLUME), kept));
 
-    // The archive's own checks fall due: they record what the volume check found, the damaged
-    // bytes are set aside, both copies are written again, and the doubt is lifted.
-    clock.advance(31 * DAY_MS);
-    engine.run_until_idle().unwrap();
-    for _round in 0..24 {
-        if [gone, changed]
-            .iter()
-            .all(|object| !engine.copy_doubted(place(VOLUME), *object))
-        {
-            break;
-        }
-        clock.advance(2 * 3_600_000);
-        engine.run_until_idle().unwrap();
-    }
-    drive_until_written(&mut engine, &clock);
-    for object in [gone, changed] {
+    // The archive was asked to check every copy there on attach: without any time passing,
+    // its own checks recorded the damage and the loss, set the damaged bytes aside, wrote both
+    // copies again, and the doubt was lifted.
+    for (object, before) in [gone, changed].into_iter().zip(earlier) {
         assert!(!engine.copy_doubted(place(VOLUME), object), "{object:?}");
         let volume = engine.place(place(VOLUME)).unwrap();
         assert_eq!(copy_hash(volume, object), Some(object));
+        let state = state_at(&engine, object, VOLUME);
+        assert!(
+            matches!(state, Some(CopyState::Verified { at }) if at > before),
+            "{state:?}"
+        );
     }
+    let _unused = &clock;
     let kept_aside = fingerprint(&disk.join("aside"));
     assert!(!kept_aside.is_empty(), "the damaged bytes are kept aside");
     let _index = engine.close().unwrap();

@@ -31,6 +31,12 @@ pub struct Presence {
     pub ship_after: TimeMs,
     /// True once its old temporary files were cleaned in this run.
     pub cleaned: bool,
+    /// When a person last asked for every copy here to be checked, in this run.
+    pub check_requested: Option<TimeMs>,
+    /// The scan that brings in the objects of that request.
+    pub request_scan: ScanState,
+    /// True once that scan has given every object.
+    pub request_scanned: bool,
 }
 
 /// Who waits for a wish's answer.

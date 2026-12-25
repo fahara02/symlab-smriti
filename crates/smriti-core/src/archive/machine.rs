@@ -11,6 +11,7 @@ use crate::archive::intake;
 use crate::archive::invariants;
 use crate::archive::journaling;
 use crate::archive::planner;
+use crate::archive::requests;
 use crate::archive::state::{Expect, Owner, State, WaitStats};
 use crate::archive::stepper::Stepper;
 use crate::base::fault::InternalFault;
@@ -237,6 +238,7 @@ fn advance(st: &mut Stepper<'_>) {
     journaling::send(st);
     journaling::ship(st);
     intake::scan(st);
+    requests::scan(st);
     intake::dispatch(st);
 }
 

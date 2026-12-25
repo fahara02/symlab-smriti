@@ -12,6 +12,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-LOSS-003 | A place that does not answer, or is away, gives no outcome: its copies are never marked missing; only a place that answered "not found" makes a copy missing. |
 | REQ-LOSS-004 | A removed copy is a permanent tombstone: no later read revives it. |
 | REQ-LOSS-005 | A copy that a place cut short after it was counted (one kind of object silently refused) is found by the routine check, recorded as damaged and never counted again; the object is repaired elsewhere. |
+| REQ-LOSS-006 | A person's request to check a place (`CheckPlace`) makes every copy there read before the request due at once: each is read by the ordinary check path, and a damaged or missing copy is recorded by the archive without waiting for its routine check; an unknown place is refused. | `a_check_of_a_place_records_damaged_and_missing_copies_at_once` |
 
 ## 2 Accepted means durable
 | Id | Requirement |
@@ -63,6 +64,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 |---|---|
 | REQ-STARVE-001 | The scheduler serves the classes in an interleaved cycle by their shares; an item at queue position k of a class with share s in a cycle of L turns is served within ceil((k + 1) / s) × L turns. |
 | REQ-STARVE-002 | Under a stream of new work, the longest wait of every class stays within its stated bound, and it is shown. |
+| REQ-STARVE-003 | A request to check a place with many copies comes in through a person's requests, a bounded queue filled by a scan in steps: under a stream of new work every class stays within its bound, and every copy at the place is read. |
 
 ## 9 Every stop is survivable
 | Id | Requirement |
@@ -195,5 +197,5 @@ tests are in `crates/smriti-engine/tests/removable_volume.rs` and the unit tests
 | REQ-VOLUME-006 | The engine attaches a volume when the host says it is mounted and only then writes to it; when the host says it is gone the archive is told it is away: its copies stay as last seen, never missing, however long it stays away, and nothing is written to it. Attached again, it is recognised and checked again; attaching a volume already attached is refused. | `a_volume_is_attached_detached_to_away_and_attached_again` |
 | REQ-VOLUME-007 | An unknown volume, or another archive's, is never written: attaching it reports what it is and leaves every byte as it was. Only a person's decision labels a blank volume; a volume with any label is never labelled over, and the person's own files on it are left as they are. | `an_unknown_volume_is_never_written_without_a_decision` |
 | REQ-VOLUME-008 | On attach the engine recognises the volume, then checks every copy the index holds verified there, both without writing, and only then tells the archive the volume is reachable, so the writes waiting for it and the checks due run after the check. | `waiting_writes_run_only_after_the_read_only_check` |
-| REQ-VOLUME-009 | A copy on a volume found missing, changed or unreadable by the check is reported and doubted: never the source of another copy until a read of the archive hashes it whole again. The archive's own checks then record it, the damaged bytes are set aside and kept, and the copy is written again. | `a_volume_edited_while_away_is_found_out_and_its_copies_checked` |
+| REQ-VOLUME-009 | On attach the engine asks the archive to check every copy on the volume now (`CheckPlace`): without any time passing, the archive's own checks record a deleted or changed copy, the damaged bytes are set aside and kept, and both copies are written again. Meanwhile the engine's own check doubts them: they are never the source of another copy until a read of the archive hashes them whole again. | `a_volume_edited_while_away_is_found_out_and_its_copies_checked` |
 | REQ-VOLUME-010 | A volume's age runs from its label's first-written time by the host's clock; once it reaches the renewal age (default four years) or its media's declared life when shorter, one renewal warning event is given per run. | `an_old_volume_gives_one_renewal_warning`; `the_limit_is_the_renewal_age_or_a_shorter_declared_life` |

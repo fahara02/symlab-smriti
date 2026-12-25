@@ -64,7 +64,8 @@ Removable volumes, disks carried away and brought back, are places too (`Removab
 label says which volume and which archive, a manifest lists every file. When the host says a
 volume is mounted, `Engine::attach_volume` recognises it (ours, unknown, another archive's, or
 ours with files missing, extra or changed), checks its copies without writing, and only then
-lets the writes and checks waiting for it run; `detach_volume` makes its copies away, never
+attaches it and asks the archive to check every copy there now (`Command::CheckPlace`, served
+as a person's requests), beside the writes waiting for it; `detach_volume` makes its copies away, never
 missing. An unknown volume is written only after a person labels it (`label_volume`), and a
 renewal warning comes when a volume reaches four years or its media's declared life. Tests are
 in `crates/smriti-store/tests/removable_volume.rs` and `crates/smriti-engine/tests/removable_volume.rs`.

@@ -55,6 +55,8 @@ never throws, never blocks, and stays within fixed budgets set at start.
 - Answers to wishes: written, read, hash, listed, held, removed, cloned, compared, failed.
 - A person's decisions: approve a removal, correct a link, withdraw, hold, release.
 - Place changes: attached, away, declared.
+- A person's request to check every copy at a place now (`CheckPlace`), served as a person's
+  request under the scheduler's bound.
 - A tick.
 
 **Wishes:**

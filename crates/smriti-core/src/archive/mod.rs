@@ -14,6 +14,7 @@ pub mod opening;
 pub mod planner;
 pub mod presence;
 pub mod removal;
+pub mod requests;
 pub mod state;
 pub mod stepper;
 pub mod writing;

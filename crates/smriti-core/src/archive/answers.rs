@@ -4,11 +4,13 @@
 use crate::archive::intake;
 use crate::archive::journaling;
 use crate::archive::planner;
+use crate::archive::requests;
 use crate::archive::state::{Expect, Owner};
 use crate::archive::stepper::Stepper;
 use crate::base::units::WishId;
 use crate::model::answer::WishAnswer;
 use crate::model::outcome::{Answer, Failure, Refused};
+use crate::model::wish::ScanOrder;
 
 /// Checks an answer and sends it on.
 pub fn route(st: &mut Stepper<'_>, wish: WishId, answer: &WishAnswer) {
@@ -36,6 +38,9 @@ pub fn deliver(st: &mut Stepper<'_>, wish: WishId, owner: Owner, answer: &WishAn
         Owner::Object(object) => planner::on_answer(st, object, wish, answer),
         Owner::Append(place) => journaling::on_append(st, place, wish, answer),
         Owner::Ship(place, through) => journaling::on_ship(st, place, through, answer),
+        Owner::Scan(ScanOrder::Place { place, requested }) => {
+            requests::on_scanned(st, (place, requested), answer);
+        }
         Owner::Scan(order) => intake::on_scanned(st, order, answer),
         Owner::Read | Owner::Clean(_) => {}
     }

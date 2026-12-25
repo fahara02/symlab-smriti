@@ -3,6 +3,7 @@
 use crate::archive::answers;
 use crate::archive::opening;
 use crate::archive::presence;
+use crate::archive::requests;
 use crate::archive::stepper::Stepper;
 use crate::model::command::{Command, Decision, Incoming};
 use crate::model::fact::{Fact, foreign_fits};
@@ -20,6 +21,7 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::DeclarePlace(place) => presence::declare_place(st, place),
         Command::Merge(input) => opening::merge(st, input),
         Command::Tick => {}
+        Command::CheckPlace(place) => requests::check_place(st, *place),
     }
 }
 

@@ -5,10 +5,12 @@
 //! 1. recognises it without writing: ours, unknown, another archive's, or ours with files that
 //!    differ from its manifest; every byte is read and hashed against the manifest;
 //! 2. checks, still without writing, every copy the index holds verified there: intact, damaged
-//!    or missing. A copy found damaged or missing is doubted: it is never the source of another
-//!    copy until a read of the core finds it whole again;
-//! 3. only then tells the archive the volume is reachable, and runs: the writes the archive
-//!    holds for it and the checks that are due follow.
+//!    or missing. A copy found damaged or missing is doubted, a hint: it is never the source of
+//!    another copy until a read of the core finds it whole again;
+//! 3. only then tells the archive the volume is reachable and asks it to check every copy there
+//!    now (`Command::CheckPlace`), and runs: the archive's own checks record what is damaged or
+//!    missing, as a person's requests under the scheduler's bound, beside the writes that wait
+//!    for the volume.
 //!
 //! An unknown volume, or another archive's, is never written: only a person's decision
 //! ([`Engine::label_volume`]) labels a blank volume. When the host says the volume is gone
@@ -19,7 +21,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 
-use smriti_core::{CopyState, ObjectId, PlaceId, WishAnswer, WishKind};
+use smriti_core::{Answer, Command, CopyState, ObjectId, PlaceId, WishAnswer, WishKind};
 use smriti_layout::native;
 use smriti_store::{
     ArchiveId, Depth, FolderSetup, Key, Manifest, Recognition, RemovablePlace, VolumeLabel,
@@ -257,6 +259,17 @@ impl Engine {
         }
         self.attach(volume)?;
         self.volumes.push(VolumeEvent::Attached(volume));
+        // Every copy there falls due for the archive's own check now: what it finds damaged or
+        // missing is recorded by the archive, not by this check alone.
+        match self.core.step(&Command::CheckPlace(volume))? {
+            Answer::Taken | Answer::AlreadyHad => {}
+            answer @ (Answer::Refused(_) | Answer::Fault(_)) => {
+                return Err(EngineError::Refused {
+                    what: "check place",
+                    answer,
+                });
+            }
+        }
         let _due = self.check_renewals();
         self.run_until_idle()?;
         Ok(recognition)
