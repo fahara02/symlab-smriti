@@ -221,6 +221,55 @@ places on the build machine.
 | REQ-ENGINE-012 | A page of the index torn or changed on disk is found by its hash when read and never trusted: a lookup reports it, never a wrong record, and no canonical bytes come from a torn index. | `a_torn_page_is_found_and_never_trusted` |
 | REQ-ENGINE-007 | The rebuild of the index of 100,000 adopted objects from the places' files gives the same bytes as the index before; its peak resident memory and time are measured in a child process. | `rebuild_100k_files_from_the_files` (ignored by default; run with `--ignored` on the build box) |
 | REQ-PLACEATTR-001 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
+
+## Process control (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src` and the files
+`crates/smriti-control/tests/control.rs` and `restart.rs`. Every test runs on a manual clock:
+the controller reads no clock, every call brings the engine's moment.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-CONTROL-001 | A job (adopt, fetch-back, repair sweep, sync, check sweep) has an id, progress (items done, failed and in all; bytes done and in all) and an ETA from the rate measured over the time it ran; time paused by a person does not count; a paused job shows its ETA stopped and an ended job shows it over. | `the_eta_follows_the_measured_rate`; `a_pause_stops_new_tickets_and_resume_continues_where_it_stood` |
+| REQ-CONTROL-002 | A pause of a job, a class or everything keeps every ticket of it from starting; a ticket already running finishes and counts; resume continues from where it stood; with only paused work queued the controller waits for a command, never for a moment. | `a_pause_stops_new_tickets_and_resume_continues_where_it_stood`; `a_restart_keeps_pauses_and_a_host_recount_raises_progress` |
+| REQ-CONTROL-003 | Cancel hands the job's queued tickets back to the host, lets no ticket of it start again and refuses new ones; running tickets finish and count; the job is cancelled once none runs; nothing is left half done (guarantee 9). | `cancel_hands_back_queued_tickets_and_lets_running_ones_finish`; `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` |
+| REQ-CONTROL-004 | Each class shows its wait bound: turns (`ceil(slots / share) × cycle length`), and with a cap the most a turn waits for it and the bound in milliseconds; the longest wait seen; and why the class is held now, if it is. | `the_starvation_bound_holds_with_the_cap_on` |
+| REQ-CONTROL-005 | The classes map onto the core's scheduler classes in order (new work, a person's request, repair, routine check), with sync last; one cycle of shares serves them, a share of 0 is refused, and under a stream of new work with the cap on no ticket waits longer than its class's bound (guarantee 8). | `classes_map_onto_the_core_classes_in_order`; `the_cycle_interleaves_five_classes_by_their_shares`; `the_starvation_bound_holds_with_the_cap_on`; `refusals_are_typed_and_change_nothing` |
+| REQ-CONTROL-006 | The bandwidth cap is a token bucket on the engine's clock: by any moment `t`, no more than `max(burst, largest ticket) + rate × t` bytes have started; over a long run the rate is within 5 % of the cap; a ticket larger than the burst starts from a full bucket; a place's cap slows only that place. | `the_bucket_refills_at_its_rate_and_lets_large_tickets_through_from_full`; `the_bandwidth_cap_holds_within_five_percent`; `a_place_cap_slows_only_that_place` |
+| REQ-CONTROL-007 | Time windows per class or per place, in local time by an offset the host states, open and close at their minutes, also over midnight; a held ticket starts at the first moment its window opens, and the controller says when that is. | `a_window_over_midnight_opens_and_closes_in_local_time`; `windows_open_and_close_in_local_time` |
+| REQ-CONTROL-008 | A health gate is a probe the host supplies, asked at a stated interval; while it fails it holds only the classes it names, with a typed reason shown; the controller asks again at the interval and the classes go on once it is sound. | `a_failing_gate_holds_only_its_classes` |
+| REQ-CONTROL-009 | Every control decision is a numbered record of one text line closed by a checksum; every record reads back to itself, and a torn line does not read. | `every_record_reads_back_and_a_torn_line_is_seen` |
+| REQ-CONTROL-010 | The controller is rebuilt from its log alone after a power cut: jobs, their states and last checkpoints, and pauses come back; a cancel cut short is completed and recorded; a torn last line is cut off; a damaged line before the last, or a gap in the numbers, stops the opening with a typed error; a host's recount from its index raises progress, never lowers it. | `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state`; `a_restart_keeps_pauses_and_a_host_recount_raises_progress`; `damage_or_a_gap_in_the_log_stops_the_opening` |
+| REQ-CONTROL-011 | Every refusal is typed and changes nothing: an unknown job, a job that is over, a full job table, a ticket larger than the largest, a ticket given twice, a full queue, the end of a ticket that is not running, a setting that does not fit. | `refusals_are_typed_and_change_nothing` |
+
+## Place telemetry (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/telemetry` and
+`crates/smriti-control/tests/telemetry.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-TELEMETRY-001 | The space of a place (total, free, available; used = total − free) is read by a probe: a folder place reads its file system (statvfs on unix, GetDiskFreeSpaceExW on windows, through `fs4`, no unsafe code); any other place brings its own probe. A missing folder, a refusal, an unreachable place and numbers that do not fit together are typed errors. | `a_folder_tells_its_space_and_a_missing_one_a_typed_error`; `the_last_error_of_a_place_is_typed_and_counted` |
+| REQ-TELEMETRY-002 | Growth per day is a straight line fitted by least squares, in integers, to the used bytes of the samples inside a stated window back from the present; the forecast "full in N days" is the available space over that growth, rounded down, given with the growth and its window; a place that does not grow is not forecast to fill; too few samples or no reading give a typed "no forecast". | `a_steady_growth_is_fitted_and_forecast_with_its_window`; `steady_growth_gives_a_full_in_forecast_with_its_window` |
+| REQ-TELEMETRY-003 | Samples are kept in a bounded ring per place, at most one per stated spacing, the oldest dropped first; the latest reading is always shown; the table of places is bounded and refuses a place beyond it with a typed error. | `the_ring_and_the_place_table_are_bounded` |
+| REQ-TELEMETRY-004 | The last error of each place is kept, typed (a space reading or a wish failure the engine reports), with when it came and how many failures in a row led to it; a good reading ends the run and keeps the last error shown. | `the_last_error_of_a_place_is_typed_and_counted` |
+
+## Run-time settings and alerts (smriti-control)
+
+Tests are the unit tests of `crates/smriti-control/src/settings.rs` and
+`crates/smriti-control/tests/alerts.rs`, on a manual clock.
+
+| Id | Requirement | Tests |
+|---|---|---|
+| REQ-SETTING-001 | Every threshold, budget, cap, window, share and interval of the controller and its alerts is a named setting with a documented default inside a validated range; every name and default reads back from its text. | `every_setting_has_a_name_a_default_in_range_and_reads_back` |
+| REQ-SETTING-002 | A setting changes at run time by a command with who and why; it is checked first (out of range, wrong kind, a clear threshold beyond its raise, the burst of a cap that is off, settings that do not fit together are typed refusals that change nothing) and takes effect at the next call: a narrowed window holds the queued tickets of a running job at once, a lowered alert threshold raises at once. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-SETTING-003 | A setting change is a record of the control log with its moment, who and why; the controller rebuilt from the log has the same settings and the same effect. | `a_window_and_a_threshold_changed_mid_run_take_effect_and_replay` |
+| REQ-ALERT-001 | Alerts are typed events of a closed set of kinds (a copy waiting, a place away, checks overdue, objects below target, a place filling, a place full soon, repeated errors, intake refused for space), each raised once when its level passes the raise threshold and cleared once after the level stayed calm for the quiet time; the open alerts can be listed. | `archive_alerts_raise_once_and_clear_once_after_the_quiet_time` |
+| REQ-ALERT-002 | Hysteresis: a level that wavers between the clear and the raise thresholds, or drops below the clear threshold for less than the quiet time, raises once and clears once. | `a_level_wavering_near_the_threshold_does_not_flap` |
+| REQ-ALERT-003 | Place alerts take their levels from the telemetry (used share, the full-in forecast, errors within the stated window) and the time away the host states. | `place_alerts_come_from_the_telemetry_and_the_time_away` |
+| REQ-ALERT-004 | A host-supplied sink hears every event, in order, as the event buffer has it; the default sink keeps nothing. | `a_sink_hears_every_event_in_order` |
+
+| REQ-ENGINE-008 | A place spec's medium and offline mark are declared at opening when the journal does not have them yet, a group of disks is declared through the engine, and the engine gives the 3-2-1 picture of each object and of the archive; the index rebuilt from the files gives the same media, groups and picture. | `the_engine_declares_media_and_groups_and_gives_the_three_two_one_picture` (`tests/status.rs`) |
 | REQ-LABEL-003 | Through the engine, labels are set at the offer and changed later; a change the fold would skip is refused with its typed problem; the labels are rebuilt from the files with the index, and `label_history` reads every change back from the journals, in order. | `labels_are_kept_and_queries_group_and_simulate_by_them` (`tests/queries.rs`) |
 | REQ-QUERY-001 | `status_by_label` gives counts and bytes by value of a key (objects without it first) and protection (protected, below target, at risk, lost), in that order; it keeps at most `groups_max` groups and fails with `TooManyGroups` beyond; the same index gives the same rows. | `labels_are_kept_and_queries_group_and_simulate_by_them` |
 | REQ-QUERY-002 | `lost_if` gives, in id order, the objects that would keep fewer valid copies than a bound if every place under a site, device or volume were lost (a disk of a group stands for its whole device); an undeclared node is `UnknownNode`. | `labels_are_kept_and_queries_group_and_simulate_by_them` |

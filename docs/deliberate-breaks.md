@@ -81,3 +81,22 @@ are under `crates/smriti-sync/src/` unless named; tests under `crates/smriti-syn
 The first run of S8's break was not caught: every damaged frame was dropped by its tag before
 it was parsed. A hostile peer can tag anything, so the test now also sends cut and random
 bodies with a valid tag (`seal`); the break is caught since.
+## Process control (smriti-control)
+
+Each change below was made to a throwaway copy of `crates/smriti-control/src/` on the build
+machine, and the named test file was run against it; the real source was never changed. Tests
+are under `crates/smriti-control/tests/`.
+
+| Promise | Change | Caught by |
+|---|---|---|
+| No starvation with the cap on (REQ-CONTROL-005) | `rota.rs`: every turn starts from the top of the cycle (strict priority) | `control.rs`: `the_starvation_bound_holds_with_the_cap_on` (a class hardly served) (1 of 8) |
+| The cap holds (REQ-CONTROL-006) | `bucket.rs`: a ticket that starts takes no credit | `control.rs`: `the_bandwidth_cap_holds_within_five_percent` ("60000 > 50000 at TimeMs(0)"), run alone: under this break the starvation test's clock never moves, which is why it now stops after a million steps |
+| A pause stops new tickets (REQ-CONTROL-002) | `control.rs`: the global pause is not a hold | `control.rs`: `a_pause_stops_new_tickets_and_resume_continues_where_it_stood` (1 of 8) |
+| Cancel leaves nothing half done and starts nothing (REQ-CONTROL-003) | `commands.rs`: cancel drops no queued ticket, and `dispatch.rs`: a job being cancelled counts as running | `control.rs`: `cancel_hands_back_queued_tickets_and_lets_running_ones_finish` (1 of 8) |
+| A failing gate holds only its classes (REQ-CONTROL-008) | `gate.rs`: a failing gate holds every class | `control.rs`: `a_failing_gate_holds_only_its_classes` (1 of 8) |
+| Windows open and close (REQ-CONTROL-007) | `window.rs`: a rule is always open | `control.rs`: `windows_open_and_close_in_local_time` (1 of 8) |
+| A cancel cut short by a power cut is completed (REQ-CONTROL-010) | `restore.rs`: jobs are not settled after the last record | `restart.rs`: `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` ("nothing runs after a restart") (1 of 3) |
+| A torn last line is cut off (REQ-CONTROL-010) | `log.rs`: the torn line is left in the file | `restart.rs`: `cancel_mid_job_then_a_power_cut_leaves_a_consistent_state` (the third opening finds a damaged line) (1 of 3) |
+| The ring is bounded (REQ-TELEMETRY-003) | `telemetry/mod.rs`: the oldest sample is never dropped | `telemetry.rs`: `the_ring_and_the_place_table_are_bounded` (1 of 4) |
+| Growth is measured over the stated window (REQ-TELEMETRY-002) | `telemetry/mod.rs`: every sample in the ring counts, whatever the window | `telemetry.rs`: `steady_growth_gives_a_full_in_forecast_with_its_window` (the growth falls outside 2 GB a day ± 1 %) (1 of 4) |
+| The last error is kept (REQ-TELEMETRY-004) | `telemetry/mod.rs`: a failed space reading is not noted | `telemetry.rs`: `the_last_error_of_a_place_is_typed_and_counted` (1 of 4) |
