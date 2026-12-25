@@ -21,6 +21,7 @@ mod carry;
 mod clock;
 mod config;
 mod copies;
+pub mod drill;
 mod engine;
 mod error;
 mod home;

@@ -106,6 +106,12 @@ slower. The rebuild only reads.
   declared domain, read over HTTP by a URL template and checked by a digest header or a full
   `GET` on a schedule. Every write, hold and removal is refused by type and never sent.
 
+`smriti-engine` has **the restore drill** (`Engine::drill`): objects drawn by a seed (or
+chosen), restored from every place into a scratch folder and verified by SHA-256, with a record
+of objects, places, results, times and the journal's head, signed with ed25519 and kept beside
+the journal at every place. `verify_drill` checks a record offline and recomputes each place's
+"proved restorable" verdict from its results.
+
 ## Building
 
 Rust 1.85 or newer. `cargo xtask check` runs the formatting check, clippy with every warning an
