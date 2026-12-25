@@ -72,6 +72,57 @@ pub struct RemovalJob {
     pub rounds: u64,
 }
 
+impl RemovalJob {
+    /// A hold was asked of the witness at `place`: whatever it held and checked before no
+    /// longer counts (a round, when it had a hold), so the check that counts begins after it.
+    pub fn hold_asked(&mut self, place: PlaceId) {
+        let mut had = false;
+        for witness in self.witnesses.iter_mut().filter(|w| w.place == place) {
+            had |= witness.hold.is_some();
+            witness.hold = None;
+            witness.checked = false;
+        }
+        if had {
+            self.rounds = self.rounds.saturating_add(1);
+        }
+    }
+
+    /// The witness at `place` granted a hold: a check from before it no longer counts.
+    pub fn hold_taken(&mut self, place: PlaceId, grant: HoldGrant) {
+        for witness in self.witnesses.iter_mut().filter(|w| w.place == place) {
+            witness.hold = Some(grant);
+            witness.checked = false;
+        }
+    }
+
+    /// The holder at `place` restarted: its holds are unknown, and its check no longer counts.
+    /// True when the removal had a witness there.
+    pub fn holds_lost(&mut self, place: PlaceId) -> bool {
+        let mut used = false;
+        for witness in self.witnesses.iter_mut().filter(|w| w.place == place) {
+            witness.hold = None;
+            witness.checked = false;
+            used = true;
+        }
+        if used {
+            self.rounds = self.rounds.saturating_add(1);
+        }
+        used
+    }
+}
+
+/// True when the copy at `place` is a journaled witness of another removal of the object: it
+/// is not removed while that removal is open. Defence in depth: with one writer, approvals run
+/// in order and one at a time, and a removal's witness records go when it ends, so this cannot
+/// be reached; it keeps the rule if that ever changes (REQ-REMOVE-008).
+#[must_use]
+pub fn witness_of_open_removal(record: &ObjectRecord, place: PlaceId) -> bool {
+    record
+        .witnesses
+        .iter()
+        .any(|(witness, _)| *witness == place)
+}
+
 /// Why a check is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CheckPurpose {
@@ -203,5 +254,85 @@ impl Entry {
             accepting: false,
             finished: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::base::ids::ObjectId;
+    use crate::base::units::ByteCount;
+
+    fn place(n: u8) -> PlaceId {
+        PlaceId([n; 16])
+    }
+
+    fn grant() -> HoldGrant {
+        HoldGrant {
+            sent: TimeMs(10),
+            duration: DurationMs(600_000),
+            boot: 1,
+        }
+    }
+
+    /// A removal at place 1 whose witness at place 2 is held and checked.
+    fn held_and_checked() -> RemovalJob {
+        RemovalJob {
+            place: place(1),
+            witnesses: vec![Witness {
+                place: place(2),
+                hold: Some(grant()),
+                checked: true,
+            }],
+            rounds: 0,
+        }
+    }
+
+    // covers: REQ-REMOVE-009
+    #[test]
+    fn asking_a_hold_again_forgets_the_check() {
+        let mut job = held_and_checked();
+        job.hold_asked(place(2));
+        assert_eq!(job.witnesses[0].hold, None);
+        assert!(
+            !job.witnesses[0].checked,
+            "a check from before the new hold counts no more"
+        );
+        assert_eq!(job.rounds, 1);
+    }
+
+    // covers: REQ-REMOVE-009
+    #[test]
+    fn a_hold_granted_forgets_the_check() {
+        let mut job = held_and_checked();
+        job.hold_taken(place(2), grant());
+        assert_eq!(job.witnesses[0].hold, Some(grant()));
+        assert!(
+            !job.witnesses[0].checked,
+            "a check from before the hold counts no more"
+        );
+    }
+
+    // covers: REQ-REMOVE-009
+    #[test]
+    fn a_holder_restart_forgets_the_hold_and_the_check() {
+        let mut job = held_and_checked();
+        assert!(job.holds_lost(place(2)));
+        assert_eq!(job.witnesses[0].hold, None);
+        assert!(
+            !job.witnesses[0].checked,
+            "a check of a restarted holder counts no more"
+        );
+        assert!(!job.holds_lost(place(3)), "no witness there");
+    }
+
+    // covers: REQ-REMOVE-008
+    #[test]
+    fn a_witness_copy_of_an_open_removal_is_refused() {
+        let mut record = ObjectRecord::new(ObjectId([7; 32]), ByteCount(1), None);
+        record.witnesses.push((place(2), place(1)));
+        assert!(witness_of_open_removal(&record, place(2)));
+        assert!(!witness_of_open_removal(&record, place(3)));
+        assert!(!witness_of_open_removal(&record, place(1)));
     }
 }

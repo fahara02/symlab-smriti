@@ -80,23 +80,10 @@ pub fn holds_unknown(st: &mut Stepper<'_>, place: PlaceId) {
 
 /// Drops the holds of `place` from the entry's removal; true when it had one there.
 fn forget_holds_at(entry: &mut crate::plan::job::Entry, place: PlaceId) -> bool {
-    let Some(job) = entry.removal.as_mut() else {
-        return false;
-    };
-    let mut used = false;
-    for witness in job
-        .witnesses
-        .iter_mut()
-        .filter(|witness| witness.place == place)
-    {
-        witness.hold = None;
-        witness.checked = false;
-        used = true;
-    }
-    if used {
-        job.rounds = job.rounds.saturating_add(1);
-    }
-    used
+    entry
+        .removal
+        .as_mut()
+        .is_some_and(|job| job.holds_lost(place))
 }
 
 /// A person declares a node of the domain tree.

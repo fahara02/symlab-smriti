@@ -21,7 +21,9 @@ use crate::model::fact::Fact;
 use crate::model::object::CopyState;
 use crate::model::outcome::Failure;
 use crate::model::wish::WishKind;
-use crate::plan::job::{Action, CheckPurpose, Entry, HoldGrant, RemovalJob, Witness};
+use crate::plan::job::{
+    Action, CheckPurpose, Entry, HoldGrant, RemovalJob, Witness, witness_of_open_removal,
+};
 
 /// The witnesses of a removal at the end of the object's retention: none, for every copy goes.
 /// Such a removal was authorized only with its retention ended, no hold, the approvers the
@@ -88,12 +90,7 @@ fn may_remove(st: &Stepper<'_>, entry: &Entry, place: PlaceId) -> Result<(), &'s
     if matches!(entry.record.copy_at(place), None | Some(CopyState::Removed)) {
         return Err("no copy there");
     }
-    if entry
-        .record
-        .witnesses
-        .iter()
-        .any(|(witness, _)| *witness == place)
-    {
+    if witness_of_open_removal(&entry.record, place) {
         return Err("the copy is a witness of another removal");
     }
     Ok(())
@@ -192,17 +189,7 @@ fn ask_hold(st: &mut Stepper<'_>, entry: &mut Entry, place: PlaceId) {
     let sent = st.now();
     entry.action = Action::Hold { wish, place, sent };
     if let Some(job) = entry.removal.as_mut() {
-        for witness in job
-            .witnesses
-            .iter_mut()
-            .filter(|witness| witness.place == place)
-        {
-            if witness.hold.is_some() {
-                job.rounds = job.rounds.saturating_add(1);
-            }
-            witness.hold = None;
-            witness.checked = false;
-        }
+        job.hold_asked(place);
     }
 }
 
@@ -269,14 +256,7 @@ pub fn on_hold(
         boot: *holder_boot,
     };
     if let Some(job) = entry.removal.as_mut() {
-        for witness in job
-            .witnesses
-            .iter_mut()
-            .filter(|witness| witness.place == place)
-        {
-            witness.hold = Some(grant);
-            witness.checked = false;
-        }
+        job.hold_taken(place, grant);
     }
 }
 
