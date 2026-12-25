@@ -6,6 +6,7 @@ pub mod answers;
 pub mod checking;
 pub mod commands;
 pub mod deadlines;
+pub mod governing;
 pub mod intake;
 pub mod invariants;
 pub mod journaling;

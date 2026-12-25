@@ -5,6 +5,7 @@ use crate::base::units::{ByteCount, RecordNo, WishId};
 use crate::model::answer::WishAnswer;
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
+use crate::model::governance::fact::GovernanceFact;
 
 /// An object offered at the pick-up place, to be accepted or derived.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,4 +128,7 @@ pub enum Command {
     Merge(MergeInput),
     /// Time passed.
     Tick,
+    /// A governance fact the host decided: policy, a hold, retention, a removal authorized,
+    /// a certificate. The core checks its limits and journals it.
+    Govern(GovernanceFact),
 }

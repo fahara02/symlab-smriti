@@ -11,6 +11,7 @@ use crate::model::defaults::{
     FOREIGN_DIGESTS_MAX, FOREIGN_METHOD_BYTES_MAX, FOREIGN_VALUE_BYTES_MAX,
 };
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
+use crate::model::governance::fact::GovernanceFact;
 
 /// A hash a sender computed by its own method, such as over the data part only. Kept by name,
 /// checked by the adapter, never used as the identity.
@@ -124,6 +125,8 @@ pub enum Fact {
         /// The place.
         place: PlaceId,
     },
+    /// Placement policy, holds, retention, removal authorizations and certificates.
+    Governance(Box<GovernanceFact>),
 }
 
 impl Fact {
@@ -143,6 +146,7 @@ impl Fact {
             | Fact::RemovalApproved { object, .. }
             | Fact::Witnessed { object, .. }
             | Fact::Removed { object, .. } => Some(*object),
+            Fact::Governance(fact) => fact.object(),
         }
     }
 }
@@ -220,6 +224,8 @@ mod tag {
     pub const APPROVED: u8 = 10;
     pub const WITNESSED: u8 = 11;
     pub const REMOVED: u8 = 12;
+    /// From the range 23..=29 set aside for governance, so parallel work keeps its own tags.
+    pub const GOVERNANCE: u8 = 23;
 }
 
 impl Encode for Fact {
@@ -255,6 +261,10 @@ impl Encode for Fact {
             | Fact::RemovalApproved { .. }
             | Fact::Witnessed { .. }
             | Fact::Removed { .. } => encode_decision(self, out),
+            Fact::Governance(fact) => {
+                out.tag(tag::GOVERNANCE);
+                fact.encode(out);
+            }
         }
     }
 }
@@ -290,7 +300,8 @@ fn encode_copy_fact(fact: &Fact, out: &mut Encoder) {
         | Fact::Released { .. }
         | Fact::RemovalApproved { .. }
         | Fact::Witnessed { .. }
-        | Fact::Removed { .. } => {}
+        | Fact::Removed { .. }
+        | Fact::Governance(_) => {}
     }
 }
 
@@ -325,7 +336,8 @@ fn encode_decision(fact: &Fact, out: &mut Encoder) {
         | Fact::Accepted { .. }
         | Fact::Stored { .. }
         | Fact::Checked { .. }
-        | Fact::SetAside { .. } => {}
+        | Fact::SetAside { .. }
+        | Fact::Governance(_) => {}
     }
 }
 
@@ -351,6 +363,9 @@ impl Decode for Fact {
             tag::ACCEPTED => decode_accepted(input),
             tag::STORED | tag::CHECKED | tag::SET_ASIDE => decode_copy_fact(found, input),
             tag::LINKED..=tag::REMOVED => decode_decision(found, input),
+            tag::GOVERNANCE => {
+                GovernanceFact::decode(input).map(|fact| Fact::Governance(Box::new(fact)))
+            }
             _ => Err(DecodeError::BadTag { at }),
         }
     }

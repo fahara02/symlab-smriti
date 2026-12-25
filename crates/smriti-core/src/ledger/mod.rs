@@ -3,5 +3,6 @@
 //! display. Pure functions, used by the core and by any index alike.
 
 pub mod count;
+pub mod governance;
 pub mod rank;
 pub mod risk;

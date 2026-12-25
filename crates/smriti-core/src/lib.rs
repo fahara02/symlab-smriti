@@ -76,6 +76,15 @@ pub use encoding::writer::{ENCODING_VERSION, Encode, Encoder, fnv1a};
 pub use ledger::count::{
     RemovalRule, is_fresh, repair_target, valid_count, valid_nodes, witnesses,
 };
+pub use ledger::governance::authorize::{
+    LeftOutReason, RemovalAsk, authorize as authorize_removal, distinct_approvers,
+};
+pub use ledger::governance::book::{GovernanceBook, HOLDS_MAX, HoldInfo, HoldKey};
+pub use ledger::governance::estate::{Effective, Estate, ThreeTwoOne, effective, gone, meets};
+pub use ledger::governance::planner::{
+    GovernError, GovernanceCommand, LeftOut, Plan, RecordSource, plan as plan_governance,
+};
+pub use ledger::governance::report::{DryRunReport, DueEntry, dry_run, due, finished_removal};
 pub use ledger::rank::{RepairRank, check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
 pub use model::answer::{WishAnswer, WishFailure};
@@ -84,6 +93,25 @@ pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};
 pub use model::fact::{CheckOutcome, Fact, ForeignDigest, foreign_fits};
+pub use model::governance::certificate::{
+    CERTIFICATE_DOMAIN, CertificateBody, LeftCopy, LeftReason, PersonOverride,
+    RemovalAuthorization, RemovalCause, SignedCertificate,
+};
+pub use model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};
+pub use model::governance::limits::{APPROVERS_MAX, PLACES_MAX};
+pub use model::governance::object::ObjectGovernance;
+pub use model::governance::policy::{
+    COPY_WISHES_MAX, CopiesWanted, LeavePlace, PlacementRule, PlacementTarget, Policy,
+    PolicyProblem, RULES_MAX,
+};
+pub use model::governance::selector::{
+    LABEL_BYTES_MAX, LabelLookup, LabelSelector, LabelTerm, Labels, NoLabels, SELECTOR_TERMS_MAX,
+    SelectorProblem,
+};
+pub use model::governance::words::{
+    CalendarMs, HOLD_NAME_BYTES_MAX, HoldName, MediaKind, PERSON_BYTES_MAX, PersonId,
+    REASON_BYTES_MAX, Reason, TextProblem,
+};
 pub use model::object::{CopyRecord, CopyState, ObjectRecord};
 pub use model::outcome::{Answer, Failure, Refused, WorkClass};
 pub use model::places::{DeclarationProblem, PlaceTable};

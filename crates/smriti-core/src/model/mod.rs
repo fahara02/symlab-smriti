@@ -7,6 +7,7 @@ pub mod defaults;
 pub mod domain;
 pub mod event;
 pub mod fact;
+pub mod governance;
 pub mod object;
 pub mod outcome;
 pub mod places;
