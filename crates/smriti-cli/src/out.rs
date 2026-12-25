@@ -100,6 +100,12 @@ impl ErrorClass {
             EngineError::HeadChoiceNotAllowed { .. } => ErrorClass::NotAllowed,
             EngineError::HeadChanged { .. } => ErrorClass::HeadChanged,
             EngineError::Correction(_) => ErrorClass::Correction,
+            EngineError::Volume(_) | EngineError::VolumeLogUnreadable(_) => ErrorClass::Storage,
+            EngineError::NotAVolume(_)
+            | EngineError::VolumeNotConfigured(_)
+            | EngineError::VolumeAttached(_)
+            | EngineError::VolumeNotBlank
+            | EngineError::VolumeSetting(_) => ErrorClass::NotAllowed,
         }
     }
 
