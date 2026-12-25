@@ -516,10 +516,16 @@ impl WitnessRecord {
         };
         match answer {
             WishAnswer::Held { .. } if hold => {
+                // A renewal while the hold still runs keeps the copy held throughout, so it keeps
+                // the first grant's order; a hold taken after the last one ended starts afresh.
                 self.order += 1;
+                let order = match self.granted.get(&(object, place)) {
+                    Some(&(first, until)) if until > now => first,
+                    _ => self.order,
+                };
                 let _earlier = self
                     .granted
-                    .insert((object, place), (self.order, now + duration));
+                    .insert((object, place), (order, now + duration));
             }
             WishAnswer::Hashed(found) if !hold && *found == object => {
                 let _earlier = self.checked.insert((object, place), asked);
