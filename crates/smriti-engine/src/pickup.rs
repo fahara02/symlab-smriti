@@ -112,7 +112,8 @@ impl Pickup {
             | EventKind::Stopped(_)
             | EventKind::Resumed { .. }
             | EventKind::Committed { .. }
-            | EventKind::RemovalLate { .. } => {}
+            | EventKind::RemovalLate { .. }
+            | EventKind::Compared { .. } => {}
         }
     }
 }

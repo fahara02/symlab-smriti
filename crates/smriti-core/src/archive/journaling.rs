@@ -191,7 +191,8 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
         | WishAnswer::Held { .. }
         | WishAnswer::Removed
         | WishAnswer::Scanned { .. }
-        | WishAnswer::Fetched(_) => {}
+        | WishAnswer::Fetched(_)
+        | WishAnswer::Compared { .. } => {}
     }
 }
 

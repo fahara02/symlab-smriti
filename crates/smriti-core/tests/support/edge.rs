@@ -101,7 +101,9 @@ impl World {
             WishKind::ReadJournals
             | WishKind::Forget { .. }
             | WishKind::Scan { .. }
-            | WishKind::Fetch { .. } => WishAnswer::Failed(WishFailure::Io),
+            | WishKind::Fetch { .. }
+            | WishKind::Compare { .. }
+            | WishKind::Pull { .. } => WishAnswer::Failed(WishFailure::Io),
         }
     }
 

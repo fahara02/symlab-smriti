@@ -58,3 +58,26 @@ the default run:
 - **Scans fetched the same objects again and again.** The repair scan started from the top with a
   small queue and the check scan returned copies at places that were away. The scan wish now names
   the attached places, and the index returns only objects a wish could help.
+
+## Sync promises (smriti-sync)
+
+Each sync promise was broken once on purpose (10 changes, all 10 caught) in a throwaway copy on the build machine (release
+build), by one textual change applied with a script, and its attack file run against it. Paths
+are under `crates/smriti-sync/src/` unless named; tests under `crates/smriti-sync/tests/`.
+
+| # | Promise | Change | Caught by (failed / tests in the file) |
+|---|---|---|---|
+| S1 | The difference is found exactly | `cell.rs`: a cell is pure on its count alone; the check is not compared | `comparison.rs`: `every_difference_from_none_to_thousands_is_found_exactly`, `the_cells_on_the_line_follow_the_difference_not_the_archive`, `a_difference_larger_than_the_budget_splits_and_never_holds_more_than_the_budget`, `a_lossy_line_with_cuts_changes_the_cost_but_not_the_answer`, `a_set_that_changes_during_the_comparison_starts_it_again_and_never_mixes` (5 of 6) |
+| S2 | The cost follows the difference | `compare.rs`: every want is `block_max` cells, whatever was taken | `comparison.rs`: `the_cells_on_the_line_follow_the_difference_not_the_archive` (cells sent per difference), `a_set_that_changes_during_the_comparison_starts_it_again_and_never_mixes` (2 of 6) |
+| S3 | Bounded memory | `compare.rs`: a part's budget is unlimited, so it never splits | `comparison.rs`: `a_difference_larger_than_the_budget_splits_and_never_holds_more_than_the_budget` (no split) (1 of 6) |
+| S4 | Never two sets mixed | `compare.rs`: a changed teller snapshot is ignored | `comparison.rs`: `a_set_that_changes_during_the_comparison_starts_it_again_and_never_mixes` (1 of 6) |
+| S5 | No byte taken unverified (pieces) | `transfer.rs`: a piece is taken without its proof | `transfer.rs`: `pieces_changed_on_the_line_are_never_written_and_objects_arrive_whole` ("unverified bytes written") (1 of 7) |
+| S5 | No byte taken unverified (whole) | `transfer.rs`: the whole SHA-256 is not compared with the id | `transfer.rs`: `a_source_whose_copy_is_damaged_is_never_accepted` (the accepted bytes are not the object's) (1 of 7) |
+| S6 | Never the same bytes twice | `transfer.rs`: the sender serves every request, seen or not | `transfer.rs`: `a_line_that_repeats_frames_never_makes_the_sender_send_a_piece_twice` ("each piece sent once") (1 of 7) |
+| S6, S7 | Resumable; a verified piece never asked again | `transfer.rs`: the receiver asks again from piece 0, written pieces included | `transfer.rs`: `a_cut_in_the_middle_costs_only_the_pieces_in_flight`, `a_line_that_repeats_frames_never_makes_the_sender_send_a_piece_twice`, `a_source_whose_copy_is_damaged_is_never_accepted` (3 of 7) |
+| core | A page over its limit is refused | `smriti-core/src/archive/comparing.rs`: the page's length is not checked | `smriti-core/tests/compare.rs`: `a_page_over_its_limit_or_out_of_order_is_refused_and_ends_the_comparison` (1 of 4) |
+| S8 | Nothing throws | `wire_reader.rs`: fixed bytes are read by indexing, without a check | `nothing_throws.rs`: `random_and_damaged_bytes_give_typed_errors_from_the_decoder` (a panic at the indexing line) (1 of 2) |
+
+The first run of S8's break was not caught: every damaged frame was dropped by its tag before
+it was parsed. A hostile peer can tag anything, so the test now also sends cut and random
+bodies with a valid tag (`seal`); the break is caught since.

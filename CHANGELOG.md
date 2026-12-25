@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### smriti-sync 0.1.0 (first code, not released)
+
+- Comparison of two engines' (object id, state) pairs by rateless IBLT (integer-only walk), sans
+  IO: the asker wants coded cells until the difference decodes, about 1.35 to 1.7 cells per
+  difference; both sets are read in passes; a difference past the budget splits the id space;
+  pinned to both snapshots.
+- Transfer of missing objects in BLAKE3-verified pieces with a proof per piece, written in order,
+  each object accepted only when its whole SHA-256 is its id; resumable after a cut; a request is
+  served once.
+- Frames with a BLAKE3 tag and a strict decoder.
+- smriti-core: `Command::Compare`, the `Compare` and `Pull` wishes, the `Compared` answer and
+  event, and `compare_entry` (additive).
+
 ### smriti-core 0.1.0 (first code, not released)
 
 - The archive as a pure state machine: `Archive::open(settings, chain_hash, now, epoch)` and

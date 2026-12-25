@@ -1,6 +1,7 @@
 //! The door: every command is checked here and sent on. A refused command changes nothing.
 
 use crate::archive::answers;
+use crate::archive::comparing;
 use crate::archive::opening;
 use crate::archive::presence;
 use crate::archive::stepper::Stepper;
@@ -24,6 +25,7 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::Label(change) => label(st, change),
         Command::Merge(input) => opening::merge(st, input),
         Command::Tick => {}
+        Command::Compare { peer } => comparing::start(st, *peer),
     }
 }
 

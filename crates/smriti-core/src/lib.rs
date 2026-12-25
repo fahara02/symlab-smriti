@@ -3,7 +3,8 @@
 //! An archive that keeps files safe for decades across places that each fail, as a pure state
 //! machine. Commands come in, each with its moment; a step comes out with numbered events,
 //! wishes for the world (write, flush, publish, read and hash, hold, remove, append to the
-//! journal, scan the index) and the next deadline. The core has no clock, thread, input or
+//! journal, scan the index, compare with another engine and pull from it) and the next
+//! deadline. The core has no clock, thread, input or
 //! output and no dependency; the journal's chain hash is passed in.
 //!
 //! This file is the table of contents of the public API.
@@ -84,6 +85,10 @@ pub use model::attributes::{
     Arrangement, DeviceGroup, MediaKind, Membership, PlaceAttributes, group_size_fits,
 };
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
+pub use model::compare::{
+    COMPARE_DEADLINE, COMPARE_PAGE_MAX, CompareEntry, CompareState, CompareTally, PULL_DEADLINE,
+    PeerId, Presence, compare_entry,
+};
 pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};

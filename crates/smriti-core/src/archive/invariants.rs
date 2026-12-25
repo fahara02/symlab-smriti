@@ -33,9 +33,13 @@ fn wishes_have_entries(st: &Stepper<'_>) -> bool {
                 .window
                 .get(object)
                 .is_some_and(|entry| entry.action.wish() == Some(*wish)),
-            Owner::Append(_) | Owner::Ship(..) | Owner::Scan(_) | Owner::Read | Owner::Clean(_) => {
-                true
-            }
+            Owner::Append(_)
+            | Owner::Ship(..)
+            | Owner::Scan(_)
+            | Owner::Read
+            | Owner::Clean(_)
+            | Owner::Compare(_)
+            | Owner::Pull(_) => true,
         });
     let from_entries = st.state.window.entries().all(|(_, entry)| {
         entry
