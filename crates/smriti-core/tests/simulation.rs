@@ -42,15 +42,13 @@ fn seeds() -> Vec<u64> {
     (first..first + count).collect()
 }
 
-fn run(seed: u64) -> Outcome {
+/// Runs one seed; a failure is reported with its seed and kept, so every seed still runs.
+fn run(seed: u64) -> Result<Outcome, u64> {
     let outcome = std::panic::catch_unwind(|| World::new(Config::random(seed)).run());
-    match outcome {
-        Ok(outcome) => outcome,
-        Err(cause) => {
-            println!("simulation failed at seed {seed} (SMRITI_SEED={seed} to run it alone)");
-            std::panic::resume_unwind(cause)
-        }
-    }
+    outcome.map_err(|_| {
+        println!("simulation failed at seed {seed} (SMRITI_SEED={seed} to run it alone)");
+        seed
+    })
 }
 
 // covers: REQ-SIM-001, REQ-SIM-002, REQ-LOSS-001, REQ-DURABLE-001, REQ-COUNT-001, REQ-REMOVE-001
@@ -71,7 +69,7 @@ fn seeded_worlds_keep_every_guarantee() {
                 .collect()
         })
         .collect();
-    let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
+    let results: Vec<Result<Outcome, u64>> = std::thread::scope(|scope| {
         let handles: Vec<_> = chunks
             .iter()
             .map(|chunk| {
@@ -83,6 +81,12 @@ fn seeded_worlds_keep_every_guarantee() {
             .flat_map(|handle| handle.join().unwrap())
             .collect()
     });
+    let failed: Vec<u64> = results
+        .iter()
+        .filter_map(|result| result.clone().err())
+        .collect();
+    assert!(failed.is_empty(), "failing seeds: {failed:?}");
+    let outcomes: Vec<Outcome> = results.into_iter().filter_map(Result::ok).collect();
     let steps: u64 = outcomes.iter().map(|outcome| outcome.steps).sum();
     let simulated: u64 = outcomes.iter().map(|outcome| outcome.simulated_ms).sum();
     let accepted: u64 = outcomes.iter().map(|outcome| outcome.accepted).sum();
