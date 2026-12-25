@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use crate::base::ids::ObjectId;
 use crate::base::units::ByteCount;
 use crate::ledger::governance::book::GovernanceBook;
-use crate::ledger::governance::estate::{Estate, ThreeTwoOne, gone};
+use crate::ledger::governance::estate::{Estate, PolicyPicture, gone};
 use crate::ledger::governance::planner::{
     GovernError, GovernanceCommand, LeftOut, Plan, RecordSource, plan,
 };
@@ -38,9 +38,9 @@ pub struct DryRunReport {
     /// Objects left out, sorted by object, then reason.
     pub left_out: Vec<LeftOut>,
     /// The 3-2-1 picture before.
-    pub before: ThreeTwoOne,
+    pub before: PolicyPicture,
     /// The 3-2-1 picture after.
-    pub after: ThreeTwoOne,
+    pub after: PolicyPicture,
 }
 
 /// The dry run of a command set: the same plan as the real run, reported, never journaled.

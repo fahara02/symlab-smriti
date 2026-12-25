@@ -3,9 +3,11 @@
 use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{ByteCount, RecordNo, WishId};
 use crate::model::answer::WishAnswer;
+use crate::model::attributes::{DeviceGroup, PlaceAttributes};
 use crate::model::domain::{DomainDeclaration, PlaceDeclaration};
 use crate::model::fact::ForeignDigest;
 use crate::model::governance::fact::GovernanceFact;
+use crate::model::label::LabelChange;
 
 /// An object offered at the pick-up place, to be accepted or derived.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +126,12 @@ pub enum Command {
     DeclareDomain(DomainDeclaration),
     /// A person declares a place.
     DeclarePlace(PlaceDeclaration),
+    /// A person declares a place's medium and offline mark, replacing an earlier declaration.
+    DescribePlace(PlaceAttributes),
+    /// A person declares that several disks form one device.
+    GroupDevices(DeviceGroup),
+    /// A person or a sender changes an object's labels.
+    Label(LabelChange),
     /// The journals read at opening.
     Merge(MergeInput),
     /// Time passed.

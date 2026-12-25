@@ -156,8 +156,8 @@ pub trait PlaceMedia { fn media(&self, place: PlaceId) -> MediaKind; fn offline(
 pub trait LabelLookup { fn labels(&self, object: ObjectId) -> Labels; }   // Labels = BTreeMap<String, String>
 pub struct DryRunReport { pub facts: u64, pub objects_touched: u64, pub bytes_touched: ByteCount,
     pub copies_removed: u64, pub objects_removed_everywhere: u64, pub bytes_freed: ByteCount,
-    pub left_out: Vec<LeftOut>, pub before: ThreeTwoOne, pub after: ThreeTwoOne }
-pub struct ThreeTwoOne { pub objects: u64, pub bytes: ByteCount, pub meeting: u64,
+    pub left_out: Vec<LeftOut>, pub before: PolicyPicture, pub after: PolicyPicture }
+pub struct PolicyPicture { pub objects: u64, pub bytes: ByteCount, pub meeting: u64,
     pub short_of_copies: u64, pub short_of_media: u64, pub short_of_off_site: u64 }
 pub struct LeftOut { pub object: ObjectId, pub reason: LeftOutReason }
 pub struct DueEntry { pub until: CalendarMs, pub object: ObjectId, pub held: bool, pub authorized: bool }

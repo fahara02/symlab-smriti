@@ -149,7 +149,10 @@ impl ObjectRecord {
             | Fact::Held { .. }
             | Fact::Released { .. }
             | Fact::RemovalApproved { .. }
-            | Fact::Witnessed { .. } => self.decided(fact),
+            | Fact::Witnessed { .. }
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_) => self.decided(fact),
             Fact::Governance(governance) => self.governance.apply(governance),
         }
     }
@@ -172,7 +175,10 @@ impl ObjectRecord {
             | Fact::Checked { .. }
             | Fact::SetAside { .. }
             | Fact::Removed { .. }
-            | Fact::Governance(_) => {}
+            | Fact::Governance(_)
+            | Fact::PlaceDescribed(_)
+            | Fact::DevicesGrouped(_)
+            | Fact::Labelled(_) => {}
         }
     }
 

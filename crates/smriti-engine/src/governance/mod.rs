@@ -65,6 +65,26 @@ pub(crate) fn fold_book(book: &mut GovernanceBook, step: &Step) {
     }
 }
 
+/// Where governance reads labels: the host's own lookup, or else the index's labels.
+pub(crate) struct LabelSource<'a> {
+    index: &'a Index,
+    custom: Option<&'a dyn LabelLookup>,
+}
+
+impl LabelLookup for LabelSource<'_> {
+    fn labels(&self, object: ObjectId) -> smriti_core::Labels {
+        match self.custom {
+            Some(custom) => custom.labels(object),
+            None => self
+                .index
+                .labels(object)
+                .into_iter()
+                .map(|label| (label.key, label.value))
+                .collect(),
+        }
+    }
+}
+
 /// The index read as the planner's record source. A record that does not read back is taken as
 /// absent; `Engine::check_index` reports such a record.
 pub(crate) struct IndexSource<'a>(pub &'a Index);
@@ -82,7 +102,15 @@ impl RecordSource for IndexSource<'_> {
 impl Engine {
     /// Sets where the labels of objects come from, for the selectors of rules and holds.
     pub fn set_label_lookup(&mut self, labels: Box<dyn LabelLookup>) {
-        self.labels = labels;
+        self.label_override = Some(labels);
+    }
+
+    /// The labels governance reads.
+    pub(crate) fn label_source(&self) -> LabelSource<'_> {
+        LabelSource {
+            index: &self.core.index,
+            custom: self.label_override.as_deref(),
+        }
     }
 
     /// The governance book: the policy, the media of places, the named holds.
@@ -167,7 +195,7 @@ impl Engine {
         let media = DeclaredMedia(self.core.index.places());
         let estate = self.governed_estate((&reachable, &media), today);
         let source = IndexSource(&self.core.index);
-        smriti_core::dry_run(&source, self.labels.as_ref(), &estate, commands)
+        smriti_core::dry_run(&source, &self.label_source(), &estate, commands)
             .map_err(GovernanceError::Plan)
     }
 
@@ -181,7 +209,7 @@ impl Engine {
         let media = DeclaredMedia(self.core.index.places());
         let estate = self.governed_estate((&reachable, &media), today);
         let source = IndexSource(&self.core.index);
-        let plan = smriti_core::plan_governance(&source, self.labels.as_ref(), &estate, commands)
+        let plan = smriti_core::plan_governance(&source, &self.label_source(), &estate, commands)
             .map_err(GovernanceError::Plan)?;
         for fact in &plan.facts {
             self.must_take(&Command::Govern(fact.clone()))?;
@@ -217,7 +245,7 @@ impl Engine {
     /// The objects whose retention ended at `today` and that still have a copy, in order.
     pub fn due(&self, today: CalendarMs) -> Vec<DueEntry> {
         let source = IndexSource(&self.core.index);
-        smriti_core::due(&source, self.labels.as_ref(), &self.core.book, today)
+        smriti_core::due(&source, &self.label_source(), &self.core.book, today)
     }
 
     /// The certificates of `object`'s finished removals, in the order issued.
@@ -238,7 +266,7 @@ impl Engine {
         let Ok(Some(record)) = self.core.index.record(object) else {
             return false;
         };
-        let labels = self.labels.labels(object);
+        let labels = self.label_source().labels(object);
         !self.core.book.blocking_holds(&record, &labels).is_empty()
     }
 

@@ -146,7 +146,8 @@ fn a_dry_run_reports_counts_bytes_reasons_and_the_picture_and_changes_nothing() 
         "the dry run had an effect"
     );
     let size = engine.record(first).unwrap().unwrap().size.0;
-    assert_eq!(report.facts, 1);
+    // The authorization and, with no holding area, its purge begun.
+    assert_eq!(report.facts, 2);
     assert_eq!(report.copies_removed, 3);
     assert_eq!(report.objects_removed_everywhere, 1);
     assert_eq!(report.bytes_freed.0, 3 * size);

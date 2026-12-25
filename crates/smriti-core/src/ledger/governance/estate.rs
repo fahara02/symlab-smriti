@@ -178,7 +178,7 @@ pub fn gone(record: &ObjectRecord) -> bool {
 
 /// The 3-2-1 picture of a set of objects.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ThreeTwoOne {
+pub struct PolicyPicture {
     /// Objects with at least one copy not removed.
     pub objects: u64,
     /// Their bytes.
@@ -193,10 +193,13 @@ pub struct ThreeTwoOne {
     pub short_of_off_site: u64,
 }
 
-impl ThreeTwoOne {
+impl PolicyPicture {
     /// Counts one object in.
     pub fn add(&mut self, record: &ObjectRecord, estate: &Estate<'_>) {
-        if gone(record) {
+        let kept = record.copies.iter().any(|copy| {
+            copy.state != CopyState::Removed && !record.governance.withheld(copy.place)
+        });
+        if !kept {
             return;
         }
         self.objects = self.objects.saturating_add(1);

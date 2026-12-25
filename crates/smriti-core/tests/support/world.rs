@@ -24,6 +24,10 @@ pub struct Config {
     pub settle_ms: u64,
     pub swarm: Swarm,
     pub settings: SettingsDraft,
+    /// Media and offline marks declared after the tree.
+    pub attributes: Vec<PlaceAttributes>,
+    /// Disks declared as one device after the tree.
+    pub groups: Vec<DeviceGroup>,
 }
 
 impl Config {
@@ -70,6 +74,7 @@ impl Config {
         settings.copies_target = rng.between(2, 3);
         settings.window_entries_max = rng.between(2, 8);
         settings.queue_slots_max = rng.between(2, 16);
+        let (attributes, groups) = draw_declarations(seed, &spots);
         Config {
             seed,
             spots,
@@ -78,6 +83,8 @@ impl Config {
             settle_ms: 2 * check_age_max + 7 * DAY_MS,
             swarm: Swarm::draw(&mut rng),
             settings,
+            attributes,
+            groups,
         }
     }
 
@@ -92,8 +99,52 @@ impl Config {
             settle_ms: 2 * check_age_max + 7 * DAY_MS,
             swarm: Swarm::calm(),
             settings: small_settings(1),
+            attributes: Vec::new(),
+            groups: Vec::new(),
         }
     }
+}
+
+/// Media, offline marks and groups of disks for a random world, from a generator of their own,
+/// so the draws of the tree, the faults and the person are those of earlier versions.
+fn draw_declarations(seed: u64, spots: &[Spot]) -> (Vec<PlaceAttributes>, Vec<DeviceGroup>) {
+    let mut rng = Rng::new(seed.wrapping_mul(97).wrapping_add(13));
+    let mut attributes = Vec::new();
+    for spot in spots {
+        let media = *rng.pick(&MediaKind::ALL);
+        let offline = rng.chance(150);
+        if media.is_known() || offline {
+            attributes.push(PlaceAttributes {
+                place: spot.place,
+                media,
+                offline,
+            });
+        }
+    }
+    let mut groups = Vec::new();
+    if rng.chance(300) {
+        let mut by_site: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        for spot in spots {
+            by_site.entry(spot.site).or_default().insert(spot.device);
+        }
+        if let Some(devices) = by_site.values().find(|devices| devices.len() >= 2) {
+            let mut devices = devices.iter();
+            let device = device_id(*devices.next().unwrap());
+            let disks = devices.map(|disk| device_id(*disk)).collect();
+            let arrangement = *rng.pick(&[
+                Arrangement::Striped,
+                Arrangement::Mirrored,
+                Arrangement::Parity,
+                Arrangement::Spanned,
+            ]);
+            groups.push(DeviceGroup {
+                device,
+                arrangement,
+                disks,
+            });
+        }
+    }
+    (attributes, groups)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -309,6 +360,22 @@ impl World {
                 self.cfg.seed
             );
         }
+        let described = self
+            .cfg
+            .attributes
+            .iter()
+            .copied()
+            .map(Command::DescribePlace);
+        let grouped = self.cfg.groups.iter().cloned().map(Command::GroupDevices);
+        for command in described.chain(grouped).collect::<Vec<_>>() {
+            let step = self.step(command);
+            assert_eq!(
+                step.answer,
+                Answer::Taken,
+                "seed {}: attributes",
+                self.cfg.seed
+            );
+        }
         self.attach_all();
     }
 
@@ -512,7 +579,22 @@ impl World {
         let step = self.step(Command::Accept(offer));
         if matches!(step.answer, Answer::Refused(_)) {
             self.at(self.now + DAY_MS / 4, Happening::Offer(n));
+            return;
         }
+        // Labels set at the offer: opaque to the core, journaled, folded by the index.
+        if self.archive.is_none() {
+            return;
+        }
+        let set = vec![Label {
+            key: "batch".to_owned(),
+            value: format!("b{}", n % 3),
+        }];
+        let unset = Vec::new();
+        self.step(Command::Label(LabelChange {
+            object: id,
+            set,
+            unset,
+        }));
     }
 
     /// A person's decision about a random accepted object.

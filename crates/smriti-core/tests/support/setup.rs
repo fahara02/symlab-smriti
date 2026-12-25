@@ -114,6 +114,14 @@ pub fn volume_id(n: u32) -> DomainId {
     DomainId(300 + n)
 }
 
+/// The device a spot's device counts as: the device of its group, if it is a disk of one.
+pub fn grouped_device(groups: &[DeviceGroup], device: u32) -> u32 {
+    groups
+        .iter()
+        .find(|group| group.disks.contains(&device_id(device)))
+        .map_or(device, |group| group.device.0 - 200)
+}
+
 /// The declarations of a tree, parents first, each node once.
 pub fn declarations(spots: &[Spot]) -> Vec<Command> {
     let mut commands = Vec::new();

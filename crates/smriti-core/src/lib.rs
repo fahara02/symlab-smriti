@@ -80,7 +80,7 @@ pub use ledger::governance::authorize::{
     LeftOutReason, RemovalAsk, authorize as authorize_removal, distinct_approvers,
 };
 pub use ledger::governance::book::{GovernanceBook, HoldInfo, HoldKey};
-pub use ledger::governance::estate::{Effective, Estate, ThreeTwoOne, effective, gone, meets};
+pub use ledger::governance::estate::{Effective, Estate, PolicyPicture, effective, gone, meets};
 pub use ledger::governance::planner::{
     GovernError, GovernanceCommand, LeftOut, Plan, RecordSource, plan as plan_governance,
 };
@@ -89,7 +89,11 @@ pub use ledger::governance::report::{
 };
 pub use ledger::rank::{RepairRank, check_due, repair_rank};
 pub use ledger::risk::{expected_loss, loss_chance, nines};
+pub use ledger::spread::{RULE_AWAY, RULE_COPIES, RULE_MEDIA_KINDS, Spread, ThreeTwoOne, spread};
 pub use model::answer::{WishAnswer, WishFailure};
+pub use model::attributes::{
+    Arrangement, DeviceGroup, MediaKind, Membership, PlaceAttributes, group_size_fits,
+};
 pub use model::command::{Candidate, Command, Decision, Incoming, MergeInput, PlaceChange};
 pub use model::defaults;
 pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
@@ -101,7 +105,7 @@ pub use model::governance::certificate::{
 };
 pub use model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};
 pub use model::governance::limits::{APPROVERS_MAX, PLACES_MAX};
-pub use model::governance::media::{DeclaredMedia, MediaKind, PlaceMedia};
+pub use model::governance::media::{DeclaredMedia, PlaceMedia};
 pub use model::governance::object::{ObjectGovernance, ViewState};
 pub use model::governance::policy::{
     COPY_WISHES_MAX, CopiesWanted, LeavePlace, PlacementRule, PlacementTarget, Policy,
@@ -118,6 +122,10 @@ pub use model::governance::settings::{
 pub use model::governance::words::{
     CalendarMs, HOLD_NAME_BYTES_MAX, HoldName, PERSON_BYTES_MAX, PersonId, REASON_BYTES_MAX,
     Reason, TextProblem,
+};
+pub use model::label::{
+    Label, LabelChange, LabelProblem, changed_labels, check_change, check_key, check_label,
+    label_value,
 };
 pub use model::object::{CopyRecord, CopyState, ObjectRecord};
 pub use model::outcome::{Answer, Failure, Refused, WorkClass};
