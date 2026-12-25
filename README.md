@@ -57,7 +57,12 @@ time in the calling thread: writes by the folder place's create-only recipe with
 layout's manifest and sidecar after the bytes, checks by hash, damaged copies kept aside, holds
 and removals on each place's own clock, the journal as one create-only file per record at every
 place. The index is a cache kept encoded in memory and written to a file on close;
-`rebuild_index` makes it again from the places' journals alone. End-to-end tests on real folders
+`rebuild_index` makes it again from the places' journals alone. When two copies of the history
+disagree, `Engine::open` returns `EngineError::Stopped`; `conflicts` lists every disagreement in
+words with each place's reading side by side, `preview` shows what a choice would do, and
+`resolve` carries a named choice out (keep a reading, keep both corrections, resume as a new
+writer, defer, restore from another place) and records who decided, why and when. The kinds,
+their choices and a worked example are in [docs/conflicts.md](docs/conflicts.md). End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
 ## Measured: engine, rebuild, reflink, aarch64
@@ -71,6 +76,7 @@ memory is the child process's own (`VmHWM`, and `/usr/bin/time -v` for the rebui
 | Index of those 10,000 objects rebuilt from the places' journals | 82 ms; peak 6,164 KiB (`time -v`); same 1,717,063 bytes as the index before |
 | 100,000 invented files (269,704,050 bytes in 4,838 groups) adopted at one place | 1,227 s; peak 28,720 KiB; 701,184 commands, 601,177 wishes, 1,174 journal records, no failures |
 | Index of those 100,000 objects rebuilt from the place's journal, after the index file was deleted | 0.61 s; peak 27,080 KiB (`time -v`; 27,376 KiB by `VmHWM`); the same 14,870,055 bytes as the index before |
+| Index memory against guarantee 10 | The core's heap stays at 1.3 MB for 1,000,000 objects (through an edge that keeps nothing). The engine's index lives in memory, about 270 bytes per object (27,080 KiB peak at 100,000), so about 270 MB at 1,000,000 (extrapolated, not measured): over the 64 MB aim. A paged index is not built |
 | Reflink | On an XFS file system made with `reflink=1` (a loop-mounted image in the container): the probe finds reflink, a clone of 1 MiB succeeds with the same bytes, and changing the clone leaves the original unchanged (`tests/reflink.rs`). Btrfs was not tried for clones |
 | aarch64 | `cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu` passes. Not linked and not run on aarch64: no aarch64 machine was at hand |
 

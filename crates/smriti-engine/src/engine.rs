@@ -20,6 +20,7 @@ use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError};
 
 use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
+use crate::decisions::Decisions;
 use crate::error::EngineError;
 use crate::home::{self, INDEX_FILE};
 use crate::ids::{Sha256Chain, store_place};
@@ -177,13 +178,16 @@ impl Engine {
     /// number, merges every place's journal into the archive, declares what the journal does
     /// not know yet, attaches every place, and carries out what follows.
     pub fn open(config: &EngineConfig, clock: Box<dyn HostClock>) -> Result<Engine, EngineError> {
-        let settings = Settings::check(&config.settings).map_err(EngineError::Settings)?;
         let epoch = home::next_epoch(&config.home)?;
         let spots = config
             .places
             .iter()
             .map(|spec| open_spot(spec, epoch))
             .collect::<Result<Vec<Spot>, EngineError>>()?;
+        let decisions = Decisions::load(&place_list(&spots))?;
+        let mut draft = config.settings.clone();
+        draft.writer = decisions.writer_for(draft.writer);
+        let settings = Settings::check(&draft).map_err(EngineError::Settings)?;
         let now = TimeMs(clock.now_ms());
         let (archive, step) = Archive::open(settings.clone(), Sha256Chain, now, epoch);
         let core = Core {
@@ -205,19 +209,19 @@ impl Engine {
             home: config.home.clone(),
             offers_since_run: 0,
         };
-        engine.start(step)?;
+        engine.start(step, &decisions)?;
         Ok(engine)
     }
 
     /// Merges the journals, declares, attaches, and runs.
-    fn start(&mut self, opening: Step) -> Result<(), EngineError> {
+    fn start(&mut self, opening: Step, decisions: &Decisions) -> Result<(), EngineError> {
         let read = opening
             .wishes
             .iter()
             .find(|wish| matches!(wish.kind, WishKind::ReadJournals))
             .map(|wish| wish.id);
         let _answer = self.core.take(opening)?;
-        self.merge_journals()?;
+        self.merge_journals(decisions)?;
         if let Some(wish) = read {
             let answer = WishAnswer::Done;
             let _answer = self.core.step(&Command::Answer { wish, answer })?;
@@ -232,25 +236,39 @@ impl Engine {
         for place in places {
             self.attach(place)?;
         }
-        self.run_until_idle()
+        self.run_until_idle()?;
+        self.replay(decisions)
+    }
+
+    /// Gives the archive again the corrections a person kept from both readings, once.
+    fn replay(&mut self, decisions: &Decisions) -> Result<(), EngineError> {
+        for decision in decisions.pending_replays() {
+            for correction in &decision.replay {
+                let _answer = self.core.step(&Command::Decide(*correction))?;
+            }
+            self.run_until_idle()?;
+            for spot in &self.spots {
+                crate::decisions::mark_applied(&spot.folder, &decision)?;
+            }
+        }
+        Ok(())
     }
 
     /// Sends every record of every place's journal to the archive, in rounds, then the end.
-    fn merge_journals(&mut self) -> Result<(), EngineError> {
-        let places: Vec<&dyn Place> = self
-            .spots
-            .iter()
-            .map(|spot| as_place(&spot.folder))
-            .collect();
+    fn merge_journals(&mut self, decisions: &Decisions) -> Result<(), EngineError> {
+        let places = place_list(&self.spots);
         let core = &mut self.core;
         let mut failed: Option<EngineError> = None;
-        journal::for_each_round(&places, &mut |round| match core
-            .expect_taken(&Command::Merge(round), "merge")
-        {
-            Ok(()) => ControlFlow::Continue(()),
-            Err(error) => {
-                failed = Some(error);
-                ControlFlow::Break(())
+        journal::for_each_round(&places, &mut |round| {
+            if left_out(decisions, &round) {
+                return ControlFlow::Continue(());
+            }
+            match core.expect_taken(&Command::Merge(round), "merge") {
+                Ok(()) => ControlFlow::Continue(()),
+                Err(error) => {
+                    failed = Some(error);
+                    ControlFlow::Break(())
+                }
             }
         })
         .map_err(EngineError::Journal)?;
@@ -433,6 +451,19 @@ fn is_busy(answer: Answer) -> bool {
         answer,
         Answer::Refused(Refused::QueueFull(_) | Refused::JournalBusy)
     )
+}
+
+/// Every place, seen through the place interface.
+fn place_list(spots: &[Spot]) -> Vec<&dyn Place> {
+    spots.iter().map(|spot| as_place(&spot.folder)).collect()
+}
+
+/// True for a round a person's deferral keeps out of the merge.
+pub(crate) fn left_out(decisions: &Decisions, round: &MergeInput) -> bool {
+    match round {
+        MergeInput::Round { number, writer, .. } => decisions.left_out(number.0, *writer),
+        MergeInput::End => false,
+    }
 }
 
 /// A folder place seen through the place interface.
