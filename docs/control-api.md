@@ -33,8 +33,12 @@ talks to.
 - **Paths**: absolute, in the daemon machine's own form. An offered file must lie under one of
   the daemon's configured offer roots, a fetch destination under one of its fetch roots
   (`403 path_not_allowed` otherwise). Paths with `..` components are refused (`400 path_invalid`).
-- **Labels**: an object of string keys to string values; keys `[a-z0-9_.-]{1,64}`, values at
-  most 1,024 bytes, at most 64 labels.
+- **Labels**: an object of string keys to string values, opaque to Smriti; keys 1 to 64 bytes
+  of `a-z0-9._-` starting with a letter or a digit, values 1 to 256 bytes without control
+  characters, at most 32 labels per object (the engine's `Label` rules).
+- **Protection** of an object, ordered: `protected` (valid copies at least the target),
+  `below_target` (two valid copies or more), `at_risk` (one or none, with a copy last seen
+  intact), `lost` (no copy last seen intact). The engine's `Protection`.
 - **Person**: a string of 1 to 128 bytes naming who acts, as the host knows them (an account
   id). The daemon records it; it does not check it.
 - **Lists** are always in a stated, deterministic order (given per endpoint). A paged list
@@ -47,8 +51,8 @@ talks to.
 
 ### Commands
 
-`POST /v1/query` is a read: it needs no idempotency key and changes nothing. Every other `POST`
-is a command.
+`POST /v1/query` and `POST /v1/conflicts/preview` are reads: they need no idempotency key and
+change nothing. Every other `POST` is a command.
 
 Every command is a `POST` with a JSON body (`{}` when it has no fields) and a header
 `Idempotency-Key: <key>`, where `<key>` is 1 to 128 characters of `[A-Za-z0-9._:-]`.
@@ -101,7 +105,11 @@ B = built in 1.0.0. R = reserved: answers `501 not_built` in 1.0.0.
 | B | `GET /v1/objects?state=<s>&after=<cursor>&limit=<n>` | `state` optional: `all` (default), `below_target`, `damaged` (at least one damaged or missing copy), `held`, `oldest_check`; `limit` 1..1000 (default 100) | `objects`: object ids; `next`. Order: ascending object id, except `oldest_check`: by the oldest `checked_ms` among the object's live copies, oldest first (never checked first), then object id |
 | R | `GET /v1/objects?label=<key>:<value>` | combined with `state` | feature `query_labels` |
 | R | `POST /v1/query` with `labels` or `where` | `labels`: labels every object must carry; `where`: reserved expression | as above; feature `query_labels` |
-| R | `POST /v1/query/at_risk` | `domain` (a site, device or volume node number), `after`, `limit` | `objects` (count), `bytes`, `ids` (paged, ascending), `next`: the objects that would fall below target if that node failed. Feature `at_risk` |
+| R | `POST /v1/query/at_risk` | `domain` (a site, device, volume, or disk of a group: a node number), `after`, `limit` | `objects` (count), `bytes`, `rows` (paged, ascending object id: `{object, bytes, valid_now, valid_after}`), `next`: the objects left with no valid copy if that node failed. Feature `at_risk` (the engine's `lost_if`, `LossRow`); an unknown node is `404 unknown_domain` |
+| R | `GET /v1/status/by_label?key=<key>` | | `rows`: `{value, protection, objects, bytes}`, by value (no value, as null, first) then protection. Feature `labels` (the engine's `status_by_label`, `LabelRow`); more than 4,096 groups is `409 too_many_groups` |
+| R | `POST /v1/query/below_target` | optional `label` (`{key, value}`), `after`, `limit` | `rows` (ascending object id: `{object, bytes, valid, protection}`), `next`. Feature `labels` (the engine's `below_target`, `BelowRow`) |
+| R | `GET /v1/query/oldest_check?key=<key>` | | `rows`: `{value, object, place, at_ms}`, one per value. Feature `labels` (the engine's `oldest_check_by_label`, `OldestRow`) |
+| R | `POST /v1/labels/set` | `object`, `set` (labels), `unset` (keys), `person`, `reason` | `object`, `labels` (now, sorted by key). Feature `labels` (the engine's `relabel`); a change past the limits is `400 bad_request` with `details.field` |
 
 **`counts` of a copy** is the archive's own rule (guarantee 4), so a host never derives it: the
 copy is verified, its check is younger than its place's `check_age_days`, its place is declared
@@ -109,12 +117,15 @@ in the tree of what fails together, and it is the first such copy (lowest place 
 at the counting level (`device` by default). Two copies on one device: one counts.
 `valid_copies` is the number of copies whose `counts` is true.
 
-**`protection` in status** (the 3-2-1 picture), each an object `{objects, bytes}`:
-`meeting_target` (valid copies >= target), `below_target`, `offline_copy` (at least one counted
-copy at an offline place), `media_kinds_2` (counted copies on at least two media kinds),
-`all_three` (meeting target and offline copy and two media kinds). `target` is the archive's
-copies target. In 1.0.0 `media_kinds_2` and `all_three` are null (media kinds come with feature
-`media`); the others are built.
+**`protection` in status**: `target` (the archive's copies target), and, each an object
+`{objects, bytes}`: `meeting_target` (valid copies >= target), `below_target`, `offline_copy`
+(at least one counted copy at an offline place); and `three_two_one`, the engine's
+`ThreeTwoOneTotals`: `objects`, `bytes`, `three_copies` (objects with at least three valid
+copies), `two_media` (on at least two kinds of medium), `one_away` (a copy offline or at
+another site), `all_three`, `all_three_bytes`. `three_two_one` is null until feature `media`.
+
+With feature `labels`, a query record also carries `labels` (sorted by key) and `protection`;
+until then both are absent.
 
 ### 3.2 Taking objects in
 
@@ -133,9 +144,11 @@ journaled. In 1.0.0 labels are checked and recorded in the event `object.offered
 
 | | Method and path | Request | Result |
 |---|---|---|---|
-| B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `disk`, `ssd`, `tape`, `optical`, `removable`, `object_store`, `other`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
+| B | `GET /v1/places` | | `places`, sorted by place id: `place`, `attached`, `site`, `device`, `device_group` (null until feature `media`), `volume` (node numbers), `media_kind` (null until feature `media`; then `unknown`, `spinning_disk`, `solid_state`, `tape`, `optical_disc`, `object_store`, `removable_disk`), `offline` (removal from it is never automatic), `check_age_days`, `last_full_check_ms` (or null), `can_hold`, `read_only`, `used_bytes`, `free_bytes`, `total_bytes` (null until feature `telemetry`) |
 | B | `POST /v1/places/attach` | `place` | `place`, `attached: true` |
 | B | `POST /v1/places/detach` | `place` | `place`, `attached: false`. Its copies are away, never missing. |
+| R | `POST /v1/places/describe` | `place`, `media_kind`, `offline` (bool) | `place`, `changed` (false when the same as before). Feature `media` (the engine's `describe_place`) |
+| R | `POST /v1/devices/group` | `group` (a node number), `disks` (device node numbers), `arrangement` (`striped` \| `mirrored` \| `parity` \| `spanned`) | `group`, `changed`. Feature `media` (the engine's `group_devices`); a group counts as one device |
 | R | `POST /v1/volumes/attach` | `path` (a mount point) | `place`, `recognized` (bool: the volume carries a place id this archive knows), `attached`. Feature `volumes` |
 | R | `POST /v1/volumes/detach` | `place` | `place`, `attached: false`, `safe_to_unplug` (bool) |
 | R | `POST /v1/places/add` | `kind` (`folder` \| `s3` \| `http`), `settings`, `domain` | `place`. Features `places_s3`, `places_http` |
@@ -241,7 +254,7 @@ is final, and a final job never runs again. To try again, queue a new job.
 | R | `GET /v1/health` | | the health gate: `ok` and reasons. Feature `health_gate` |
 | R | `GET /v1/telemetry` | | counters and timings, text. Feature `telemetry` |
 
-### 3.7 Conflicts (R in 1.0.0, feature `conflicts`)
+### 3.7 Conflicts (B, feature `conflicts`)
 
 When the journals of the places disagree, the archive stops for a person (guarantee 7). The
 daemon lists the disagreements, previews a choice, and carries it out. The kinds, choices and
@@ -251,11 +264,11 @@ rules are the engine's own (`ConflictKind`, `Choice` in `smriti-engine`, explain
 **Not a conflict**: an older disk's shorter journal (a prefix: the newest wins and the daemon
 brings it up to date), and a record present at some places and not others.
 
-| Method and path | Request | Result |
-|---|---|---|
-| `GET /v1/conflicts` | | `conflicts`: every open or deferred conflict, sorted by (`number`, `writer`) |
-| `POST /v1/conflicts/preview` | `conflict`, `choice` | the preview (below); writes nothing; no idempotency key needed |
-| `POST /v1/conflicts/resolve` | `conflict`, `choice`, `person` (required), `reason` | the resolution (below) |
+| | Method and path | Request | Result |
+|---|---|---|---|
+| B | `GET /v1/conflicts` | | `conflicts`: every open or deferred conflict, sorted by (`number`, `writer`) |
+| B | `POST /v1/conflicts/preview` | `conflict`, `choice` | the preview (below); writes nothing; no idempotency key needed |
+| B | `POST /v1/conflicts/resolve` | `conflict`, `choice`, `person` (required: who decides), `reason` (required: why, in their words) | the resolution (below) |
 
 **A conflict**:
 
@@ -315,9 +328,14 @@ with a reading that adds other facts), `no_sound_reading` (409: the chosen place
 reading; `details.sound_at`), `restore_source_unfit` (409: the folder has no sound reading of
 the record, or is not a place), `already_resolved` (409: resolved before with another choice).
 
-In 1.0.0 a merge that stops keeps the daemon from opening the archive; it then answers every
-command with `409 stopped_for_person` and `details.stop` (`kind`, `number`, `writer`), and the
-conflicts are resolved with the engine's own tools until feature `conflicts` is built.
+A merge that stops keeps the daemon from opening the archive: `GET /v1/status` answers
+`state: "stopped"`, and every command that needs the archive answers `409 stopped_for_person`
+with `details.stop` (`kind`, `number`, `writer`). Conflicts can be listed, previewed and
+resolved all the same; a resolution that changed something makes the daemon open the archive
+again at once (status then `running`, or `stopped` at the next conflict). The decision is
+recorded at every place with its person, reason and the daemon's clock (`at_ms`), and the
+event `conflict.resolved` is written. Conflicts that do not block opening (`damaged_tail`,
+`damaged_reading`) are listed and resolved while the archive runs.
 
 ## 4 Error codes
 
@@ -340,6 +358,8 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `unknown_place` | 404 | no | The daemon was not opened with this place. | Check the id or the daemon's configuration. |
 | `unknown_job` | 404 | no | No such job. | List jobs. |
 | `unknown_hold` | 404 | no | No open hold has this number. | List holds. |
+| `unknown_domain` | 404 | no | No domain node has this number. | Read `GET /v1/places`. |
+| `too_many_groups` | 409 | no | A grouping query met more than 4,096 groups. | Group by another key. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
@@ -413,7 +433,8 @@ background work carry neither.
 | `job.finished` | B | `job`, `state`, `counts` |
 | `archive.counts` | B | the `counts` of status, written when they change after background work |
 | `copy.verified`, `copy.damaged`, `copy.missing`, `copy.removed` | R | `object`, `place`, `checked_ms` |
-| `conflict.opened`, `conflict.resolved` | R | `conflict`, `kind`, `choice`, `already` |
+| `conflict.resolved` | B | `conflict`, `choice`, `already` |
+| `conflict.opened` | R | `conflict`, `kind` |
 | `volume.recognized`, `volume.unknown` | R | `place` or `path` |
 | `policy.applied` | R | `policy`, `dry_run` |
 | `drill.finished` | R | `job`, `record` |
@@ -426,8 +447,8 @@ background work carry neither.
 | Feature | 1.0.0 |
 |---|---|
 | `status`, `query_ids`, `objects_list`, `offer`, `adopt`, `places_attach`, `holds`, `approvals`, `fetch`, `jobs`, `cancel`, `pause`, `events` | built |
-| `places_list`, `protection`, `holds_list`, `job_progress` | built |
-| `labels`, `media`, `at_risk`, `query_labels`, `conflicts`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
+| `places_list`, `protection`, `holds_list`, `job_progress`, `conflicts` | built |
+| `labels`, `media`, `at_risk`, `query_labels`, `volumes`, `places_s3`, `places_http`, `encryption`, `policy`, `retention`, `due_list`, `approvals_n`, `removal_certificates`, `decision_audit`, `corrections`, `head_anchor`, `views`, `share_lock`, `job_priorities`, `job_windows`, `bandwidth_cap`, `health_gate`, `telemetry`, `drill`, `events_sse`, `grpc` | reserved |
 
 For `adopt`, `progress.total` and `bytes_total` stay null while the tree is walked.
 
