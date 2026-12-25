@@ -60,6 +60,15 @@ place. The index is a cache kept encoded in memory and written to a file on clos
 `rebuild_index` makes it again from the places' journals alone. End-to-end tests on real folders
 are in `crates/smriti-engine/tests/end_to_end.rs`.
 
+## The control API
+
+`smriti-api` is how a host program in another language drives the daemon: HTTP/1.1 and JSON
+on a unix socket (loopback TCP where there is none), a bearer token read from a file the
+operator made, an idempotency key on every command, jobs with per-file results, and an event
+stream a host follows from a stored cursor across restarts of either side. The wire contract,
+with what 1.0.0 builds and what is reserved, is [docs/control-api.md](docs/control-api.md); a
+small Go client is in [docs/control-api-go-client.md](docs/control-api-go-client.md).
+
 ## Measured: engine, rebuild, reflink, aarch64
 
 On the build machine (a 2-CPU build container with 3 GB of memory), release builds. Peak
