@@ -1068,6 +1068,154 @@ fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
     let _removed = fs::remove_dir_all(&small);
 }
 
+/// Polls a job until it is final, for at most a minute.
+fn final_job(work: &Work, job: &Value) -> Value {
+    let number = job["job"].as_u64().unwrap();
+    let started = std::time::Instant::now();
+    loop {
+        let (status, now) = work.call("GET", &format!("/v1/jobs/{number}"), None);
+        assert_eq!(status, 200, "{now}");
+        if !matches!(now["state"].as_str(), Some("queued" | "running")) {
+            return now;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the job never ended: {now}"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+// covers: REQ-ACCEPT-017
+/// s3: every copy of one object damaged by a byte; a recall of it and of a whole object. The
+/// damaged one fails, named, with its reason, and is not retried; the whole one comes back;
+/// nothing is written for the damaged one.
+#[test]
+fn s3_a_recall_with_no_good_copy_fails_named_and_is_not_retried() {
+    let mut work = Work::new("s3", 3);
+    work.start();
+    let kept = offered(&work, 2, 3);
+    work.stop();
+    let (bad, bad_bytes) = &kept[0];
+    for place in ["one", "two", "three"] {
+        let copy = work.copy_on(place, bad_bytes).unwrap();
+        let mut damaged = bad_bytes.clone();
+        damaged[11] ^= 0x01;
+        fs::write(&copy, damaged).unwrap();
+    }
+    work.start();
+    let out = |name: &str| work.root.join("out").join(name).display().to_string();
+    let items = json!({ "items": [
+        { "object": bad, "destination": out("bad.out") },
+        { "object": kept[1].0, "destination": out("good.out") },
+    ] });
+    let (status, job) = work.call("POST", "/v1/fetch", Some(("recall", &items)));
+    assert_eq!(status, 200, "{job}");
+    let done = final_job(&work, &job);
+    assert_eq!(done["items"][0]["object"], json!(bad), "{done}");
+    assert_eq!(done["items"][0]["result"], "failed", "{done}");
+    let reason = done["items"][0]["reason"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    assert!(
+        ["digest_mismatch", "no_reachable_copy"].contains(&reason.as_str()),
+        "named reason: {done}"
+    );
+    assert_eq!(done["items"][1]["result"], "sent", "{done}");
+    assert_eq!(fs::read(out("good.out")).unwrap(), kept[1].1);
+    assert!(
+        !std::path::Path::new(&out("bad.out")).exists(),
+        "nothing written for it"
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    let (_, later) = work.call("GET", &format!("/v1/jobs/{}", job["job"]), None);
+    assert_eq!(
+        later["items"][0]["attempts"], done["items"][0]["attempts"],
+        "not retried"
+    );
+    assert_eq!(later["state"], done["state"]);
+    work.stop();
+}
+
+// covers: REQ-ACCEPT-018
+/// s7: end of retention with custody. The copies on the attached places are authorized for
+/// removal (into the holding area); the copy on the removable volume is never part of it,
+/// whether the volume is taken out and unplugged or back and attached: a copy on an
+/// offline-only place is left (reason `offline_only`) and removed only by a person.
+#[test]
+fn s7_end_of_retention_never_touches_the_copy_on_a_volume() {
+    let mut work = Work::with_volume("s7", 4);
+    work.start();
+    label_vault(&work);
+    let kept = offered(&work, 2, 4);
+    let (object, bytes) = &kept[0];
+    let vault = place_id(3);
+    let retention = json!({ "object": object, "until_ms": 1, "person": "tester" });
+    let (status, answer) = work.call("POST", "/v1/retention/set", Some(("retention", &retention)));
+    assert_eq!(status, 200, "{answer}");
+    let (_, due) = work.call("GET", "/v1/due", None);
+    assert!(
+        due["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["object"] == json!(object)),
+        "{due}"
+    );
+    note(
+        &work,
+        "out",
+        "/v1/volumes/checkout",
+        json!({ "place": vault, "taken_by": "courier", "to": "far site", "person": "tester", "reason": "off-site" }),
+    );
+    let (status, _) = work.call(
+        "POST",
+        "/v1/volumes/detach",
+        Some(("detach", &json!({ "place": vault }))),
+    );
+    assert_eq!(status, 200);
+    let ask =
+        json!({ "object": object, "cause": { "kind": "end_of_retention" }, "approvers": ["anna"] });
+    let (status, authorized) = work.call("POST", "/v1/removals/request", Some(("ask", &ask)));
+    assert_eq!(status, 200, "{authorized}");
+    assert_eq!(
+        authorized["facts"], 1,
+        "the attached copies are authorized: {authorized}"
+    );
+    assert_eq!(authorized["left_out"], json!([]), "{authorized}");
+    let path = work
+        .root
+        .join("volumes")
+        .join("vault")
+        .display()
+        .to_string();
+    let (status, back) = work.call(
+        "POST",
+        "/v1/volumes/attach",
+        Some(("attach", &json!({ "path": path }))),
+    );
+    assert_eq!(status, 200, "{back}");
+    note(
+        &work,
+        "in",
+        "/v1/volumes/checkin",
+        json!({ "place": vault, "returned_by": "courier", "location": "shelf", "condition": "good", "person": "tester", "reason": "back" }),
+    );
+    let (status, again) = work.call("POST", "/v1/removals/request", Some(("ask-again", &ask)));
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(
+        again["left_out"][0]["reason"], "already_authorized",
+        "{again}"
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(
+        work.copy_on_volume(bytes),
+        "the copy on the volume is left for a person"
+    );
+    work.stop();
+}
+
 fn files_sized(root: &std::path::Path, size: u64) -> usize {
     let mut count = 0;
     let mut folders = vec![root.to_path_buf()];
