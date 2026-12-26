@@ -137,11 +137,12 @@ fn a_journal_record_every_place_refuses_waits_a_growing_pause_and_goes_on_once_o
             "sent again at once"
         );
     }
-    // The pause grows with each failure, bounded: the time between rounds of appends never
-    // shrinks and never passes a minute. The host steps at each deadline the archive names.
+    // The pause doubles with each failed round of appends (four places refused in each: a round
+    // counts once), from 1 s, bounded by a minute: 1, 2, 4, 8, 16, 32, 60, 60 s. The host steps
+    // at each deadline the archive names (the 50 steps above moved the clock a few ms past
+    // the first pause's start).
     let mut last_round_at = bench.now;
-    let mut last_gap = 0;
-    for round in 0..4 {
+    for round in 0..8_u32 {
         let mut sent_again = 0;
         for _ in 0..200 {
             let due = bench
@@ -160,12 +161,12 @@ fn a_journal_record_every_place_refuses_waits_a_growing_pause_and_goes_on_once_o
             "round {round}: sent again once its pause ended"
         );
         let gap = bench.now - last_round_at;
+        let pause = (1_000_u64 << round).min(60_000);
         assert!(
-            gap >= last_gap,
-            "round {round}: the pause shrank ({gap} < {last_gap})"
+            (pause - 50..pause + 500).contains(&gap),
+            "round {round}: a pause of {pause} ms wanted, {gap} ms between the rounds"
         );
-        assert!(gap <= 61_000, "round {round}: the pause is bounded ({gap})");
-        (last_gap, last_round_at) = (gap, bench.now);
+        last_round_at = bench.now;
     }
     // A place attached again ends the pause at once.
     bench.attach(place(1));

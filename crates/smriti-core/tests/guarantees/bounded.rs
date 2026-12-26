@@ -299,3 +299,59 @@ fn a_late_answer_after_the_place_went_away_and_a_refused_request_leave_nothing_b
         "nothing left by the refused request"
     );
 }
+
+// covers: REQ-BOUND-004
+#[test]
+fn a_request_refused_for_a_full_person_queue_while_its_list_has_room_is_kept_nowhere() {
+    let mut bench = Bench::new(&small_settings(1), &five_places());
+    // The person's queue is filled by other person work (approvals of removals), while no copy
+    // check was asked: the request list is empty, with all its room.
+    let mut full = false;
+    for n in 100..200 {
+        let step = bench.step(Command::Decide(Decision::ApproveRemoval {
+            object: object(n),
+            place: place(1),
+        }));
+        if step.answer == Answer::Refused(Refused::QueueFull(WorkClass::Person)) {
+            full = true;
+            break;
+        }
+        assert_eq!(step.answer, Answer::Taken, "approval {n}");
+    }
+    assert!(full, "the person's queue filled");
+    let refused = bench.step(Command::CheckCopy {
+        object: object(50_000),
+        place: place(1),
+    });
+    assert_eq!(
+        refused.answer,
+        Answer::Refused(Refused::QueueFull(WorkClass::Person))
+    );
+    // The queue drains: no check of that copy ever comes.
+    for _ in 0..4_000 {
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        let refused_copy = matches!(
+            wish.kind,
+            WishKind::Check { place: at, object: what } if at == place(1) && what == object(50_000)
+        );
+        assert!(
+            !refused_copy,
+            "a refused request was kept and asked: {wish:?}"
+        );
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+    }
+    // And the list has its full room.
+    assert!(
+        requests_fit(&mut bench, 60_000, 16),
+        "the request list has all its room"
+    );
+}

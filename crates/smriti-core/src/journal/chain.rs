@@ -27,7 +27,7 @@ pub struct Flight {
     pub sent: BTreeMap<WishId, PlaceId>,
     /// Not sent again before this moment, after an append failed (a full place, say).
     pub retry_after: TimeMs,
-    /// Appends of this record that failed, for the back-off.
+    /// Rounds of appends of this record in which a place refused, for the back-off.
     pub failed: u32,
 }
 

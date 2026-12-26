@@ -6,7 +6,7 @@
 use crate::archive::state::{Expect, Owner};
 use crate::archive::stepper::Stepper;
 use crate::base::ids::PlaceId;
-use crate::base::units::{DurationMs, RecordNo, WishId};
+use crate::base::units::{DurationMs, RecordNo, TimeMs, WishId};
 use crate::journal::chain::Flight;
 use crate::model::answer::{WishAnswer, WishFailure};
 use crate::model::event::{EventKind, Stop};
@@ -145,7 +145,7 @@ pub fn send(st: &mut Stepper<'_>) {
 
 /// The first pause before a journal record is sent again after a failed append.
 const RETRY_FIRST_MS: u64 = 1_000;
-/// The pause doubles this many times at most.
+/// The pause doubles this many times at most (once per failed round).
 const RETRY_DOUBLINGS: u32 = 6;
 /// The longest pause before a journal record is sent again.
 const RETRY_MAX_MS: u64 = 60_000;
@@ -188,6 +188,7 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
     match answer {
         WishAnswer::Done => {
             let _new = flight.acks.insert(place);
+            round_ended(flight, st_now);
         }
         WishAnswer::Failed(WishFailure::JournalConflict) => {
             let number = flight.sealed.record.number;
@@ -196,14 +197,15 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
         }
         WishAnswer::Failed(_) => {
             // A place that could not append (full, or failing) is not asked again at once: the
-            // record waits a pause that doubles with each failure, bounded, so an archive whose
-            // every place is full rests instead of turning.
+            // record waits a pause that doubles with each failed round of appends (however many
+            // places refused in it), bounded, so an archive whose every place is full rests
+            // instead of turning.
             let pause = DurationMs(
                 RETRY_FIRST_MS
                     .saturating_mul(2_u64.saturating_pow(flight.failed.min(RETRY_DOUBLINGS))),
             );
             flight.retry_after = st_now.after(pause.min(DurationMs(RETRY_MAX_MS)));
-            flight.failed = flight.failed.saturating_add(1);
+            round_ended(flight, st_now);
         }
         WishAnswer::Published
         | WishAnswer::AlreadyThere
@@ -215,6 +217,14 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
         | WishAnswer::Scanned { .. }
         | WishAnswer::Fetched(_)
         | WishAnswer::Compared { .. } => {}
+    }
+}
+
+/// Once every append of a round is answered, a round in which any place refused counts once
+/// toward the back-off. A pause set in this round lies after now; one from before does not.
+fn round_ended(flight: &mut Flight, now: TimeMs) {
+    if flight.sent.is_empty() && !flight.retry_after.has_come(now) {
+        flight.failed = flight.failed.saturating_add(1);
     }
 }
 
