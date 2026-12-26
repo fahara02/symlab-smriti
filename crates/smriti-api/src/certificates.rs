@@ -36,7 +36,12 @@ fn certificate_json(certificate: &SignedCertificate) -> Value {
     let left: Vec<Value> = body
         .left
         .iter()
-        .map(|copy| json!({ "place": place_text(copy.place), "reason": format!("{:?}", copy.reason) }))
+        .map(|copy| {
+            json!({
+                "place": place_text(copy.place),
+                "reason": format!("{:?}", copy.reason),
+            })
+        })
         .collect();
     let approvers: Vec<&str> = body
         .approvers

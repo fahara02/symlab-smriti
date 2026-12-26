@@ -122,12 +122,22 @@ fn outcome_json(outcome: &GovernOutcome) -> Value {
     let approvals: Vec<Value> = outcome
         .approvals
         .iter()
-        .map(|(object, place)| json!({ "object": object_text(*object), "place": place_text(*place) }))
+        .map(|(object, place)| {
+            json!({
+                "object": object_text(*object),
+                "place": place_text(*place),
+            })
+        })
         .collect();
     let left_out: Vec<Value> = outcome
         .left_out
         .iter()
-        .map(|left| json!({ "object": object_text(left.object), "reason": left_out_name(left.reason) }))
+        .map(|left| {
+            json!({
+                "object": object_text(left.object),
+                "reason": left_out_name(left.reason),
+            })
+        })
         .collect();
     json!({ "facts": outcome.facts, "approvals": approvals, "left_out": left_out })
 }
@@ -219,13 +229,13 @@ impl Worker {
     }
 
     pub(crate) fn get_policy(&mut self) -> Result<Value, ApiError> {
-        let engine = self.engine_for_change()?;
+        let engine = self.engine()?;
         let book = engine.governance();
         let policy = book.policy();
-        Ok(
-            json!({ "policy": { "approvers_min": policy.approvers_min, "rules": policy.rules.len() },
-            "allow_unreachable_override": book.allow_unreachable_override() }),
-        )
+        Ok(json!({
+            "policy": { "approvers_min": policy.approvers_min, "rules": policy.rules.len() },
+            "allow_unreachable_override": book.allow_unreachable_override(),
+        }))
     }
 
     pub(crate) fn request_removal(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {

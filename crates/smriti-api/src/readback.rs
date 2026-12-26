@@ -133,7 +133,13 @@ impl Worker {
             .get(&place_text(place))
             .into_iter()
             .flatten()
-            .map(|(object, seen)| json!({ "object": object, "checked_ms": seen.checked_ms, "result": seen.result }))
+            .map(|(object, seen)| {
+                json!({
+                    "object": object,
+                    "checked_ms": seen.checked_ms,
+                    "result": seen.result,
+                })
+            })
             .collect();
         Ok(json!({ "place": place_text(place), "copies": rows }))
     }

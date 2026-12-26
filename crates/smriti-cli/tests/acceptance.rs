@@ -179,7 +179,9 @@ fn p2_the_original_and_a_derived_object_are_both_kept() {
     assert_eq!(record["derived_from"], json!(first));
     for (object, bytes, name) in [(&first, &original, "a.out"), (&second, &derived, "b.out")] {
         let destination = work.root.join("out").join(name);
-        let items = json!({ "items": [{ "object": object, "destination": destination.display().to_string() }] });
+        let items = json!({
+            "items": [{ "object": object, "destination": destination.display().to_string() }],
+        });
         let key = format!("p2-fetch-{name}");
         let (status, job) = work.call("POST", "/v1/fetch", Some((&key, &items)));
         assert_eq!(status, 200, "{job}");
@@ -231,7 +233,12 @@ fn p3_disks_of_one_striped_device_count_once() {
         assert_eq!(counted, 2, "{record}");
     }
     let (object, bytes) = &kept[0];
-    let approval = json!({ "object": object, "place": place_id(2), "approvers": ["tester"], "reason": "acceptance" });
+    let approval = json!({
+        "object": object,
+        "place": place_id(2),
+        "approvers": ["tester"],
+        "reason": "acceptance",
+    });
     let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
     assert_eq!(status, 200, "{answer}");
     std::thread::sleep(Duration::from_secs(3));
@@ -290,7 +297,9 @@ fn p5_p9_damage_is_found_set_aside_and_repaired_both_ways() {
         assert!(work.copy_on(place, bytes).is_some(), "{place}: whole again");
         work.start();
         let destination = work.root.join("out").join(format!("{place}.out"));
-        let items = json!({ "items": [{ "object": object, "destination": destination.display().to_string() }] });
+        let items = json!({
+            "items": [{ "object": object, "destination": destination.display().to_string() }],
+        });
         let (status, job) = work.call("POST", "/v1/fetch", Some((&format!("p5-{place}"), &items)));
         assert_eq!(status, 200, "{job}");
         wait_file(&destination);
@@ -350,7 +359,13 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
         &work,
         "out",
         "/v1/volumes/checkout",
-        json!({ "place": vault, "taken_by": "courier", "to": "far site", "person": "tester", "reason": "off-site copy" }),
+        json!({
+            "place": vault,
+            "taken_by": "courier",
+            "to": "far site",
+            "person": "tester",
+            "reason": "off-site copy",
+        }),
     );
     assert_eq!(out["checked_in"], false, "{out}");
     let (status, detached) = work.call(
@@ -375,7 +390,12 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
     assert_eq!(row["checked_out"], true, "{row}");
     // A removal of the copy on the unplugged disk is not prepared.
     let (object, bytes) = &kept[0];
-    let approval = json!({ "object": object, "place": vault, "approvers": ["tester"], "reason": "acceptance" });
+    let approval = json!({
+        "object": object,
+        "place": vault,
+        "approvers": ["tester"],
+        "reason": "acceptance",
+    });
     let (status, answer) = work.call(
         "POST",
         "/v1/removals/approve",
@@ -405,7 +425,14 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
         &work,
         "in",
         "/v1/volumes/checkin",
-        json!({ "place": vault, "returned_by": "courier", "location": "shelf 2", "condition": "good", "person": "tester", "reason": "back" }),
+        json!({
+            "place": vault,
+            "returned_by": "courier",
+            "location": "shelf 2",
+            "condition": "good",
+            "person": "tester",
+            "reason": "back",
+        }),
     );
     assert_eq!(custody["checked_in"], true, "{custody}");
     assert_eq!(custody["attached"], true, "{custody}");
@@ -468,7 +495,12 @@ fn p7_a_hard_kill_in_every_kind_of_job_leaves_nothing_half_done() {
     }
     // A removal approved, then a kill at once.
     let (object, bytes) = &kept[0];
-    let approval = json!({ "object": object, "place": place_id(0), "approvers": ["tester"], "reason": "acceptance" });
+    let approval = json!({
+        "object": object,
+        "place": place_id(0),
+        "approvers": ["tester"],
+        "reason": "acceptance",
+    });
     let (status, answer) = work.call(
         "POST",
         "/v1/removals/approve",
@@ -560,10 +592,18 @@ fn kills_during_a_copy_to_a_volume_and_after_an_authorization_lose_nothing() {
         work.wait_copies(object, 4, 120);
     }
     // A removal authorized by two people, then a kill at once.
-    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    let policy = json!({
+        "policy": { "approvers_min": 2, "rules": [] },
+        "person": "tester",
+        "reason": "two people",
+    });
     let (status, _) = work.call("POST", "/v1/policy", Some(("policy", &policy)));
     assert_eq!(status, 200);
-    let ask = json!({ "object": objects[0], "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": ["anna", "bob"] });
+    let ask = json!({
+        "object": objects[0],
+        "cause": { "kind": "leave_place", "place": place_id(0) },
+        "approvers": ["anna", "bob"],
+    });
     let (status, authorized) = work.call("POST", "/v1/removals/request", Some(("ask", &ask)));
     assert_eq!(status, 200, "{authorized}");
     work.kill_hard();
@@ -750,7 +790,12 @@ fn p12_a_removal_waits_for_its_proof() {
         );
         assert_eq!(status, 200);
     }
-    let approval = json!({ "object": object, "place": place_id(0), "approvers": ["tester"], "reason": "acceptance" });
+    let approval = json!({
+        "object": object,
+        "place": place_id(0),
+        "approvers": ["tester"],
+        "reason": "acceptance",
+    });
     let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
     assert_eq!(status, 200, "{answer}");
     std::thread::sleep(Duration::from_secs(3));
@@ -822,8 +867,18 @@ fn p12_each_wrong_removal_is_refused_with_its_own_reason() {
         eprintln!("{key}: {status} {answer}");
         answer
     };
-    let leave_one = |object: &str, approvers: Value| json!({ "object": object, "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": approvers });
-    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    let leave_one = |object: &str, approvers: Value| {
+        json!({
+            "object": object,
+            "cause": { "kind": "leave_place", "place": place_id(0) },
+            "approvers": approvers,
+        })
+    };
+    let policy = json!({
+        "policy": { "approvers_min": 2, "rules": [] },
+        "person": "tester",
+        "reason": "two people",
+    });
     let (status, answer) = work.call("POST", "/v1/policy", Some(("policy", &policy)));
     assert_eq!(status, 200, "{answer}");
     // (c) one approver where two are needed; the same person twice.
@@ -994,7 +1049,11 @@ fn s9_read_only_serves_reads_and_refuses_every_change() {
         ),
         (
             "/v1/removals/request",
-            json!({ "object": kept[0].0, "cause": { "kind": "end_of_retention" }, "approvers": ["anna"] }),
+            json!({
+                "object": kept[0].0,
+                "cause": { "kind": "end_of_retention" },
+                "approvers": ["anna"],
+            }),
         ),
     ];
     for (n, (path, body)) in changes.iter().enumerate() {
@@ -1085,7 +1144,11 @@ fn p12_a_finished_removal_has_a_certificate_that_verifies_alone() {
     label_vault(&work);
     let kept = offered(&work, 1, 4);
     let (object, bytes) = &kept[0];
-    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    let policy = json!({
+        "policy": { "approvers_min": 2, "rules": [] },
+        "person": "tester",
+        "reason": "two people",
+    });
     assert_eq!(
         work.call("POST", "/v1/policy", Some(("policy", &policy))).0,
         200
@@ -1093,7 +1156,11 @@ fn p12_a_finished_removal_has_a_certificate_that_verifies_alone() {
     let wait = json!({ "key": "purge_wait_ms", "value": 0, "person": "tester", "reason": "test" });
     let (status, answer) = work.call("POST", "/v1/policy/setting", Some(("wait", &wait)));
     assert_eq!(status, 200, "{answer}");
-    let ask = json!({ "object": object, "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": ["anna", "bob"] });
+    let ask = json!({
+        "object": object,
+        "cause": { "kind": "leave_place", "place": place_id(0) },
+        "approvers": ["anna", "bob"],
+    });
     let (status, answer) = work.call("POST", "/v1/removals/request", Some(("ask", &ask)));
     assert_eq!(status, 200, "{answer}");
     assert!(answer["facts"].as_u64() >= Some(1), "authorized: {answer}");
@@ -1250,7 +1317,13 @@ fn s7_end_of_retention_never_touches_the_copy_on_a_volume() {
         &work,
         "out",
         "/v1/volumes/checkout",
-        json!({ "place": vault, "taken_by": "courier", "to": "far site", "person": "tester", "reason": "off-site" }),
+        json!({
+            "place": vault,
+            "taken_by": "courier",
+            "to": "far site",
+            "person": "tester",
+            "reason": "off-site",
+        }),
     );
     let (status, _) = work.call(
         "POST",
@@ -1283,7 +1356,14 @@ fn s7_end_of_retention_never_touches_the_copy_on_a_volume() {
         &work,
         "in",
         "/v1/volumes/checkin",
-        json!({ "place": vault, "returned_by": "courier", "location": "shelf", "condition": "good", "person": "tester", "reason": "back" }),
+        json!({
+            "place": vault,
+            "returned_by": "courier",
+            "location": "shelf",
+            "condition": "good",
+            "person": "tester",
+            "reason": "back",
+        }),
     );
     let (status, again) = work.call("POST", "/v1/removals/request", Some(("ask-again", &ask)));
     assert_eq!(status, 200, "{again}");
