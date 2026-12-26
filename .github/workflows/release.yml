@@ -23,6 +23,9 @@ env:
     smriti-layout
     smriti-engine
     smriti-sync
+    smriti-control
+    smriti-api
+    smriti-views
     smriti-cli
 
 jobs:
