@@ -1012,6 +1012,80 @@ fn s9_read_only_serves_reads_and_refuses_every_change() {
     work.stop();
 }
 
+// covers: REQ-ACCEPT-016
+/// P13 (room): place two lies on a small file system (the container's 64 MiB /dev/shm) and
+/// fills during intake. Intake routes around the full place and never stops: every offer gets
+/// its receipt, every object keeps whole copies on the other places, the daemon keeps
+/// answering. The slowest receipt is reported.
+#[test]
+fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
+    let shm = std::path::Path::new("/dev/shm");
+    if !shm.is_dir() {
+        eprintln!("P13 skipped: no /dev/shm here");
+        return;
+    }
+    let mut work = Work::new("p13", 3);
+    let small = shm.join(format!("smriti-p13-{}", std::process::id()));
+    let _ignored = fs::remove_dir_all(&small);
+    let text = fs::read_to_string(&work.config).unwrap().replace(
+        "root = \"places/two\"",
+        &format!("root = \"{}\"", small.display()),
+    );
+    fs::write(&work.config, text).unwrap();
+    work.start();
+    let objects = env_number("SMRITI_ACCEPT_FULL_OBJECTS", 90);
+    let mut kept = Vec::new();
+    let mut slowest = Duration::ZERO;
+    for n in 0..objects {
+        let bytes = invented_bytes(9_000 + n, 1_048_576);
+        let path = work.invented(&format!("big-{n}.bin"), &bytes);
+        let started = std::time::Instant::now();
+        let object = work
+            .offer(&path, &format!("big-{n}"))
+            .unwrap_or_else(|| panic!("offer {n} got no receipt"));
+        slowest = slowest.max(started.elapsed());
+        fs::remove_file(&path).unwrap();
+        kept.push((object, bytes));
+    }
+    eprintln!("P13: {objects} offers of 1 MiB, slowest receipt {slowest:?}");
+    let whole_on_small = files_sized(&small, 1_048_576);
+    eprintln!("P13: {whole_on_small} whole copies of {objects} fit on the small place");
+    assert!(
+        whole_on_small < objects as usize,
+        "the small place really filled"
+    );
+    for (object, bytes) in &kept {
+        let record = work.wait_copies(object, 2, 120);
+        assert_eq!(record["found"], true, "{object} lost");
+        assert!(
+            work.copy_on("one", bytes).is_some() && work.copy_on("three", bytes).is_some(),
+            "{object} whole elsewhere"
+        );
+    }
+    let (status, _) = work.call("GET", "/v1/status", None);
+    assert_eq!(status, 200, "the daemon keeps answering");
+    work.stop();
+    let _removed = fs::remove_dir_all(&small);
+}
+
+fn files_sized(root: &std::path::Path, size: u64) -> usize {
+    let mut count = 0;
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else if entry.metadata().is_ok_and(|meta| meta.len() == size) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 fn wait_file(path: &std::path::Path) {
     let started = std::time::Instant::now();
     while !path.exists() {
