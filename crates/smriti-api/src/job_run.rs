@@ -362,10 +362,13 @@ impl Worker {
             let Some(engine) = self.engine.as_ref() else {
                 break;
             };
-            outcome = (
-                fetch_one(engine, &self.attached, object, destination),
-                attempt,
-            );
+            let (fetched, damaged) = fetch_one(engine, &self.attached, object, destination);
+            outcome = (fetched, attempt);
+            // A copy that did not hash to its name is checked by the archive itself: recorded
+            // damaged, set aside and repaired from a good copy.
+            for place in damaged {
+                let _checked = self.with_engine(|engine| engine.request_check(place));
+            }
             if !matches!(outcome.0, Fetched::Failed(_)) {
                 break;
             }

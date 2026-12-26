@@ -4,7 +4,7 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use smriti_core::{DomainLevel, TimeMs};
+use smriti_core::{DomainLevel, ObjectRecord, TimeMs};
 use smriti_engine::Engine;
 
 use crate::error::{ApiError, Code};
@@ -281,7 +281,11 @@ impl Worker {
                 .record(id)
                 .map_err(|_| ApiError::new(Code::Internal, "index"))?
             {
-                Some(record) => record_json(&record, &rule, holds.count_on(&text)),
+                Some(record) => with_waiting(
+                    &record,
+                    engine,
+                    record_json(&record, &rule, holds.count_on(&text)),
+                ),
                 None => json!({ "object": text, "found": false }),
             };
             records.push(value);
@@ -311,4 +315,15 @@ pub fn known_record(
         .record(object)
         .map_err(|error| ApiError::new(Code::Internal, error.to_string()))?
         .ok_or_else(|| ApiError::new(Code::UnknownObject, "the archive has no such object"))
+}
+
+/// A record with why its approved removal waits, as the archive last said (null when none).
+fn with_waiting(record: &ObjectRecord, engine: &Engine, mut value: Value) -> Value {
+    let waiting = (!record.approvals.is_empty())
+        .then(|| engine.report().removal_waiting.get(&record.object).copied())
+        .flatten();
+    if let Some(fields) = value.as_object_mut() {
+        let _none = fields.insert("removal_waiting".to_owned(), json!(waiting));
+    }
+    value
 }

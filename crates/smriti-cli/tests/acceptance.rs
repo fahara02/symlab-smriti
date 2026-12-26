@@ -241,7 +241,13 @@ fn p3_disks_of_one_striped_device_count_once() {
     });
     let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
     assert_eq!(status, 200, "{answer}");
-    std::thread::sleep(Duration::from_secs(3));
+    // The approval call returns once the archive ran until idle: the removal's own state.
+    assert_waiting(
+        &work,
+        object,
+        &place_id(2),
+        "too few checked copies on other devices",
+    );
     assert!(
         work.copy_on("three", bytes).is_some(),
         "no removal with witnesses on one device only"
@@ -295,6 +301,10 @@ fn p5_p9_damage_is_found_set_aside_and_repaired_both_ways() {
         let checked = work.smriti(&["--json", "check", "--all"]);
         assert_eq!(exit_code(&checked), 0, "repaired in the same check");
         assert!(work.copy_on(place, bytes).is_some(), "{place}: whole again");
+        assert!(
+            aside_files(&work, place).contains(&damaged),
+            "{place}: the damaged copy was set aside, kept, not overwritten"
+        );
         work.start();
         let destination = work.root.join("out").join(format!("{place}.out"));
         let items = json!({
@@ -401,10 +411,17 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
         "/v1/removals/approve",
         Some(("approve-away", &approval)),
     );
-    // Refused outright for a place kept offline (typed), or taken and left waiting.
-    let refused = status == 409 && answer["error"]["details"]["reason"] == "offline_only";
-    assert!(refused || status == 200, "{answer}");
-    std::thread::sleep(Duration::from_secs(2));
+    // Under 1.0, refused outright for a place kept offline, typed; no approval is recorded.
+    assert_eq!(status, 409, "{answer}");
+    assert_eq!(
+        answer["error"]["details"]["reason"], "offline_only",
+        "{answer}"
+    );
+    assert_eq!(
+        work.record(object)["approvals"],
+        json!([]),
+        "nothing approved"
+    );
     assert!(
         work.copy_on_volume(bytes),
         "nothing removed while the disk is unplugged"
@@ -449,13 +466,70 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
     );
     work.stop();
     age_past_scan_pause();
-    let _check = work.smriti(&["check", "--all"]);
+    // The volume is not attached when the program opens alone: its copies are away, not
+    // missing, so the check can only find those objects below target. Nothing else is wrong.
+    let checked = work.smriti(&["--json", "check", "--all"]);
+    let census = stdout_json(&checked)["census"].clone();
+    assert_eq!(census["copies"]["damaged"], 0, "{census}");
+    assert_eq!(census["copies"]["missing"], 0, "{census}");
+    let expected = if census["below_target"] == 0 { 0 } else { 4 };
+    assert_eq!(
+        exit_code(&checked),
+        expected,
+        "the exit code tells the census: {census}"
+    );
+    assert!(
+        census["below_target"].as_u64() <= Some(kept.len() as u64),
+        "{census}"
+    );
     for (object, bytes) in &kept[1..] {
         assert!(
             work.copy_on("one", bytes).is_some(),
             "{object} whole on the wiped place again"
         );
     }
+}
+
+// covers: REQ-ACCEPT-020
+/// P9 (a fetch meets damage): two of three copies have a flipped byte that no check has seen
+/// yet. A fetch reads past them and gives the whole bytes; the copies it found damaged are
+/// checked by the archive itself: set aside (their damaged bytes kept) and written again.
+#[test]
+fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_aside() {
+    let mut work = Work::new("p9", 3);
+    work.start();
+    let kept = offered(&work, 1, 3);
+    work.stop();
+    let (object, bytes) = &kept[0];
+    let mut damaged = bytes.clone();
+    damaged[bytes.len() / 3] ^= 0x04;
+    for place in ["one", "two"] {
+        fs::write(work.copy_on(place, bytes).unwrap(), &damaged).unwrap();
+    }
+    work.start();
+    let destination = work.root.join("out").join("p9.out").display().to_string();
+    let items = json!({ "items": [{ "object": object, "destination": destination }] });
+    let (status, job) = work.call("POST", "/v1/fetch", Some(("p9", &items)));
+    assert_eq!(status, 200, "{job}");
+    let done = final_job(&work, &job);
+    assert_eq!(done["items"][0]["result"], "sent", "{done}");
+    assert_eq!(
+        &fs::read(&destination).unwrap(),
+        bytes,
+        "whole bytes, never the damaged ones"
+    );
+    let started = std::time::Instant::now();
+    for place in ["one", "two"] {
+        while !aside_files(&work, place).contains(&damaged) || work.copy_on(place, bytes).is_none()
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "{place}: the damage the fetch met was never set aside and repaired"
+            );
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+    work.stop();
 }
 
 // covers: REQ-ACCEPT-007
@@ -469,23 +543,48 @@ fn p7_a_hard_kill_in_every_kind_of_job_leaves_nothing_half_done() {
     let mut work = Work::new("p7", 3);
     work.start();
     let kept = offered(&work, 12, 3);
-    // A fetch of every object, killed while it runs.
-    let items: Vec<Value> = kept
-        .iter()
-        .enumerate()
-        .map(|(n, (object, _))| {
-            let destination = work.root.join("out").join(format!("f{n}.out"));
-            json!({ "object": object, "destination": destination.display().to_string() })
+    // Large objects for the fetch, so a kill can fall while it runs.
+    let large: Vec<(String, Vec<u8>)> = (0..12)
+        .map(|n| {
+            let bytes = invented_bytes(7_000 + n, 2 * 1_048_576);
+            let path = work.invented(&format!("large-{n}.bin"), &bytes);
+            let object = work.offer(&path, &format!("large-{n}")).expect("a receipt");
+            work.wait_copies(&object, 3, 120);
+            (object, bytes)
         })
         .collect();
-    let body = json!({ "items": items });
-    let (status, job) = work.call("POST", "/v1/fetch", Some(("p7-fetch", &body)));
-    assert_eq!(status, 200, "{job}");
-    std::thread::sleep(Duration::from_millis(rng.below(30)));
-    work.kill_hard();
-    work.start();
-    for (n, (_, bytes)) in kept.iter().enumerate() {
-        let destination = work.root.join("out").join(format!("f{n}.out"));
+    // A fetch of every object, killed while it runs: a round in which the job had already
+    // ended before the kill proves nothing and is repeated, never counted.
+    let mut killed_mid_job = None;
+    for round in 0..20 {
+        let items: Vec<Value> = large
+            .iter()
+            .enumerate()
+            .map(|(n, (object, _))| {
+                let destination = work.root.join("out").join(format!("r{round}-f{n}.out"));
+                json!({ "object": object, "destination": destination.display().to_string() })
+            })
+            .collect();
+        let body = json!({ "items": items });
+        let (status, job) = work.call(
+            "POST",
+            "/v1/fetch",
+            Some((&format!("p7-fetch-{round}"), &body)),
+        );
+        assert_eq!(status, 200, "{job}");
+        std::thread::sleep(Duration::from_millis(rng.below(15)));
+        let (_, now) = work.call("GET", &format!("/v1/jobs/{}", job["job"]), None);
+        let unfinished = matches!(now["state"].as_str(), Some("queued" | "running"));
+        work.kill_hard();
+        work.start();
+        if unfinished {
+            killed_mid_job = Some(round);
+            break;
+        }
+    }
+    let round = killed_mid_job.expect("a kill landed while the fetch job ran");
+    for (n, (_, bytes)) in large.iter().enumerate() {
+        let destination = work.root.join("out").join(format!("r{round}-f{n}.out"));
         wait_file(&destination);
         assert_eq!(
             &fs::read(&destination).unwrap(),
@@ -510,6 +609,26 @@ fn p7_a_hard_kill_in_every_kind_of_job_leaves_nothing_half_done() {
     std::thread::sleep(Duration::from_millis(rng.below(50)));
     work.kill_hard();
     assert!(work.copy_on("two", bytes).is_some() && work.copy_on("three", bytes).is_some());
+    work.start();
+    let record = work.record(object);
+    let at_one = record["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|copy| copy["place"] == json!(place_id(0)))
+        .map(|copy| copy["state"].clone());
+    let waiting = record["approvals"] == json!([place_id(0)]);
+    let done = at_one == Some(json!("removed"));
+    assert!(
+        waiting || done,
+        "the removal is done or still waiting after the kill: {record}"
+    );
+    assert_eq!(
+        done,
+        work.copy_on("one", bytes).is_none(),
+        "the ledger says what the place holds"
+    );
+    work.stop();
     // A check with repairs, killed while it runs, then run again.
     age_past_scan_pause();
     for (_, bytes) in &kept[1..5] {
@@ -562,20 +681,37 @@ fn kills_during_a_copy_to_a_volume_and_after_an_authorization_lose_nothing() {
     let mut work = Work::with_volume("kills", 4);
     work.start();
     label_vault(&work);
-    let files: Vec<(std::path::PathBuf, Vec<u8>)> = (0..24)
-        .map(|n| {
-            let bytes = invented_bytes(5_000 + n, 32_768 + n as usize * 1_024);
-            (work.invented(&format!("k-{n}.bin"), &bytes), bytes)
-        })
-        .collect();
+    // Copies stream to the volume and the other places after each receipt. A round counts only
+    // when the kill fell while some object still lacked a copy; otherwise it is repeated.
+    let mut files: Vec<(std::path::PathBuf, Vec<u8>)> = Vec::new();
     let mut objects = Vec::new();
-    for (n, (path, _)) in files.iter().enumerate() {
-        objects.push(work.offer(path, &format!("k-{n}")).expect("a receipt"));
+    let mut streaming = false;
+    for round in 0..20_u64 {
+        let first = files.len() as u64;
+        for n in first..first + 24 {
+            let bytes = invented_bytes(5_000 + n, 262_144 + n as usize * 1_024);
+            let path = work.invented(&format!("k-{n}.bin"), &bytes);
+            objects.push(
+                work.offer(&path, &format!("k-{round}-{n}"))
+                    .expect("a receipt"),
+            );
+            files.push((path, bytes));
+        }
+        std::thread::sleep(Duration::from_millis(rng.below(20)));
+        let body = json!({ "objects": objects[first as usize..] });
+        let (_, now) = work.call("POST", "/v1/query", Some(("", &body)));
+        streaming = now["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|record| record["valid_copies"].as_u64() < Some(4));
+        work.kill_hard();
+        work.start();
+        if streaming {
+            break;
+        }
     }
-    // Copies are streaming to the volume and the other places: kill.
-    std::thread::sleep(Duration::from_millis(rng.below(60)));
-    work.kill_hard();
-    work.start();
+    assert!(streaming, "a kill landed while copies were still streaming");
     let path = work
         .root
         .join("volumes")
@@ -798,7 +934,12 @@ fn p12_a_removal_waits_for_its_proof() {
     });
     let (status, answer) = work.call("POST", "/v1/removals/approve", Some(("approve", &approval)));
     assert_eq!(status, 200, "{answer}");
-    std::thread::sleep(Duration::from_secs(3));
+    assert_waiting(
+        &work,
+        object,
+        &place_id(0),
+        "too few checked copies on other devices",
+    );
     assert!(
         work.copy_on("one", bytes).is_some(),
         "no removal without checked copies elsewhere"
@@ -836,6 +977,47 @@ fn label_vault(work: &Work) {
     let (status, labelled) = work.call("POST", "/v1/volumes/label", Some(("label", &label)));
     assert_eq!(status, 200, "{labelled}");
     assert_eq!(labelled["attached"], true, "{labelled}");
+}
+
+/// The approved removal of `object` at `place` waits, for `reason`, and its copy there stays.
+fn assert_waiting(work: &Work, object: &str, place: &str, reason: &str) {
+    let record = work.record(object);
+    assert_eq!(
+        record["approvals"],
+        json!([place]),
+        "the approval waits: {record}"
+    );
+    assert_eq!(record["removal_waiting"], reason, "its reason: {record}");
+    let copy = record["copies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|copy| copy["place"] == json!(place))
+        .cloned();
+    assert_eq!(
+        copy.map(|copy| copy["state"].clone()),
+        Some(json!("verified")),
+        "{record}"
+    );
+}
+
+/// The files in place `name`'s aside folder.
+fn aside_files(work: &Work, name: &str) -> Vec<Vec<u8>> {
+    let mut found = Vec::new();
+    let mut folders = vec![work.root.join("places").join(name).join("aside")];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else if let Ok(bytes) = fs::read(entry.path()) {
+                found.push(bytes);
+            }
+        }
+    }
+    found
 }
 
 /// Posts a custody change and returns the volume's custody.
@@ -1077,12 +1259,16 @@ fn s9_read_only_serves_reads_and_refuses_every_change() {
 /// its receipt, every object keeps whole copies on the other places, the daemon keeps
 /// answering. The slowest receipt is reported.
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "needs /dev/shm, the small tmpfs of Linux"
+)]
 fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
     let shm = std::path::Path::new("/dev/shm");
-    if !shm.is_dir() {
-        eprintln!("P13 skipped: no /dev/shm here");
-        return;
-    }
+    assert!(
+        shm.is_dir(),
+        "P13 needs /dev/shm; it never passes without its small place"
+    );
     let mut work = Work::new("p13", 3);
     let small = shm.join(format!("smriti-p13-{}", std::process::id()));
     let _ignored = fs::remove_dir_all(&small);
@@ -1113,9 +1299,36 @@ fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
         whole_on_small < objects as usize,
         "the small place really filled"
     );
+    // No partial file is left on the full place: no temporary file, and every file of a
+    // content's size range is whole.
+    for path in small_files(&small) {
+        let name = path.display().to_string();
+        assert!(
+            !name.ends_with(".tmp"),
+            "a temporary file left on the full place: {name}"
+        );
+        let size = fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+        assert!(
+            size < 8_192 || size == 1_048_576,
+            "a partial file on the full place: {name} ({size} bytes)"
+        );
+    }
+    let place_two = place_id(1);
     for (object, bytes) in &kept {
         let record = work.wait_copies(object, 2, 120);
         assert_eq!(record["found"], true, "{object} lost");
+        let whole_there = small_files(&small)
+            .iter()
+            .any(|path| fs::read(path).is_ok_and(|read| &read == bytes));
+        let counted_there = record["copies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|copy| copy["place"] == json!(place_two) && copy["counts"] == true);
+        assert!(
+            whole_there || !counted_there,
+            "{object}: a copy counted on the full place without its whole file: {record}"
+        );
         assert!(
             work.copy_on("one", bytes).is_some() && work.copy_on("three", bytes).is_some(),
             "{object} whole elsewhere"
@@ -1377,6 +1590,24 @@ fn s7_end_of_retention_never_touches_the_copy_on_a_volume() {
         "the copy on the volume is left for a person"
     );
     work.stop();
+}
+
+fn small_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let mut folders = vec![root.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+            } else {
+                found.push(entry.path());
+            }
+        }
+    }
+    found
 }
 
 fn files_sized(root: &std::path::Path, size: u64) -> usize {

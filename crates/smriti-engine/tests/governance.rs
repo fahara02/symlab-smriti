@@ -674,6 +674,7 @@ fn a_witness_damaged_during_the_hold_refuses_the_purge() {
         .unwrap();
     let outcome = engine.govern(&[leave(first)], TODAY).unwrap();
     assert!(outcome.left_out.is_empty(), "{:?}", outcome.left_out);
+    // Every witness is damaged during the wait; only the copy being left is whole.
     for n in [2, 3, 4] {
         fs::write(
             content_path(&work.join(format!("place-{n}")), first),
@@ -685,23 +686,71 @@ fn a_witness_damaged_during_the_hold_refuses_the_purge() {
     engine
         .govern(&[GovernanceCommand::PurgeDue], later)
         .unwrap();
-    // The core checks the witnesses afresh at the removal: damaged, they refuse it. The copy at
-    // place 1 goes only once the witnesses were repaired and found intact again.
-    let removed = state(&engine, first, 1) == Some(CopyState::Removed);
-    if removed {
-        for n in [2, 3, 4] {
-            assert!(
-                super_copy_present(&engine, first, n),
-                "witness {n} not intact"
-            );
-        }
-    } else {
-        assert!(super_copy_present(&engine, first, 1));
-    }
-    let waiting = engine.report().recent_failures.iter().any(|failure| {
-        matches!(failure, smriti_core::Failure::RemovalWaiting { object, .. } if *object == first)
-    });
-    assert!(waiting || removed);
+    // The purge stops at its witnesses' fresh check: the witnesses it checked are recorded
+    // damaged, the copy at place 1 is not removed, and the removal waits, saying why. (The
+    // damaged witnesses are repaired once the removal's own holds on them have run out.)
+    let damaged = [2, 3, 4]
+        .iter()
+        .filter(|n| matches!(state(&engine, first, **n), Some(CopyState::Damaged { .. })))
+        .count();
+    assert!(
+        damaged >= 2,
+        "the witnesses checked afresh were found damaged: {damaged}"
+    );
+    assert!(matches!(
+        state(&engine, first, 1),
+        Some(CopyState::Verified { .. })
+    ));
+    assert!(
+        super_copy_present(&engine, first, 1),
+        "the copy at place 1 stays"
+    );
+    assert_eq!(
+        engine.report().removal_waiting.get(&first).copied(),
+        Some("too few checked copies on other devices")
+    );
+    fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-GOV-025
+#[test]
+fn a_hold_set_during_the_wait_stops_the_purge() {
+    let work = fresh_folder("holding-hold");
+    let config = four_places(&work);
+    let (mut engine, objects) = engine_with(&work, &config);
+    let first = objects[0];
+    engine
+        .govern(&[set_policy(1, Vec::new()), wait(30)], TODAY)
+        .unwrap();
+    let outcome = engine.govern(&[leave(first)], TODAY).unwrap();
+    assert!(outcome.left_out.is_empty(), "{:?}", outcome.left_out);
+    let set = GovernanceCommand::SetHold {
+        name: hold("review"),
+        scope: HoldScope::Object(first),
+        by: person("keeper-b"),
+        reason: why("a question came in"),
+    };
+    engine.govern(&[set], TODAY).unwrap();
+    let later = CalendarMs(TODAY.0 + 31 * DAY);
+    let purged = engine
+        .govern(&[GovernanceCommand::PurgeDue], later)
+        .unwrap();
+    assert!(purged.approvals.is_empty(), "nothing removed under a hold");
+    assert_eq!(
+        purged
+            .left_out
+            .iter()
+            .find(|left| left.object == first)
+            .map(|left| left.reason),
+        Some(LeftOutReason::Held),
+        "{:?}",
+        purged.left_out
+    );
+    assert!(matches!(
+        state(&engine, first, 1),
+        Some(CopyState::Verified { .. })
+    ));
+    assert!(super_copy_present(&engine, first, 1));
     fs::remove_dir_all(&work).unwrap();
 }
 

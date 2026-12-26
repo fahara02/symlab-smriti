@@ -1,11 +1,15 @@
 //! What the engine saw: counts of events and failures, and the last few failures, so a run of
 //! any length is told in a bounded space.
 
-use smriti_core::{EventKind, Failure, Stop};
+use std::collections::BTreeMap;
+
+use smriti_core::{EventKind, Failure, ObjectId, Stop};
 use smriti_layout::adopted::AdoptSummary;
 
 /// The most failures kept to show.
 const RECENT_FAILURES_MAX: usize = 32;
+/// The most objects whose waiting removal's reason is kept.
+const WAITING_MAX: usize = 4_096;
 
 /// Counts of what happened since the engine opened.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -36,6 +40,8 @@ pub struct Report {
     pub recent_failures: Vec<Failure>,
     /// The stop of the merge, if it stopped for a person.
     pub stop: Option<Stop>,
+    /// Why each object's approved removal waits, as the archive last said; bounded.
+    pub removal_waiting: BTreeMap<ObjectId, &'static str>,
 }
 
 impl Report {
@@ -72,6 +78,14 @@ impl Report {
                 let _oldest = self.recent_failures.remove(0);
             }
             self.recent_failures.push(*failure);
+            if let Failure::RemovalWaiting { object, reason } = failure {
+                if self.removal_waiting.len() >= WAITING_MAX
+                    && !self.removal_waiting.contains_key(object)
+                {
+                    let _oldest = self.removal_waiting.pop_first();
+                }
+                let _earlier = self.removal_waiting.insert(*object, reason);
+            }
         }
     }
 }

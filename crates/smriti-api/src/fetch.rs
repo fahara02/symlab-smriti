@@ -37,25 +37,28 @@ pub fn under_roots(path: &Path, roots: &[PathBuf]) -> bool {
 }
 
 /// Fetches `object` to `destination` from a verified copy at one of the `attached` places.
+/// Fetches `object` from the first verified copy that reads whole; the places whose copy did
+/// not hash to the object come back too, so the caller can have them checked.
 pub fn fetch_one(
     engine: &Engine,
     attached: &[PlaceId],
     object: ObjectId,
     destination: &Path,
-) -> Fetched {
+) -> (Fetched, Vec<PlaceId>) {
     let record = match engine.record(object) {
         Ok(Some(record)) => record,
-        Ok(None) => return Fetched::Refused("unknown_object"),
-        Err(_) => return Fetched::Failed("io"),
+        Ok(None) => return (Fetched::Refused("unknown_object"), Vec::new()),
+        Err(_) => return (Fetched::Failed("io"), Vec::new()),
     };
     if record.withdrawn {
-        return Fetched::Refused("withdrawn");
+        return (Fetched::Refused("withdrawn"), Vec::new());
     }
     if destination.symlink_metadata().is_ok() {
-        return match same_bytes(destination, object) {
+        let answer = match same_bytes(destination, object) {
             Ok(true) => Fetched::Sent(record.size.0),
             Ok(false) | Err(_) => Fetched::Refused("destination_exists"),
         };
+        return (answer, Vec::new());
     }
     let mut sources: Vec<PlaceId> = record
         .copies
@@ -66,16 +69,20 @@ pub fn fetch_one(
         .collect();
     sources.sort();
     let mut outcome = Fetched::Failed("no_reachable_copy");
+    let mut damaged = Vec::new();
     for place in sources {
         let Some(folder) = engine.place(place) else {
             continue;
         };
         outcome = copy_from(folder, object, destination);
+        if matches!(outcome, Fetched::Failed("digest_mismatch")) {
+            damaged.push(place);
+        }
         if matches!(outcome, Fetched::Sent(_)) {
             break;
         }
     }
-    outcome
+    (outcome, damaged)
 }
 
 /// True when the file at `path` hashes to `object`.

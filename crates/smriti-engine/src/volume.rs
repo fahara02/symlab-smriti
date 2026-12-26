@@ -306,6 +306,17 @@ impl Engine {
         Ok(recogniser.recognise(path, &settings.folder, (archive, settings.depth))?)
     }
 
+    /// Asks the archive to check every copy at `place` now and runs: what it finds damaged or
+    /// missing is recorded, set aside and repaired by the archive's own work. For a host that
+    /// read a copy and found it was not what its name says (a fetch whose bytes did not hash).
+    ///
+    /// # Errors
+    /// `Refused` when the archive does not take it; any error of a step.
+    pub fn request_check(&mut self, place: PlaceId) -> Result<(), EngineError> {
+        self.ask_archive_check(place)?;
+        self.run_until_idle()
+    }
+
     /// Asks the archive to check every copy at `volume` now: what it finds damaged or missing
     /// is recorded by the archive, not by the engine's own check alone.
     fn ask_archive_check(&mut self, volume: PlaceId) -> Result<(), EngineError> {
