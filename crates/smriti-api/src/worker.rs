@@ -10,7 +10,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use smriti_core::{Answer, PlaceId, Refused, Stop};
+use smriti_core::{Answer, ObjectId, PlaceId, Refused, Stop};
 use smriti_engine::{Engine, EngineError, SystemHostClock};
 
 use crate::config::{ApiConfig, StartError};
@@ -235,6 +235,8 @@ pub struct Worker {
     pub(crate) read_only: bool,
     pub(crate) attached: Vec<PlaceId>,
     inbox: Receiver<Msg>,
+    /// Copies the running job found in doubt, asked to be checked when it ends.
+    pub(crate) copy_doubts: Vec<(ObjectId, PlaceId)>,
     last_counts: Value,
 }
 
@@ -255,6 +257,7 @@ pub fn spawn(shared: Arc<Shared>) -> Result<(Sender<Msg>, JoinHandle<()>), Start
                 read_only,
                 attached: Vec::new(),
                 inbox,
+                copy_doubts: Vec::new(),
                 last_counts: Value::Null,
             };
             let opened = worker.open_engine();

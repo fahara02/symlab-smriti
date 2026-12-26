@@ -491,44 +491,98 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
 }
 
 // covers: REQ-ACCEPT-020
-/// P9 (a fetch meets damage): two of three copies have a flipped byte that no check has seen
-/// yet. A fetch reads past them and gives the whole bytes; the copies it found damaged are
-/// checked by the archive itself: set aside (their damaged bytes kept) and written again.
+/// P9 (a fetch meets damage): of six objects, three have flipped bytes at places one and two,
+/// unchecked. A fetch of all six gives whole bytes; only when the job is final and every file
+/// delivered are the copies it found damaged asked to be checked, each once and nothing else at
+/// the place (the other copies there keep their last check); the archive then sets them aside
+/// with their damaged bytes kept and writes them again.
 #[test]
 fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_aside() {
     let mut work = Work::new("p9", 3);
     work.start();
-    let kept = offered(&work, 1, 3);
+    let kept = offered(&work, 6, 3);
     work.stop();
-    let (object, bytes) = &kept[0];
-    let mut damaged = bytes.clone();
-    damaged[bytes.len() / 3] ^= 0x04;
-    for place in ["one", "two"] {
-        fs::write(work.copy_on(place, bytes).unwrap(), &damaged).unwrap();
+    let mut damaged_bytes = Vec::new();
+    for (_, bytes) in &kept[..3] {
+        let mut damaged = bytes.clone();
+        damaged[bytes.len() / 3] ^= 0x04;
+        for place in ["one", "two"] {
+            fs::write(work.copy_on(place, bytes).unwrap(), &damaged).unwrap();
+        }
+        damaged_bytes.push(damaged);
     }
     work.start();
-    let destination = work.root.join("out").join("p9.out").display().to_string();
-    let items = json!({ "items": [{ "object": object, "destination": destination }] });
-    let (status, job) = work.call("POST", "/v1/fetch", Some(("p9", &items)));
+    let checked_before: Vec<Value> = kept[3..]
+        .iter()
+        .map(|(object, _)| work.record(object)["copies"].clone())
+        .collect();
+    let out = |n: usize| {
+        work.root
+            .join("out")
+            .join(format!("p9-{n}.out"))
+            .display()
+            .to_string()
+    };
+    let items: Vec<Value> = kept
+        .iter()
+        .enumerate()
+        .map(|(n, (object, _))| json!({ "object": object, "destination": out(n) }))
+        .collect();
+    let (status, job) = work.call(
+        "POST",
+        "/v1/fetch",
+        Some(("p9", &json!({ "items": items }))),
+    );
     assert_eq!(status, 200, "{job}");
     let done = final_job(&work, &job);
-    assert_eq!(done["items"][0]["result"], "sent", "{done}");
-    assert_eq!(
-        &fs::read(&destination).unwrap(),
-        bytes,
-        "whole bytes, never the damaged ones"
+    // Every file is delivered, whole, by the time the job is final.
+    for (n, (_, bytes)) in kept.iter().enumerate() {
+        assert_eq!(done["items"][n]["result"], "sent", "{done}");
+        assert_eq!(
+            &fs::read(out(n)).unwrap(),
+            bytes,
+            "whole bytes, never the damaged ones"
+        );
+    }
+    // One check per damaged copy (three objects, two places), each taken by the archive.
+    let checks = done["checks"].as_array().cloned().unwrap_or_default();
+    assert_eq!(checks.len(), 6, "one check per copy in doubt: {done}");
+    assert!(checks.iter().all(|check| check["asked"] == true), "{done}");
+    // The checks were asked after the job ended.
+    let (_, events) = work.call("GET", "/v1/events?after=0&wait_ms=0", None);
+    let seq_of = |kind: &str| {
+        events["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|event| event["kind"] == kind && event["data"]["job"] == job["job"])
+            .and_then(|event| event["seq"].as_u64())
+    };
+    assert!(
+        seq_of("job.finished") < seq_of("job.checks_asked"),
+        "delivered first, checked after"
     );
+    // The archive sets each damaged copy aside and writes it again.
     let started = std::time::Instant::now();
-    for place in ["one", "two"] {
-        while !aside_files(&work, place).contains(&damaged) || work.copy_on(place, bytes).is_none()
-        {
-            assert!(
-                started.elapsed() < Duration::from_secs(60),
-                "{place}: the damage the fetch met was never set aside and repaired"
-            );
-            std::thread::sleep(Duration::from_millis(200));
+    for ((_, bytes), damaged) in kept[..3].iter().zip(&damaged_bytes) {
+        for place in ["one", "two"] {
+            while !aside_files(&work, place).contains(damaged)
+                || work.copy_on(place, bytes).is_none()
+            {
+                assert!(
+                    started.elapsed() < Duration::from_secs(60),
+                    "{place}: the damage the fetch met was never set aside and repaired"
+                );
+                std::thread::sleep(Duration::from_millis(200));
+            }
         }
     }
+    // Nothing else at those places was checked: the whole objects keep their last check.
+    let checked_after: Vec<Value> = kept[3..]
+        .iter()
+        .map(|(object, _)| work.record(object)["copies"].clone())
+        .collect();
+    assert_eq!(checked_after, checked_before, "no full check of the places");
     work.stop();
 }
 

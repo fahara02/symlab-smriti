@@ -154,4 +154,13 @@ pub enum Command {
     /// volume that came back): each copy read before this moment falls due, and the objects
     /// come in as a person's requests, through the scheduler.
     CheckPlace(PlaceId),
+    /// A host read the copy of `object` at `place` and found it was not what its name says, or
+    /// could not read it: that one copy falls due for the archive's own check now, as a
+    /// person's request. Nothing else at the place is checked.
+    CheckCopy {
+        /// The object.
+        object: ObjectId,
+        /// The place.
+        place: PlaceId,
+    },
 }

@@ -12,7 +12,7 @@ use crate::base::ids::{ObjectId, PlaceId};
 use crate::base::units::{DurationMs, TimeMs};
 use crate::ledger::rank::place_check_due;
 use crate::model::answer::WishAnswer;
-use crate::model::outcome::{Answer, Refused};
+use crate::model::outcome::{Answer, Refused, WorkClass};
 use crate::model::wish::{ScanOrder, WishKind};
 use crate::plan::job::{Action, Entry};
 use crate::plan::queue::Slot;
@@ -35,8 +35,58 @@ pub fn check_place(st: &mut Stepper<'_>, place: PlaceId) {
     presence.request_scan.idle_until = now;
 }
 
+/// A host asks for the copy of `object` at `place` to be checked now, after a read of it
+/// failed: that copy falls due and the object comes in as a person's request. Refused when the
+/// place is unknown, or when the person's queue (and so the requests) is full.
+pub fn check_copy(st: &mut Stepper<'_>, object: ObjectId, place: PlaceId) {
+    if !running_or_refuse(st) {
+        return;
+    }
+    if st.state.places.place(place).is_none() {
+        st.answer(Answer::Refused(Refused::UnknownPlace));
+        return;
+    }
+    let (now, turn) = (st.now(), st.state.scheduler.turn());
+    let asked = st
+        .state
+        .copy_requests
+        .iter()
+        .any(|(each, at, _)| *each == object && *at == place);
+    if !asked && st.state.copy_requests.push((object, place, now)).is_err() {
+        st.answer(Answer::Refused(Refused::QueueFull(WorkClass::Person)));
+        return;
+    }
+    if !take_one(st, object, now, turn) {
+        st.state
+            .copy_requests
+            .retain(|(each, at, _)| !(*each == object && *at == place));
+        st.answer(Answer::Refused(Refused::QueueFull(WorkClass::Person)));
+    }
+}
+
+/// A host's request for one copy is answered: it leaves the requests.
+pub fn copy_checked(st: &mut Stepper<'_>, object: ObjectId, place: PlaceId) {
+    st.state
+        .copy_requests
+        .retain(|(each, at, _)| !(*each == object && *at == place));
+}
+
 /// A usable place where a person's request makes the object's copy due.
 pub fn requested_check(st: &Stepper<'_>, entry: &Entry) -> Option<PlaceId> {
+    let object = entry.record.object;
+    let asked = st
+        .state
+        .copy_requests
+        .iter()
+        .filter(|(each, _, _)| *each == object)
+        .map(|(_, place, at)| (*place, *at))
+        .find(|(place, at)| {
+            crate::archive::planner::usable(st, entry, *place)
+                && place_check_due(&entry.record, *place, *at)
+        });
+    if let Some((place, _)) = asked {
+        return Some(place);
+    }
     entry
         .record
         .copies

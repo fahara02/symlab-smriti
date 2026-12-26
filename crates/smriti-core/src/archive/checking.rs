@@ -58,6 +58,7 @@ pub fn on_check(
         }
         return;
     };
+    crate::archive::requests::copy_checked(st, object, place);
     let fact = Fact::Checked {
         object,
         place,

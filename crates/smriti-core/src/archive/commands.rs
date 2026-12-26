@@ -33,6 +33,7 @@ pub fn dispatch(st: &mut Stepper<'_>, command: &Command) {
         Command::Compare { peer } => comparing::start(st, *peer),
         Command::Govern(fact) => governing::record(st, fact),
         Command::CheckPlace(place) => requests::check_place(st, *place),
+        Command::CheckCopy { object, place } => requests::check_copy(st, *object, *place),
     }
 }
 

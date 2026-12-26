@@ -104,6 +104,7 @@ fn new_job(kind: JobKind, items: Vec<Item>, meta: &Meta) -> Job {
         idempotency_key: meta.key.clone(),
         person: meta.person.clone(),
         cancelling: false,
+        checks: Vec::new(),
     }
 }
 
@@ -294,6 +295,7 @@ impl Worker {
         let _saved = jobs.save();
         drop(jobs);
         self.finished_event(number);
+        self.ask_copy_checks(number);
     }
 
     /// Marks the job running; its kind, who queued it, and whether a restart took it up.
@@ -362,13 +364,11 @@ impl Worker {
             let Some(engine) = self.engine.as_ref() else {
                 break;
             };
-            let (fetched, damaged) = fetch_one(engine, &self.attached, object, destination);
+            let (fetched, doubted) = fetch_one(engine, &self.attached, object, destination);
             outcome = (fetched, attempt);
-            // A copy that did not hash to its name is checked by the archive itself: recorded
-            // damaged, set aside and repaired from a good copy.
-            for place in damaged {
-                let _checked = self.with_engine(|engine| engine.request_check(place));
-            }
+            // Copies that could not be read or did not hash to their name are asked to be
+            // checked by the archive once the job's files are delivered (copy_checks.rs).
+            self.note_doubts(object, doubted);
             if !matches!(outcome.0, Fetched::Failed(_)) {
                 break;
             }

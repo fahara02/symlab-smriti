@@ -36,9 +36,9 @@ pub fn under_roots(path: &Path, roots: &[PathBuf]) -> bool {
     roots.iter().any(|root| path.starts_with(root))
 }
 
-/// Fetches `object` to `destination` from a verified copy at one of the `attached` places.
-/// Fetches `object` from the first verified copy that reads whole; the places whose copy did
-/// not hash to the object come back too, so the caller can have them checked.
+/// Fetches `object` to `destination` from the first verified copy at one of the `attached`
+/// places that reads whole. The places whose copy could not be read, or did not hash to the
+/// object, come back too, so the caller can have those copies checked by the archive.
 pub fn fetch_one(
     engine: &Engine,
     attached: &[PlaceId],
@@ -69,20 +69,21 @@ pub fn fetch_one(
         .collect();
     sources.sort();
     let mut outcome = Fetched::Failed("no_reachable_copy");
-    let mut damaged = Vec::new();
+    let mut doubted_places = Vec::new();
     for place in sources {
         let Some(folder) = engine.place(place) else {
             continue;
         };
-        outcome = copy_from(folder, object, destination);
-        if matches!(outcome, Fetched::Failed("digest_mismatch")) {
-            damaged.push(place);
+        let (fetched, doubted) = copy_from(folder, object, destination);
+        outcome = fetched;
+        if doubted {
+            doubted_places.push(place);
         }
         if matches!(outcome, Fetched::Sent(_)) {
             break;
         }
     }
-    (outcome, damaged)
+    (outcome, doubted_places)
 }
 
 /// True when the file at `path` hashes to `object`.
@@ -93,12 +94,15 @@ fn same_bytes(path: &Path, object: ObjectId) -> io::Result<bool> {
 
 /// Copies from one place through a temporary file beside the destination, then links it in
 /// under the destination's name, which fails if a file came there meanwhile.
-fn copy_from(place: &dyn Place, object: ObjectId, destination: &Path) -> Fetched {
+/// True beside the outcome when the copy itself is in doubt: it could not be read (missing or
+/// unreadable), or its bytes did not hash to the object. An error writing the destination is
+/// not the copy's.
+fn copy_from(place: &dyn Place, object: ObjectId, destination: &Path) -> (Fetched, bool) {
     let Ok(key) = native::content_key(&smriti_layout::ObjectId(object.0)) else {
-        return Fetched::Failed("io");
+        return (Fetched::Failed("io"), false);
     };
     let Ok(mut reader) = place.get(&key) else {
-        return Fetched::Failed("io");
+        return (Fetched::Failed("io"), true);
     };
     let mut temporary = destination.as_os_str().to_owned();
     temporary.push(".smriti-part");
@@ -109,12 +113,12 @@ fn copy_from(place: &dyn Place, object: ObjectId, destination: &Path) -> Fetched
     });
     let _cleaned = fs::remove_file(&temporary);
     match outcome {
-        Ok(Some(bytes)) => Fetched::Sent(bytes),
-        Ok(None) => Fetched::Failed("digest_mismatch"),
+        Ok(Some(bytes)) => (Fetched::Sent(bytes), false),
+        Ok(None) => (Fetched::Failed("digest_mismatch"), true),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            Fetched::Refused("destination_exists")
+            (Fetched::Refused("destination_exists"), false)
         }
-        Err(_) => Fetched::Failed("io"),
+        Err(_) => (Fetched::Failed("io"), false),
     }
 }
 

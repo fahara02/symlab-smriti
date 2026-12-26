@@ -93,4 +93,9 @@ impl<T> Bounded<T> {
     pub fn free(&self) -> usize {
         self.capacity.saturating_sub(self.slots.len())
     }
+
+    /// Keeps only the slots `keep` says yes to.
+    pub fn retain(&mut self, keep: impl FnMut(&T) -> bool) {
+        self.slots.retain(keep);
+    }
 }

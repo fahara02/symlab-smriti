@@ -306,15 +306,28 @@ impl Engine {
         Ok(recogniser.recognise(path, &settings.folder, (archive, settings.depth))?)
     }
 
-    /// Asks the archive to check every copy at `place` now and runs: what it finds damaged or
-    /// missing is recorded, set aside and repaired by the archive's own work. For a host that
-    /// read a copy and found it was not what its name says (a fetch whose bytes did not hash).
+    /// Asks the archive to check the one copy of `object` at `place`, for a host that read it
+    /// and found it was not what its name says, or could not read it. Only that copy falls
+    /// due (`Command::CheckCopy`), as a person's request; nothing else at the place is
+    /// checked. It does not run: the archive's own work checks it, records the result (intact,
+    /// damaged or missing), sets a damaged copy aside and repairs it, so the host that asked
+    /// is not held up by the check.
     ///
     /// # Errors
-    /// `Refused` when the archive does not take it; any error of a step.
-    pub fn request_check(&mut self, place: PlaceId) -> Result<(), EngineError> {
-        self.ask_archive_check(place)?;
-        self.run_until_idle()
+    /// `Refused` when the archive does not take it (an unknown place, or the person's queue
+    /// full); any error of the step.
+    pub fn request_copy_check(
+        &mut self,
+        place: PlaceId,
+        object: ObjectId,
+    ) -> Result<(), EngineError> {
+        match self.core.step(&Command::CheckCopy { object, place })? {
+            Answer::Taken | Answer::AlreadyHad => Ok(()),
+            answer @ (Answer::Refused(_) | Answer::Fault(_)) => Err(EngineError::Refused {
+                what: "check copy",
+                answer,
+            }),
+        }
     }
 
     /// Asks the archive to check every copy at `volume` now: what it finds damaged or missing

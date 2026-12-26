@@ -12,6 +12,7 @@ mod certificates;
 mod changes;
 mod config;
 mod conflicts;
+mod copy_checks;
 mod error;
 mod events;
 mod fetch;

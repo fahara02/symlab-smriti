@@ -113,6 +113,20 @@ pub struct AdoptSpec {
     pub labels: Value,
 }
 
+/// A copy a job asked the archive to check.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CopyCheck {
+    /// The object.
+    pub object: String,
+    /// The place of the copy.
+    pub place: String,
+    /// True when the archive took the request.
+    pub asked: bool,
+    /// Why it could not be asked, when it could not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
 /// One job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Job {
@@ -148,6 +162,10 @@ pub struct Job {
     /// A cancel was asked while it ran.
     #[serde(default)]
     pub cancelling: bool,
+    /// Copies the job could not read or found not hashing to their name, each asked to be
+    /// checked by the archive once the job's files were delivered.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<CopyCheck>,
 }
 
 impl Job {

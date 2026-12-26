@@ -168,6 +168,9 @@ pub struct State {
     pub waits: WaitStats,
     /// The comparison with another engine, while one runs.
     pub compare: Option<CompareRun>,
+    /// Copies a host asked to have checked (object, place, asked at), bounded by the person's
+    /// queue; each leaves when its check is answered.
+    pub copy_requests: Bounded<(ObjectId, PlaceId, TimeMs)>,
 }
 
 impl State {
@@ -199,6 +202,7 @@ impl State {
             check_scan: ScanState::default(),
             waits: WaitStats::default(),
             compare: None,
+            copy_requests: Bounded::new(values.queue_slots_max),
         }
     }
 
