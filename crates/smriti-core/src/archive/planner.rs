@@ -62,7 +62,9 @@ pub fn drive(st: &mut Stepper<'_>) {
             decide(st, &mut entry);
         }
         let leaves = entry.finished && entry.action == Action::Idle && entry.pending_facts == 0;
-        if !leaves {
+        if leaves {
+            crate::archive::requests::object_left(st, object);
+        } else {
             st.state.window.insert(object, entry);
         }
     }

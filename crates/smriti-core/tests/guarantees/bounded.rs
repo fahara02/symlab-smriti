@@ -182,3 +182,118 @@ fn the_cores_heap_does_not_grow_with_the_objects_accepted() {
 // Deliberate break: in crates/smriti-core/src/plan/queue.rs, a queue grows: in `push`,
 // "if self.slots.len() >= self.capacity {" becomes "if false {".
 // Result recorded in docs/deliberate-breaks.md.
+
+// covers: REQ-BOUND-004
+#[test]
+fn copy_check_requests_that_no_check_can_answer_end_and_never_fill_the_queue() {
+    // queue_slots_max is 16 here: sixty requests for objects the archive never knew each end
+    // when their object leaves the window, so none is refused for a full queue.
+    let mut bench = Bench::new(&small_settings(1), &five_places());
+    for n in 0..60 {
+        let step = bench.step(Command::CheckCopy {
+            object: object(10_000 + n),
+            place: place(1),
+        });
+        assert_eq!(step.answer, Answer::Taken, "request {n}");
+        bench.settle(50);
+    }
+    // A request for a copy on a place that goes away ends too.
+    bench.step(Command::Accept(incoming(1)));
+    bench.settle(400);
+    for _ in 0..40 {
+        let step = bench.step(Command::CheckCopy {
+            object: object(1),
+            place: place(2),
+        });
+        assert_eq!(step.answer, Answer::Taken);
+        bench.step(Command::Place(PlaceChange::Away { place: place(2) }));
+        bench.settle(50);
+        bench.attach(place(2));
+        bench.settle(50);
+    }
+}
+
+/// Sends `count` requests for objects the archive never knew, without letting any settle;
+/// true when every one was taken: with 16 slots, 16 fit only when nothing stale is left.
+fn requests_fit(bench: &mut Bench, first: u64, count: u64) -> bool {
+    (first..first + count).all(|n| {
+        let step = bench.step(Command::CheckCopy {
+            object: object(n),
+            place: place(1),
+        });
+        step.answer == Answer::Taken
+    })
+}
+
+// covers: REQ-BOUND-004
+#[test]
+fn a_late_answer_after_the_place_went_away_and_a_refused_request_leave_nothing_behind() {
+    let mut bench = Bench::new(&small_settings(1), &five_places());
+    bench.step(Command::Accept(incoming(1)));
+    bench.settle(400);
+    // (a) The check of the copy at place 2 is in flight when place 2 goes away; its answer
+    // comes late.
+    let step = bench.step(Command::CheckCopy {
+        object: object(1),
+        place: place(2),
+    });
+    assert_eq!(step.answer, Answer::Taken);
+    let is_the_check = |kind: &WishKind| {
+        if let WishKind::Check {
+            place: at,
+            object: of,
+        } = kind
+        {
+            *at == place(2) && *of == object(1)
+        } else {
+            false
+        }
+    };
+    let mut in_flight = None;
+    for _ in 0..400 {
+        if let Some(wish) = bench.take(is_the_check) {
+            in_flight = Some(wish);
+            break;
+        }
+        let Some(wish) = bench.pending.first().cloned() else {
+            break;
+        };
+        match bench.good_answer(&wish) {
+            Some(answer) => {
+                bench.answer(&wish, answer);
+            }
+            None => {
+                bench.pending.remove(0);
+            }
+        }
+    }
+    let check = in_flight.expect("the copy's check is asked");
+    bench.step(Command::Place(PlaceChange::Away { place: place(2) }));
+    let late = bench.answer(&check, WishAnswer::Hashed(object(1)));
+    assert!(
+        !matches!(late.answer, Answer::Fault(_)),
+        "{:?}",
+        late.answer
+    );
+    bench.settle(400);
+    assert!(
+        requests_fit(&mut bench, 20_000, 16),
+        "nothing left after the late answer"
+    );
+    bench.settle(400);
+    // (b) A request refused for a full queue leaves nothing: fill, refuse one, settle, fit again.
+    assert!(requests_fit(&mut bench, 30_000, 16));
+    let refused = bench.step(Command::CheckCopy {
+        object: object(30_016),
+        place: place(1),
+    });
+    assert_eq!(
+        refused.answer,
+        Answer::Refused(Refused::QueueFull(WorkClass::Person))
+    );
+    bench.settle(400);
+    assert!(
+        requests_fit(&mut bench, 40_000, 16),
+        "nothing left by the refused request"
+    );
+}

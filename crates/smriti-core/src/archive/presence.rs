@@ -34,6 +34,7 @@ pub fn change(st: &mut Stepper<'_>, change: PlaceChange) {
         PlaceChange::Attached { holder_boot, .. } => attached(st, place, holder_boot),
         PlaceChange::Away { .. } => {
             st.state.presence.entry(place).or_default().attached = false;
+            crate::archive::requests::place_away(st, place);
         }
     }
 }

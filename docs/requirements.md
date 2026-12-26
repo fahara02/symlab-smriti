@@ -82,6 +82,7 @@ the table from requirement to test. Guarantee numbers are those of [guarantees.m
 | REQ-BOUND-001 | Settings are checked against ranges and against each other, every problem reported at once. |
 | REQ-BOUND-002 | The window, the queues, the places and the journal's batch never pass their budgets; a full queue refuses with a typed answer. |
 | REQ-BOUND-003 | The core's memory does not grow with the number of objects accepted. |
+| REQ-BOUND-004 | A host's request to check one copy (`Command::CheckCopy`) is held in a list bounded by the person's queue, and ends when that copy's check is answered, when its object leaves the window (whether or not a check could come: unknown, withdrawn, no copy there, removed, the place away, the check failed), or when its place goes away; so requests no check can answer never fill the list. A request does not survive a restart: the list starts empty, and the routine check finds what a request would have. | `copy_check_requests_that_no_check_can_answer_end_and_never_fill_the_queue`; `a_late_answer_after_the_place_went_away_and_a_refused_request_leave_nothing_behind` |
 
 ## 11 Nothing throws
 | Id | Requirement |

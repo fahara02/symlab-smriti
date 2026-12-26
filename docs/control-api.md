@@ -218,6 +218,8 @@ Job states: `queued` → `running` → one of `done` (every item sent or accepte
 (at least one item refused or failed, at least one done), `failed` (no item done),
 `cancelled`. A job waits in `queued` while the daemon is paused.
 
+A fetch that could not read a copy, or found it not hashing to its name, asks the archive to check that one copy (`Command::CheckCopy`), once per copy and only after the job's files are delivered and the job is final. The job then gains `checks` (`{object, place, asked, refused}`) and the event `job.checks_asked` follows `job.finished`: a host that reads `checks` waits for that event, since `checks` appears after the job is final.
+
 Fetch back writes each object to its destination as a new file (never over an existing one),
 hashing every byte on the way; a file whose hash is not the object id is removed and the item
 fails. Item reasons:

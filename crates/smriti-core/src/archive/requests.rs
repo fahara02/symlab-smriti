@@ -64,6 +64,20 @@ pub fn check_copy(st: &mut Stepper<'_>, object: ObjectId, place: PlaceId) {
     }
 }
 
+/// The object left the window: every request for its copies ends, whether its check came or
+/// could not (the object unknown or withdrawn, no copy there, the copy removed, the place away,
+/// the check failed). The routine check finds what a request could not.
+pub fn object_left(st: &mut Stepper<'_>, object: ObjectId) {
+    st.state
+        .copy_requests
+        .retain(|(each, _, _)| *each != object);
+}
+
+/// The place went away: the requests for its copies end.
+pub fn place_away(st: &mut Stepper<'_>, place: PlaceId) {
+    st.state.copy_requests.retain(|(_, at, _)| *at != place);
+}
+
 /// A host's request for one copy is answered: it leaves the requests.
 pub fn copy_checked(st: &mut Stepper<'_>, object: ObjectId, place: PlaceId) {
     st.state

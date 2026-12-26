@@ -534,7 +534,26 @@ fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_
         Some(("p9", &json!({ "items": items }))),
     );
     assert_eq!(status, 200, "{job}");
-    let done = final_job(&work, &job);
+    let finished = final_job(&work, &job);
+    // `checks` is written after the job is final: wait for its event, then read the job again.
+    let started = std::time::Instant::now();
+    loop {
+        let (_, events) = work.call("GET", "/v1/events?after=0&wait_ms=0", None);
+        let asked =
+            events["events"].as_array().unwrap().iter().any(|event| {
+                event["kind"] == "job.checks_asked" && event["data"]["job"] == job["job"]
+            });
+        if asked {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the checks were never asked"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let (_, done) = work.call("GET", &format!("/v1/jobs/{}", job["job"]), None);
+    assert_eq!(done["finished_ms"], finished["finished_ms"], "{done}");
     // Every file is delivered, whole, by the time the job is final.
     for (n, (_, bytes)) in kept.iter().enumerate() {
         assert_eq!(done["items"][n]["result"], "sent", "{done}");
