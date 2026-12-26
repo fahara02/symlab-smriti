@@ -1068,6 +1068,89 @@ fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
     let _removed = fs::remove_dir_all(&small);
 }
 
+// covers: REQ-ACCEPT-019
+/// P12 (g) to the end: a removal asked by two people is authorized, waits in the holding area
+/// (here no time), is purged with its proof checked again, and its certificate, issued with
+/// the operator's key, verifies with no archive present; a changed byte does not.
+#[test]
+fn p12_a_finished_removal_has_a_certificate_that_verifies_alone() {
+    let mut work = Work::with_volume("cert", 4);
+    let key = work.root.join("certificate.key");
+    fs::write(&key, [7_u8; 32]).unwrap();
+    let text = fs::read_to_string(&work.config)
+        .unwrap()
+        .replace("[api]\n", "[api]\ncertificate_key = \"certificate.key\"\n");
+    fs::write(&work.config, text).unwrap();
+    work.start();
+    label_vault(&work);
+    let kept = offered(&work, 1, 4);
+    let (object, bytes) = &kept[0];
+    let policy = json!({ "policy": { "approvers_min": 2, "rules": [] }, "person": "tester", "reason": "two people" });
+    assert_eq!(
+        work.call("POST", "/v1/policy", Some(("policy", &policy))).0,
+        200
+    );
+    let wait = json!({ "key": "purge_wait_ms", "value": 0, "person": "tester", "reason": "test" });
+    let (status, answer) = work.call("POST", "/v1/policy/setting", Some(("wait", &wait)));
+    assert_eq!(status, 200, "{answer}");
+    let ask = json!({ "object": object, "cause": { "kind": "leave_place", "place": place_id(0) }, "approvers": ["anna", "bob"] });
+    let (status, answer) = work.call("POST", "/v1/removals/request", Some(("ask", &ask)));
+    assert_eq!(status, 200, "{answer}");
+    assert!(answer["facts"].as_u64() >= Some(1), "authorized: {answer}");
+    assert_eq!(answer["left_out"], json!([]), "{answer}");
+    let (status, purged) = work.call(
+        "POST",
+        "/v1/removals/purge_due",
+        Some(("purge", &json!({}))),
+    );
+    assert_eq!(status, 200, "{purged}");
+    let started = std::time::Instant::now();
+    while work.copy_on("one", bytes).is_some() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the purge never removed the copy"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (status, issued) = work.call(
+        "POST",
+        "/v1/certificates/issue",
+        Some(("issue", &json!({ "person": "tester" }))),
+    );
+    assert_eq!(status, 200, "{issued}");
+    let certificate = issued["certificates"][0].clone();
+    assert_eq!(certificate["object"], json!(object), "{issued}");
+    let (_, listed) = work.call("GET", &format!("/v1/certificates?object={object}"), None);
+    assert_eq!(
+        listed["certificates"][0]["bytes"], certificate["bytes"],
+        "{listed}"
+    );
+    work.stop();
+    // Verified with no archive open: the daemon is stopped, a fresh one in another folder.
+    let other = Work::new("verify", 3);
+    let mut other = other;
+    other.start();
+    let verify =
+        json!({ "certificate": certificate["bytes"], "trusted_key": certificate["public_key"] });
+    let (status, valid) = other.call("POST", "/v1/certificates/verify", Some(("verify", &verify)));
+    assert_eq!(status, 200, "{valid}");
+    assert_eq!(valid["valid"], true, "{valid}");
+    let mut changed = certificate["bytes"].as_str().unwrap().to_owned();
+    let last = changed.pop().unwrap();
+    changed.push(if last == '0' { '1' } else { '0' });
+    let tampered = json!({ "certificate": changed });
+    let (status, refused) = other.call(
+        "POST",
+        "/v1/certificates/verify",
+        Some(("tampered", &tampered)),
+    );
+    assert!(
+        (400..500).contains(&status),
+        "a changed byte does not verify: {refused}"
+    );
+    other.stop();
+}
+
 /// Polls a job until it is final, for at most a minute.
 fn final_job(work: &Work, job: &Value) -> Value {
     let number = job["job"].as_u64().unwrap();

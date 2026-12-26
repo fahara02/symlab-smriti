@@ -37,9 +37,6 @@ const RESERVED: &[(&str, &str, &str)] = &[
     ("POST", "/v1/jobs/settings", "job_priorities"),
     ("POST", "/v1/drill", "drill"),
     ("POST", "/v1/retention/apply", "retention"),
-    ("POST", "/v1/certificates/issue", "removal_certificates"),
-    ("GET", "/v1/certificates", "removal_certificates"),
-    ("POST", "/v1/certificates/verify", "removal_certificates"),
     ("POST", "/v1/views", "views"),
     ("POST", "/v1/share-lock", "share_lock"),
     ("GET", "/v1/health", "health_gate"),
@@ -103,6 +100,12 @@ const COMMANDS: &[(&str, MakeCommand)] = &[
     ("/v1/retention/set", |body| {
         Command::Governed(Governed::Retention(body))
     }),
+    ("/v1/certificates/issue", |body| {
+        Command::Governed(Governed::Issue(body))
+    }),
+    ("/v1/policy/setting", |body| {
+        Command::Governed(Governed::Setting(body))
+    }),
     ("/v1/conflicts/resolve", Command::ConflictResolve),
 ];
 
@@ -120,6 +123,7 @@ const READS: &[&str] = &[
     "/v1/policy",
     "/v1/due",
     "/v1/readback",
+    "/v1/certificates",
 ];
 
 /// The answer to one request.
@@ -137,6 +141,9 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
         ("POST", Some((_, make))) => return command_response(shared, sender, request, *make),
         ("PATCH", None) if path == "/v1/config" => {
             return command_response(shared, sender, request, Command::ConfigPatch);
+        }
+        ("POST", None) if path == "/v1/certificates/verify" => {
+            body_object(request).and_then(crate::certificates::verify)
         }
         ("POST", None) if path == "/v1/query" => body_object(request)
             .and_then(|body| call(sender, Command::Query(body), Meta::default())),
@@ -178,6 +185,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
         "/v1/volumes/custody" => custody(sender, request),
         "/v1/due" => due(sender, request),
         "/v1/readback" => readback(sender, request),
+        "/v1/certificates" => certificates(sender, request),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
         "/v1/objects" => {
@@ -205,6 +213,19 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
             None => Err(ApiError::new(Code::NotFound, "no such endpoint")),
         },
     }
+}
+
+/// `GET /v1/certificates?object=`.
+fn certificates(sender: &Sender<Msg>, request: &Request) -> Result<Value, ApiError> {
+    let object = request
+        .query("object")
+        .ok_or_else(|| ApiError::field("object", "required"))?
+        .to_owned();
+    call(
+        sender,
+        Command::Governed(Governed::Certificates(object)),
+        Meta::default(),
+    )
 }
 
 /// `GET /v1/readback?place=`.

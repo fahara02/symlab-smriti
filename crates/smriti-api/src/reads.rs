@@ -52,7 +52,7 @@ const FEATURES: &[(&str, bool)] = &[
     ("retention", true),
     ("due_list", true),
     ("approvals_n", true),
-    ("removal_certificates", false),
+    ("removal_certificates", true),
     ("decision_audit", false),
     ("corrections", true),
     ("head_anchor", false),

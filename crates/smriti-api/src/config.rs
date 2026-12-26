@@ -40,6 +40,9 @@ pub struct ApiConfig {
     /// True to start in read-only mode: reads served, every change refused, no work of the
     /// daemon's own (`POST /v1/read_only` turns it off or on again).
     pub read_only: bool,
+    /// The operator's signing key for removal certificates (32 bytes of seed, as the engine
+    /// reads it), never on a place; none: issuing answers `certificate_key_unfit`.
+    pub certificate_key: Option<PathBuf>,
 }
 
 impl ApiConfig {
@@ -60,6 +63,7 @@ impl ApiConfig {
             events_kept: EVENTS_KEPT_DEFAULT,
             keys_kept: KEYS_KEPT_DEFAULT,
             read_only: false,
+            certificate_key: None,
         }
     }
 

@@ -8,6 +8,7 @@
 //! answers, jobs, holds), opens the engine in a worker thread that alone drives it, binds the
 //! listener and serves until [`Server::stop`].
 
+mod certificates;
 mod changes;
 mod config;
 mod conflicts;

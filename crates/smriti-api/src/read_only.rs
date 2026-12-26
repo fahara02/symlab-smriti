@@ -75,13 +75,15 @@ impl Governed {
     /// True for all but reading the policy and the due list.
     pub(crate) const fn changes(&self) -> bool {
         match self {
-            Governed::PolicyGet | Governed::Due(_) => false,
+            Governed::PolicyGet | Governed::Due(_) | Governed::Certificates(_) => false,
             Governed::PolicySet(_)
             | Governed::AllowUnreachable(_)
             | Governed::Request(_)
             | Governed::Cancel(_)
             | Governed::PurgeDue(_)
-            | Governed::Retention(_) => true,
+            | Governed::Retention(_)
+            | Governed::Issue(_)
+            | Governed::Setting(_) => true,
         }
     }
 }

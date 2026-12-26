@@ -60,6 +60,8 @@ struct ApiSection {
     /// Start in read-only mode.
     #[serde(default)]
     read_only: bool,
+    /// The signing key file for removal certificates.
+    certificate_key: Option<PathBuf>,
 }
 
 /// How the control API is served, its paths read from the file's folder.
@@ -77,6 +79,8 @@ pub struct ApiSettings {
     pub fetch_roots: Vec<PathBuf>,
     /// Start in read-only mode.
     pub read_only: bool,
+    /// The signing key file for removal certificates.
+    pub certificate_key: Option<PathBuf>,
 }
 
 /// The `[adopt]` table.
@@ -227,6 +231,7 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
             offer_roots: join(&section.offer_roots),
             fetch_roots: join(&section.fetch_roots),
             read_only: section.read_only,
+            certificate_key: section.certificate_key.as_ref().map(|path| base.join(path)),
         }
     });
     Ok(Loaded {

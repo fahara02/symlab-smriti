@@ -6,8 +6,8 @@
 use serde::Deserialize;
 use serde_json::{Value, json};
 use smriti_core::{
-    CalendarMs, GovernError, GovernanceCommand, LeftOutReason, PersonId, PersonOverride, Policy,
-    Reason, RemovalAsk, RemovalCause,
+    CalendarMs, GovernError, GovernanceCommand, GovernanceKey, LeftOutReason, PersonId,
+    PersonOverride, Policy, Reason, RemovalAsk, RemovalCause,
 };
 use smriti_engine::{GovernOutcome, GovernanceError};
 
@@ -70,6 +70,14 @@ struct RetentionBody {
     person: String,
     #[serde(default)]
     dry_run: bool,
+}
+
+#[derive(Deserialize)]
+struct SettingBody {
+    key: String,
+    value: u64,
+    person: String,
+    reason: String,
 }
 
 #[derive(Deserialize)]
@@ -140,6 +148,9 @@ impl Worker {
             Governed::PurgeDue(_) => self.purge_due(meta),
             Governed::Retention(body) => self.set_retention(body, meta),
             Governed::Due(today) => self.due(today),
+            Governed::Issue(body) => self.issue_certificates(body, meta),
+            Governed::Setting(body) => self.governance_setting(body, meta),
+            Governed::Certificates(object) => self.certificates_of(&object),
         }
     }
 
@@ -296,6 +307,32 @@ impl Worker {
             })
             .collect();
         Ok(json!({ "rows": rows }))
+    }
+
+    /// `POST /v1/policy/setting`: one governance setting, checked against its limits.
+    pub(crate) fn governance_setting(
+        &mut self,
+        body: Value,
+        meta: &Meta,
+    ) -> Result<Value, ApiError> {
+        let body: SettingBody = parse(body)?;
+        let key = match body.key.as_str() {
+            "holds_max" => GovernanceKey::HoldsMax,
+            "approvers_max" => GovernanceKey::ApproversMax,
+            "rules_max" => GovernanceKey::RulesMax,
+            "picture_copies_min" => GovernanceKey::PictureCopiesMin,
+            "picture_media_min" => GovernanceKey::PictureMediaMin,
+            "picture_off_site_min" => GovernanceKey::PictureOffSiteMin,
+            "purge_wait_ms" => GovernanceKey::PurgeWaitMs,
+            _ => return Err(ApiError::field("key", "not a governance setting")),
+        };
+        let command = GovernanceCommand::SetSetting {
+            key,
+            value: body.value,
+            by: person(&body.person)?,
+            reason: reason(&body.reason)?,
+        };
+        self.govern(&[command], Some("policy.setting"), meta)
     }
 
     pub(crate) fn allow_unreachable(

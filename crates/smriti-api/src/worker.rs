@@ -106,6 +106,12 @@ pub enum Governed {
     Retention(Value),
     /// `GET /v1/due?today_ms=`.
     Due(Option<u64>),
+    /// `POST /v1/certificates/issue`.
+    Issue(Value),
+    /// `POST /v1/policy/setting`.
+    Setting(Value),
+    /// `GET /v1/certificates?object=`.
+    Certificates(String),
 }
 
 /// What a request asks of the worker.

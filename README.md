@@ -49,10 +49,13 @@ Said plainly, so nobody relies on what is not there:
   and in the acceptance suite against the daemon, never on a real archive.
 - **Reflink clone success is proven on XFS only** (a loop-mounted image); Btrfs clones and the
   views built by reflink on a real share have not been tried.
+- **Planned for 1.1:** removal of the copy on a removable volume as part of one authorization
+  (it waits for the volume to be checked in and attached); in 1.0.0 such a copy is left
+  (`offline_only`) for a person to remove.
 - **Not built:** intake from a drop folder, take-back and export (planned for 1.1); the C
   interface (`smriti-ffi`); Reed-Solomon parity on removable disks; and the control API's
   reserved endpoints (labels, at-risk, policy, retention, certificates, views, drill, health,
-  telemetry, the event stream over SSE and others), which answer `not_built` naming their
+  telemetry, the event stream over SSE and others; the policy's placement rules over the API), which answer `not_built` naming their
   feature; `GET /v1/status` lists what is built.
 - **aarch64** is checked (it compiles) but has not been linked or run on such a machine.
 - **Windows:** the tests have not yet run on Windows; CI is the first place they will.
