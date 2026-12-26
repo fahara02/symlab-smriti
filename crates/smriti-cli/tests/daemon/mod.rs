@@ -281,11 +281,17 @@ impl Work {
         }
     }
 
-    /// Offers the file at `path`; the object id when a receipt came.
+    /// Offers the file at `path`; the object id when a receipt came: the archive's outcome
+    /// `accepted` or `already_accepted`, never a mere answer (`not_accepted` is answered too).
     pub fn offer(&self, path: &Path, key: &str) -> Option<String> {
         let body = json!({ "path": path.display().to_string() });
         let (status, answer) = self.try_call("POST", "/v1/offer", Some((key, &body)))?;
-        (status == 200)
+        let receipt = status == 200
+            && matches!(
+                answer["outcome"].as_str(),
+                Some("accepted" | "already_accepted")
+            );
+        receipt
             .then(|| answer["object"].as_str().map(str::to_owned))
             .flatten()
     }

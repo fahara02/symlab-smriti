@@ -25,6 +25,10 @@ pub struct Flight {
     pub acks: BTreeSet<PlaceId>,
     /// Appends in flight, by wish.
     pub sent: BTreeMap<WishId, PlaceId>,
+    /// Not sent again before this moment, after an append failed (a full place, say).
+    pub retry_after: TimeMs,
+    /// Appends of this record that failed, for the back-off.
+    pub failed: u32,
 }
 
 /// The chain of one writer.
@@ -142,6 +146,8 @@ impl Chain {
             needed,
             acks: BTreeSet::new(),
             sent: BTreeMap::new(),
+            retry_after: TimeMs(0),
+            failed: 0,
         });
         self.flight.as_ref()
     }

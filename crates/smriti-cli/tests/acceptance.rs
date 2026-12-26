@@ -26,6 +26,18 @@ use std::time::Duration;
 use daemon::{Rng, Work, call_at, invented_bytes, place_id};
 use serde_json::{Value, json};
 
+/// Removes a folder when dropped, a failing test included, so the next test finds room.
+struct Gone(std::path::PathBuf);
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        let _gone = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The tests that fill the small /dev/shm run one at a time.
+static SHM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn env_number(name: &str, default: u64) -> u64 {
     std::env::var(name)
         .ok()
@@ -98,6 +110,14 @@ fn p1_every_receipt_survives_hard_kills_during_intake() {
                 let key = format!("p1-{round}-{n}");
                 match call_at(&socket, "POST", "/v1/offer", Some((&key, &body))) {
                     Some((200, answer)) => {
+                        // A receipt is the archive's outcome, not the answer alone.
+                        assert!(
+                            matches!(
+                                answer["outcome"].as_str(),
+                                Some("accepted" | "already_accepted")
+                            ),
+                            "offer {n}: {answer}"
+                        );
                         got.push((answer["object"].as_str().unwrap().to_owned(), n));
                         seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                     }
@@ -148,7 +168,11 @@ fn p1_every_receipt_survives_hard_kills_during_intake() {
         "P1: {} receipts over {kills} hard kills, all kept",
         receipts.len()
     );
-    assert!(!receipts.is_empty());
+    assert!(
+        receipts.len() >= 10,
+        "a run that accepted almost nothing proves nothing: {}",
+        receipts.len()
+    );
 }
 
 // covers: REQ-ACCEPT-002
@@ -500,8 +524,14 @@ fn p6_a_volume_is_labelled_carried_away_and_brought_back() {
 fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_aside() {
     let mut work = Work::new("p9", 3);
     work.start();
-    let kept = offered(&work, 6, 3);
+    let kept = offered(&work, 8, 3);
     work.stop();
+    // Objects 6 and 7: at place one, a copy missing, and one that cannot be read (a folder
+    // in its file's place).
+    fs::remove_file(work.copy_on("one", &kept[6].1).unwrap()).unwrap();
+    let unreadable = work.copy_on("one", &kept[7].1).unwrap();
+    fs::remove_file(&unreadable).unwrap();
+    fs::create_dir(&unreadable).unwrap();
     let mut damaged_bytes = Vec::new();
     for (_, bytes) in &kept[..3] {
         let mut damaged = bytes.clone();
@@ -512,7 +542,7 @@ fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_
         damaged_bytes.push(damaged);
     }
     work.start();
-    let checked_before: Vec<Value> = kept[3..]
+    let checked_before: Vec<Value> = kept[3..6]
         .iter()
         .map(|(object, _)| work.record(object)["copies"].clone())
         .collect();
@@ -565,7 +595,11 @@ fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_
     }
     // One check per damaged copy (three objects, two places), each taken by the archive.
     let checks = done["checks"].as_array().cloned().unwrap_or_default();
-    assert_eq!(checks.len(), 6, "one check per copy in doubt: {done}");
+    assert_eq!(
+        checks.len(),
+        8,
+        "one check per copy in doubt (6 damaged, 1 missing, 1 unreadable): {done}"
+    );
     assert!(checks.iter().all(|check| check["asked"] == true), "{done}");
     // The checks were asked after the job ended.
     let (_, events) = work.call("GET", "/v1/events?after=0&wait_ms=0", None);
@@ -596,8 +630,47 @@ fn p9_a_fetch_past_damaged_unchecked_copies_serves_whole_bytes_and_has_them_set_
             }
         }
     }
+    // The missing copy is written again. The unreadable one (a folder where its file should
+    // be) is found by the check and no longer counted, but not written over: the archive never
+    // removes what it did not write; a person clears the folder. It is never served meanwhile,
+    // and the object stays whole at its other places.
+    let (_, missing_bytes) = &kept[6];
+    while work.copy_on("one", missing_bytes).is_none() {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the missing copy was never written again"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    let (object, _) = &kept[7];
+    loop {
+        let record = work.record(object);
+        let at_one = record["copies"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|copy| copy["place"] == json!(place_id(0)))
+            .cloned()
+            .unwrap();
+        if at_one["counts"] == false {
+            assert!(
+                matches!(at_one["state"].as_str(), Some("missing" | "damaged")),
+                "{record}"
+            );
+            assert!(
+                record["valid_copies"].as_u64() >= Some(2),
+                "whole at its other places: {record}"
+            );
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the unreadable copy was never found: {record}"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+    }
     // Nothing else at those places was checked: the whole objects keep their last check.
-    let checked_after: Vec<Value> = kept[3..]
+    let checked_after: Vec<Value> = kept[3..6]
         .iter()
         .map(|(object, _)| work.record(object)["copies"].clone())
         .collect();
@@ -1337,6 +1410,9 @@ fn s9_read_only_serves_reads_and_refuses_every_change() {
     ignore = "needs /dev/shm, the small tmpfs of Linux"
 )]
 fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
+    let _one_at_a_time = SHM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let shm = std::path::Path::new("/dev/shm");
     assert!(
         shm.is_dir(),
@@ -1344,6 +1420,7 @@ fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
     );
     let mut work = Work::new("p13", 3);
     let small = shm.join(format!("smriti-p13-{}", std::process::id()));
+    let _clean = Gone(small.clone());
     let _ignored = fs::remove_dir_all(&small);
     let text = fs::read_to_string(&work.config).unwrap().replace(
         "root = \"places/two\"",
@@ -1366,11 +1443,25 @@ fn p13_a_full_place_is_routed_around_and_nothing_is_lost() {
         kept.push((object, bytes));
     }
     eprintln!("P13: {objects} offers of 1 MiB, slowest receipt {slowest:?}");
+    assert_eq!(
+        kept.len() as u64,
+        objects,
+        "every offer accepted while one place is full"
+    );
     let whole_on_small = files_sized(&small, 1_048_576);
     eprintln!("P13: {whole_on_small} whole copies of {objects} fit on the small place");
+    let size = String::from_utf8_lossy(
+        &std::process::Command::new("df")
+            .args(["-h", "/dev/shm"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .into_owned();
     assert!(
         whole_on_small < objects as usize,
-        "the small place really filled"
+        "the small place really filled: {objects} MiB offered onto /dev/shm, which must be \
+         small (64 MiB): {size}"
     );
     // No partial file is left on the full place: no temporary file, and every file of a
     // content's size range is whole.
@@ -1663,6 +1754,74 @@ fn s7_end_of_retention_never_touches_the_copy_on_a_volume() {
         "the copy on the volume is left for a person"
     );
     work.stop();
+}
+
+// covers: REQ-ACCEPT-021
+/// A full archive says so: with every place on one small file system (the container's 64 MiB
+/// /dev/shm), offers are accepted while there is room and then answered `not_accepted`. Such
+/// an answer is never a receipt, the declined object is kept nowhere, and the daemon goes on
+/// answering.
+#[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "needs /dev/shm, the small tmpfs of Linux"
+)]
+fn a_full_archive_answers_not_accepted_and_never_a_receipt() {
+    let _one_at_a_time = SHM
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let shm = std::path::Path::new("/dev/shm");
+    assert!(shm.is_dir(), "needs /dev/shm");
+    let mut work = Work::new("allfull", 3);
+    let small = shm.join(format!("smriti-all-{}", std::process::id()));
+    let _clean = Gone(small.clone());
+    let _ignored = fs::remove_dir_all(&small);
+    let mut text = fs::read_to_string(&work.config).unwrap();
+    for name in ["one", "two", "three"] {
+        let root = format!("root = \"{}/{name}\"", small.display());
+        text = text.replace(&format!("root = \"places/{name}\""), &root);
+    }
+    fs::write(&work.config, text).unwrap();
+    work.start();
+    let (mut accepted, mut declined) = (0, Vec::new());
+    for n in 0..150 {
+        let bytes = invented_bytes(60_000 + n, 1_048_576);
+        let path = work.invented(&format!("full-{n}.bin"), &bytes);
+        let body = json!({ "path": path.display().to_string() });
+        let (status, answer) = work.call("POST", "/v1/offer", Some((&format!("full-{n}"), &body)));
+        assert_eq!(status, 200, "{answer}");
+        match answer["outcome"].as_str() {
+            Some("accepted") => accepted += 1,
+            Some("not_accepted") => {
+                declined.push((path, answer["object"].as_str().unwrap().to_owned()))
+            }
+            other => panic!("offer {n}: {other:?}"),
+        }
+    }
+    eprintln!(
+        "full archive: {accepted} accepted, {} not accepted",
+        declined.len()
+    );
+    assert!(accepted >= 5, "room was used first: {accepted}");
+    assert!(!declined.is_empty(), "the full archive declines");
+    let (path, object) = &declined[declined.len() - 1];
+    assert_eq!(
+        work.offer(path, "again"),
+        None,
+        "not_accepted is never a receipt"
+    );
+    let record = work.record(object);
+    let counted = record["copies"].as_array().map_or(0, |copies| {
+        copies.iter().filter(|copy| copy["counts"] == true).count()
+    });
+    assert_eq!(counted, 0, "a declined object is kept nowhere: {record}");
+    assert_eq!(
+        work.call("GET", "/v1/status", None).0,
+        200,
+        "the daemon goes on answering"
+    );
+    work.stop();
+    let _removed = fs::remove_dir_all(&small);
 }
 
 fn small_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {

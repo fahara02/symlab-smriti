@@ -100,3 +100,94 @@ fn a_moment_earlier_than_the_last_counts_as_the_last() {
 // Deliberate break: in crates/smriti-core/src/archive/deadlines.rs, `expire` gives up nothing:
 // ".filter(|(_, flight)| flight.deadline.has_come(now))" becomes ".filter(|_| false)".
 // Result recorded in docs/deliberate-breaks.md.
+
+// covers: REQ-WORK-004
+#[test]
+fn a_journal_record_every_place_refuses_waits_a_growing_pause_and_goes_on_once_one_takes_it() {
+    let mut bench = Bench::new(&small_settings(1), &four_places());
+    let is_append = |kind: &WishKind| matches!(kind, WishKind::AppendJournal { .. });
+    // Every other wish answered well; every journal append refused as a full place would.
+    let fails = |bench: &mut Bench| {
+        let mut failed = 0;
+        for _ in 0..400 {
+            let Some(wish) = bench.pending.first().cloned() else {
+                break;
+            };
+            if is_append(&wish.kind) {
+                bench.pending.remove(0);
+                bench.answer(&wish, WishAnswer::Failed(WishFailure::Full));
+                failed += 1;
+            } else if let Some(answer) = bench.good_answer(&wish) {
+                bench.answer(&wish, answer);
+            } else {
+                bench.pending.remove(0);
+            }
+        }
+        failed
+    };
+    // An offered object: its facts are journaled.
+    bench.step(Command::Accept(incoming(1)));
+    let first = fails(&mut bench);
+    assert!(first > 0, "the record was sent to the places");
+    // Every place refused: nothing is sent again at once, however often the archive steps.
+    for _ in 0..50 {
+        bench.tick_at(bench.now);
+        assert!(
+            !bench.pending.iter().any(|wish| is_append(&wish.kind)),
+            "sent again at once"
+        );
+    }
+    // The pause grows with each failure, bounded: the time between rounds of appends never
+    // shrinks and never passes a minute. The host steps at each deadline the archive names.
+    let mut last_round_at = bench.now;
+    let mut last_gap = 0;
+    for round in 0..4 {
+        let mut sent_again = 0;
+        for _ in 0..200 {
+            let due = bench
+                .tick_at(bench.now)
+                .next_deadline
+                .expect("a deadline")
+                .0;
+            bench.tick_at(due.max(bench.now + 1));
+            sent_again = fails(&mut bench);
+            if sent_again > 0 {
+                break;
+            }
+        }
+        assert!(
+            sent_again > 0,
+            "round {round}: sent again once its pause ended"
+        );
+        let gap = bench.now - last_round_at;
+        assert!(
+            gap >= last_gap,
+            "round {round}: the pause shrank ({gap} < {last_gap})"
+        );
+        assert!(gap <= 61_000, "round {round}: the pause is bounded ({gap})");
+        (last_gap, last_round_at) = (gap, bench.now);
+    }
+    // A place attached again ends the pause at once.
+    bench.attach(place(1));
+    bench.tick_at(bench.now);
+    assert!(
+        bench.pending.iter().any(|wish| is_append(&wish.kind)),
+        "sent again at once when a place is attached"
+    );
+    // Once a place takes it, the record commits and the work goes on.
+    for _ in 0..200 {
+        let due = bench
+            .tick_at(bench.now)
+            .next_deadline
+            .expect("a deadline")
+            .0;
+        bench.tick_at(due.max(bench.now + 1));
+        if bench.pending.iter().any(|wish| is_append(&wish.kind)) {
+            break;
+        }
+    }
+    while let Some(wish) = bench.take(is_append) {
+        bench.answer(&wish, WishAnswer::Done);
+    }
+    assert!(bench.has_event(|event| matches!(event, EventKind::Committed { .. })));
+}

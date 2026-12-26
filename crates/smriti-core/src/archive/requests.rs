@@ -52,15 +52,18 @@ pub fn check_copy(st: &mut Stepper<'_>, object: ObjectId, place: PlaceId) {
         .copy_requests
         .iter()
         .any(|(each, at, _)| *each == object && *at == place);
-    if !asked && st.state.copy_requests.push((object, place, now)).is_err() {
+    // Refused before anything is kept: a full list, or a full person's queue.
+    if !asked && st.state.copy_requests.free() == 0 {
         st.answer(Answer::Refused(Refused::QueueFull(WorkClass::Person)));
         return;
     }
     if !take_one(st, object, now, turn) {
-        st.state
-            .copy_requests
-            .retain(|(each, at, _)| !(*each == object && *at == place));
         st.answer(Answer::Refused(Refused::QueueFull(WorkClass::Person)));
+        return;
+    }
+    if !asked {
+        // Room was seen above and nothing took it since.
+        let _kept = st.state.copy_requests.push((object, place, now));
     }
 }
 
@@ -71,11 +74,6 @@ pub fn object_left(st: &mut Stepper<'_>, object: ObjectId) {
     st.state
         .copy_requests
         .retain(|(each, _, _)| *each != object);
-}
-
-/// The place went away: the requests for its copies end.
-pub fn place_away(st: &mut Stepper<'_>, place: PlaceId) {
-    st.state.copy_requests.retain(|(_, at, _)| *at != place);
 }
 
 /// A host's request for one copy is answered: it leaves the requests.

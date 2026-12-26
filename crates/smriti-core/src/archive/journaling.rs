@@ -6,7 +6,7 @@
 use crate::archive::state::{Expect, Owner};
 use crate::archive::stepper::Stepper;
 use crate::base::ids::PlaceId;
-use crate::base::units::{RecordNo, WishId};
+use crate::base::units::{DurationMs, RecordNo, WishId};
 use crate::journal::chain::Flight;
 use crate::model::answer::{WishAnswer, WishFailure};
 use crate::model::event::{EventKind, Stop};
@@ -127,7 +127,8 @@ pub fn send(st: &mut Stepper<'_>) {
         }
         return;
     };
-    if !flight.sent.is_empty() {
+    // Once every earlier append was answered, and not before the back-off after a failure.
+    if !flight.sent.is_empty() || !flight.retry_after.has_come(st.now()) {
         return;
     }
     let missing: Vec<PlaceId> = attached
@@ -141,6 +142,13 @@ pub fn send(st: &mut Stepper<'_>) {
     }
     append_to(st, &missing);
 }
+
+/// The first pause before a journal record is sent again after a failed append.
+const RETRY_FIRST_MS: u64 = 1_000;
+/// The pause doubles this many times at most.
+const RETRY_DOUBLINGS: u32 = 6;
+/// The longest pause before a journal record is sent again.
+const RETRY_MAX_MS: u64 = 60_000;
 
 /// The length of a list as a count.
 fn count(length: usize) -> u64 {
@@ -172,6 +180,7 @@ fn append_to(st: &mut Stepper<'_>, places: &[PlaceId]) {
 
 /// An append was answered.
 pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &WishAnswer) {
+    let st_now = st.now();
     let Some(flight) = st.state.chain.flight_mut() else {
         return;
     };
@@ -185,8 +194,18 @@ pub fn on_append(st: &mut Stepper<'_>, place: PlaceId, wish: WishId, answer: &Wi
             let writer = flight.sealed.record.writer;
             stop(st, Stop::Conflict { number, writer });
         }
-        WishAnswer::Failed(_)
-        | WishAnswer::Published
+        WishAnswer::Failed(_) => {
+            // A place that could not append (full, or failing) is not asked again at once: the
+            // record waits a pause that doubles with each failure, bounded, so an archive whose
+            // every place is full rests instead of turning.
+            let pause = DurationMs(
+                RETRY_FIRST_MS
+                    .saturating_mul(2_u64.saturating_pow(flight.failed.min(RETRY_DOUBLINGS))),
+            );
+            flight.retry_after = st_now.after(pause.min(DurationMs(RETRY_MAX_MS)));
+            flight.failed = flight.failed.saturating_add(1);
+        }
+        WishAnswer::Published
         | WishAnswer::AlreadyThere
         | WishAnswer::Mismatch
         | WishAnswer::Hashed(_)

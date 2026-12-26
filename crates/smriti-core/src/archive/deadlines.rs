@@ -41,8 +41,16 @@ pub fn next(st: &Stepper<'_>) -> Option<TimeMs> {
     } else {
         [None, None]
     };
+    // A journal record waiting out its back-off after a failed append falls due by itself.
+    let append_retry = st
+        .state
+        .chain
+        .flight()
+        .filter(|flight| flight.sent.is_empty() && flight.failed > 0)
+        .map(|flight| flight.retry_after);
     flights
         .chain(scans.into_iter().flatten())
+        .chain(append_retry)
         .chain(ship_retries(st))
         .chain(crate::archive::requests::scans_due(st))
         .min()

@@ -655,3 +655,66 @@ fn the_short_name_help_version_and_completions_behave_as_established_tools_do() 
     assert_eq!(code(&bash), 0);
     assert!(String::from_utf8_lossy(&bash.stdout).contains("smr"));
 }
+
+// covers: REQ-CLI-016
+#[cfg(target_os = "linux")]
+#[test]
+fn an_adopt_onto_full_places_exits_with_problems_names_the_place_and_a_second_run_finishes() {
+    use std::io::Write;
+    let shm = Path::new("/dev/shm");
+    assert!(shm.is_dir(), "needs /dev/shm");
+    let work = fresh_folder("adopt-full");
+    let tree = work.join("tree");
+    invented_tree(&tree, 200);
+    let base = shm.join(format!("smriti-cli-full-{}", std::process::id()));
+    struct Gone(std::path::PathBuf);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _gone = fs::remove_dir_all(&self.0);
+        }
+    }
+    let _clean = Gone(base.clone());
+    let _gone = fs::remove_dir_all(&base);
+    fs::create_dir_all(&base).unwrap();
+    let config = two_places(&work);
+    let text = fs::read_to_string(&config).unwrap();
+    let text = text.replace(
+        "root = \"places/",
+        &format!("root = \"{}/places/", base.display()),
+    );
+    fs::write(&config, text).unwrap();
+    // Both places on one file system with 256 KiB left (the home elsewhere).
+    let filler = base.join("filler");
+    let mut file = fs::File::create(&filler).unwrap();
+    let chunk = vec![0_u8; 65_536];
+    let mut written: u64 = 0;
+    while file.write_all(&chunk).is_ok() {
+        written += 65_536;
+    }
+    drop(file);
+    fs::File::options()
+        .write(true)
+        .open(&filler)
+        .unwrap()
+        .set_len(written.saturating_sub(262_144))
+        .unwrap();
+    let full = smriti(&config, &["adopt", tree.to_str().unwrap()]);
+    assert_ne!(
+        code(&full),
+        0,
+        "an adopt that could not keep everything does not say done"
+    );
+    assert!(
+        stdout(&full).contains("writes given up at place"),
+        "it names the place"
+    );
+    fs::remove_file(&filler).unwrap();
+    let again = smriti(&config, &["adopt", tree.to_str().unwrap()]);
+    assert_eq!(
+        code(&again),
+        0,
+        "a second run after space is freed finishes the rest"
+    );
+    let _gone = fs::remove_dir_all(&base);
+    fs::remove_dir_all(&work).unwrap();
+}

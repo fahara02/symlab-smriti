@@ -63,6 +63,13 @@ pub fn adopt(loaded: &Loaded, tree: &Path) -> Result<u8, CliError> {
         "accepted {}, kept before {}, not accepted {}",
         engine_report.accepted, engine_report.already_accepted, engine_report.not_accepted
     ));
+    for place in given_up_places(&engine_report.recent_failures) {
+        out::line(&format!(
+            "writes given up at place {}: it may be full or failing; \
+             free space and run adopt again",
+            loaded.place_name(place)
+        ));
+    }
     let complete = engine_report.not_accepted == 0 && report.held_back == 0;
     Ok(if complete { EXIT_OK } else { EXIT_PROBLEMS })
 }
@@ -318,4 +325,17 @@ pub fn rebuild(loaded: &Loaded) -> Result<u8, CliError> {
         ));
         Ok(EXIT_DIFFERS)
     }
+}
+
+/// The places where the archive gave writes up, each once, in the order met.
+fn given_up_places(failures: &[smriti_core::Failure]) -> Vec<smriti_core::PlaceId> {
+    let mut places = Vec::new();
+    for failure in failures {
+        if let smriti_core::Failure::WriteGivenUp { place, .. } = failure
+            && !places.contains(place)
+        {
+            places.push(*place);
+        }
+    }
+    places
 }

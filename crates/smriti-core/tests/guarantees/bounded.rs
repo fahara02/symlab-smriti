@@ -161,8 +161,10 @@ fn the_cores_heap_does_not_grow_with_the_objects_accepted() {
         .unwrap_or(20_000);
     let before = LIVE.load(Ordering::Relaxed);
     let live = accept_through_a_stateless_edge(count);
-    let first = live[0];
-    let last = *live.last().unwrap();
+    // Every figure counts from the heap before the run, so the three compare: the live heap
+    // after the first thousand objects and after the last, and the highest it ever was.
+    let first = live[0].saturating_sub(before);
+    let last = live.last().unwrap().saturating_sub(before);
     let peak = PEAK.load(Ordering::Relaxed).saturating_sub(before);
     let budget = {
         let settings = check(&SettingsDraft::new(writer(1)));

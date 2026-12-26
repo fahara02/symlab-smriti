@@ -134,6 +134,8 @@ until then both are absent.
 | B | `POST /v1/offer` | `path`, optional `sha256` (the host's own hash, checked: `422 digest_mismatch`), `labels`, optional `origin` (string), `names` (list of strings), `derived_from` (object id) | `object`, `outcome` (`accepted` \| `already_accepted` \| `not_accepted`), `copies` (as in query), `labels_kept` (bool) |
 | B | `POST /v1/adopt` | `root`, `labels`, `manifest_suffix` (e.g. `.manifest.json`), optional `foreign_digest_method` | a job (section 3.5) of kind `adopt`; its items are the files found |
 
+A `200` answer to an offer is not by itself a receipt: the receipt is `outcome` `accepted` (or `already_accepted`). A full archive answers `200` with `outcome` `not_accepted`, and the object is then kept nowhere.
+
 The daemon reads and hashes the offered file itself; it never writes or moves it. The answer
 comes once the archive has decided: `accepted` means the object's first copy is durable and
 journaled. In 1.0.0 labels are checked and recorded in the event `object.offered`, and

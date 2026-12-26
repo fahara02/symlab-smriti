@@ -166,6 +166,8 @@ impl Worker {
             "committed": report.committed,
             "replayed": report.replayed,
             "failures": report.failures,
+            "steps": report.steps,
+            "wishes": report.wishes,
         })
     }
 

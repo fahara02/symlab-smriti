@@ -56,6 +56,9 @@ fn every_wish_failing_fills_the_failures_and_the_archive_goes_on() {
     }
     assert!(failed > 0);
     assert!(bench.archive.is_running());
+    // A journal record every place refused waits its bounded pause (REQ-WORK-004), at most a
+    // minute: the clock passes it.
+    bench.tick_at(bench.now + 61_000);
     for n in 1..=3 {
         bench.step(Command::Accept(incoming(n)));
     }

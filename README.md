@@ -93,13 +93,13 @@ All numbers from the build machine (2 CPUs, a container), release builds unless 
 |---|---|
 | Simulator, 1,000 seeds (release build, 1,198 s) | 1,715 simulated years, 9,660,196 steps, 10,005 objects accepted, 2,015 removals, 22,292 index rebuilds compared with the live index; every guarantee held at every step; 586 governance facts, 85 objects removed at the end of retention |
 | Faults applied in those seeds | place away 7,142; engine crash 5,311; holder restart 4,872; power cut at a place 3,351; clock jump 2,142; silent corruption 2,053; remove checked against the durable journal 2,041; remove released by a journal answer 1,908; latent sector error 989; file removed by hand 931; old disk restored 817; one kind silently cut short 692; whole place lost 550 |
-| Core heap, 1,000,000 objects through an edge that keeps nothing | 1,317,228 bytes after the first thousand, 1,325,420 after the last; peak 1,325,024 bytes (10 s) |
-| Core tables at most, default settings (`size_of` × sizes, heap per entry at its limits) | 15,762,432 bytes: window 12,812,288; queues 1,179,648; offers 712,704; journal batch 1,044,480; places 7,168; domains 6,144 |
+| Core heap, 1,000,000 objects through an edge that keeps nothing | counted from the heap before the run: 1,773,672 bytes after the first thousand, 1,781,864 after the last, peak 1,786,448 (8.6 s) |
+| Core tables at most, default settings (`size_of` × sizes, heap per entry at its limits) | 16,054,784 bytes: window 13,074,432; queues 1,179,648; offers 712,704; journal batch 1,069,056; places 12,800; domains 6,144 |
 | Deliberate breaks | 16 of 16 caught by their attack files; sync: 10 of 10 |
 
-The design table estimated 2.8 MB for the core's tables. The measured worst case is 15.8 MB,
+The design table estimated 2.8 MB for the core's tables. The measured worst case is 16.1 MB,
 because a window entry is counted with room for 64 copies and four foreign digests; the heap
-actually used in the million-object run was 1.3 MB.
+actually used in the million-object run was 1.8 MB.
 
 ### Sync between two engines (`smriti-sync`)
 

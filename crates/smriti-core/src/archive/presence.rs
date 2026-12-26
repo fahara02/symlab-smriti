@@ -34,7 +34,6 @@ pub fn change(st: &mut Stepper<'_>, change: PlaceChange) {
         PlaceChange::Attached { holder_boot, .. } => attached(st, place, holder_boot),
         PlaceChange::Away { .. } => {
             st.state.presence.entry(place).or_default().attached = false;
-            crate::archive::requests::place_away(st, place);
         }
     }
 }
@@ -47,6 +46,12 @@ fn attached(st: &mut Stepper<'_>, place: PlaceId, holder_boot: u64) {
     presence.boot = Some(holder_boot);
     let clean = !presence.cleaned;
     presence.cleaned = true;
+    // A place attached (again, or new) may take the journal record waiting out its back-off:
+    // the pause ends now.
+    let now = st.now();
+    if let Some(flight) = st.state.chain.flight_mut() {
+        flight.retry_after = now;
+    }
     if before.is_some_and(|boot| boot != holder_boot) {
         st.failure(Failure::HoldUnknown { place });
         holds_unknown(st, place);
