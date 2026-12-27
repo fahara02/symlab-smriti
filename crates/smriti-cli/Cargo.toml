@@ -1,7 +1,7 @@
 [package]
 name = "smriti-cli"
 description = "The smriti program: adopt a tree, add files, check copies, show records, approve removals, rebuild the index, and run as the daemon, from one TOML file naming the home and the places."
-version = "1.0.0"
+version = "1.0.1"
 edition.workspace = true
 rust-version.workspace = true
 license = "MIT"
@@ -21,11 +21,11 @@ name = "smr"
 path = "src/main.rs"
 
 [dependencies]
-smriti-core = { path = "../smriti-core", version = "1.0.0" }
-smriti-store = { path = "../smriti-store", version = "1.0.0" }
-smriti-layout = { path = "../smriti-layout", version = "1.0.0" }
-smriti-engine = { path = "../smriti-engine", version = "1.0.0" }
-smriti-api = { path = "../smriti-api", version = "1.0.0" }
+smriti-core = { path = "../smriti-core", version = "1.0.1" }
+smriti-store = { path = "../smriti-store", version = "1.0.1" }
+smriti-layout = { path = "../smriti-layout", version = "1.0.1" }
+smriti-engine = { path = "../smriti-engine", version = "1.0.1" }
+smriti-api = { path = "../smriti-api", version = "1.0.1" }
 # Reads the configuration file. MIT OR Apache-2.0.
 serde = { version = "1", features = ["derive"] }
 toml = { version = "0.8", default-features = false, features = ["parse"] }

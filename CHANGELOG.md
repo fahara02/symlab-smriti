@@ -2,6 +2,13 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.0.1] - 2026-12-27
+
+The first release on crates.io. The code is 1.0.0's. The 1.0.0 tag was never published: its
+release run stopped because GitHub's runners give /dev/shm several gigabytes, so the acceptance
+tests' small place (64 MiB) never filled. CI and the release now mount /dev/shm at 64 MiB on
+Linux before the tests, so those tests run there as they do in acceptance.
+
 ## [1.0.0] - 2026-12-27
 
 The first release. Nine crates, published together:
@@ -49,4 +56,5 @@ The first release. Nine crates, published together:
 
 See "Not built, not proven in 1.0.0" in the README for what this release does not do.
 
+[1.0.1]: https://github.com/fahara02/symlab-smriti/releases/tag/v1.0.1
 [1.0.0]: https://github.com/fahara02/symlab-smriti/releases/tag/v1.0.0

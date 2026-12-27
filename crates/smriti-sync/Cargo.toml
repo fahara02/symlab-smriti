@@ -11,7 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-smriti-core = { path = "../smriti-core", version = "1.0.0" }
+smriti-core = { path = "../smriti-core", version = "1.0.1" }
 # BLAKE3: the keyed digests that place an element in the coded stream, the frame tags and the
 # piece tree. The reference implementation. CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception.
 blake3 = { version = "=1.8.9", default-features = false }

@@ -11,10 +11,10 @@ keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-smriti-core = { path = "../smriti-core", version = "1.0.0" }
-smriti-engine = { path = "../smriti-engine", version = "1.0.0" }
-smriti-store = { path = "../smriti-store", version = "1.0.0" }
-smriti-layout = { path = "../smriti-layout", version = "1.0.0" }
+smriti-core = { path = "../smriti-core", version = "1.0.1" }
+smriti-engine = { path = "../smriti-engine", version = "1.0.1" }
+smriti-store = { path = "../smriti-store", version = "1.0.1" }
+smriti-layout = { path = "../smriti-layout", version = "1.0.1" }
 # Request and result bodies. MIT OR Apache-2.0.
 serde = { version = "=1.0.228", default-features = false, features = ["std", "derive"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }

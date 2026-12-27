@@ -27,6 +27,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy, every warning an error
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Give the acceptance tests their small /dev/shm (64 MiB, as they document)
+        if: runner.os == 'Linux'
+        run: sudo mount -o remount,size=64M /dev/shm && df -h /dev/shm
       - name: Code standard and tests (release build)
         run: cargo run --release -p xtask -- check
       - name: Same in, same out

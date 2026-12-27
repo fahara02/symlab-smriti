@@ -14,7 +14,7 @@ readme = "README.md"
 publish = true
 
 [dependencies]
-smriti-store = { path = "../smriti-store", version = "1.0.0" }
+smriti-store = { path = "../smriti-store", version = "1.0.1" }
 # Reads the adopted tree's own JSON manifests, which this crate does not define. MIT OR Apache-2.0.
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 
