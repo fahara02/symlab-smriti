@@ -104,22 +104,31 @@ impl LogFile {
     pub fn open(folder: &Path) -> Result<(LogFile, Vec<Numbered>, LogOpened), LogError> {
         fs::create_dir_all(folder).map_err(failed(LogOperation::Open))?;
         let path = folder.join(CONTROL_LOG);
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .append(true)
-            .open(&path)
-            .map_err(failed(LogOperation::Open))?;
+        if !path.exists() {
+            let _made = File::create(&path).map_err(failed(LogOperation::Open))?;
+        }
         let bytes = fs::read(&path).map_err(failed(LogOperation::Read))?;
         let text = String::from_utf8_lossy(&bytes);
         let (records, good, torn) =
             read_records(&text).map_err(|problem| LogError::Control(ControlError::Log(problem)))?;
         if torn {
+            // Cut through a handle of its own with write access: a handle opened to append
+            // may not change the length (Windows refuses it).
             let length = u64::try_from(good).unwrap_or(u64::MAX);
-            file.set_len(length)
+            let cutter = OpenOptions::new()
+                .write(true)
+                .open(&path)
                 .map_err(failed(LogOperation::CutTail))?;
-            file.sync_all().map_err(failed(LogOperation::CutTail))?;
+            cutter
+                .set_len(length)
+                .map_err(failed(LogOperation::CutTail))?;
+            cutter.sync_all().map_err(failed(LogOperation::CutTail))?;
         }
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&path)
+            .map_err(failed(LogOperation::Open))?;
         let opened = LogOpened {
             records: u64::try_from(records.len()).unwrap_or(u64::MAX),
             torn_tail_cut: torn,
