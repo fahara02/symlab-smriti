@@ -54,9 +54,10 @@ Said plainly, so nobody relies on what is not there:
   (`offline_only`) for a person to remove.
 - **Not built:** intake from a drop folder, take-back and export (planned for 1.1); the C
   interface (`smriti-ffi`); Reed-Solomon parity on removable disks; and the control API's
-  reserved endpoints (labels, at-risk, policy, retention, certificates, views, drill, health,
-  telemetry, the event stream over SSE and others; the policy's placement rules over the API), which answer `not_built` naming their
-  feature; `GET /v1/status` lists what is built.
+  reserved endpoints (labels, the at-risk and below-target queries, applying retention, views,
+  drill, health, telemetry, the event stream over SSE and others; the policy's placement rules
+  over the API), which answer `not_built` naming their feature; `GET /v1/status` lists what is
+  built.
 - **aarch64** is checked (it compiles) but has not been linked or run on such a machine.
 - **Windows:** the tests have not yet run on Windows; CI is the first place they will.
 - **One exception to the witness rule, by design:** a removal at the end of an object's
