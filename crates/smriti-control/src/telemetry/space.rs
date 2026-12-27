@@ -2,6 +2,7 @@
 //! reads its file system (statvfs on unix, GetDiskFreeSpaceExW on windows, through `fs4`);
 //! any other place (an object store, a removable volume) brings its own probe.
 
+use std::fs;
 use std::io;
 use std::path::PathBuf;
 
@@ -117,6 +118,9 @@ impl FolderSpace {
 
 impl SpaceProbe for FolderSpace {
     fn space(&self) -> Result<Space, SpaceError> {
+        // A folder that is not there has no space of its own: Windows would answer for its
+        // drive, so the folder is looked at first, on every system alike.
+        let _folder = fs::metadata(&self.folder).map_err(|error| SpaceError::of_io(&error))?;
         let stats = fs4::statvfs(&self.folder).map_err(|error| SpaceError::of_io(&error))?;
         Space {
             total: stats.total_space(),
