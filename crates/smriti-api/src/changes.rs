@@ -184,11 +184,7 @@ impl Worker {
     pub(crate) fn offer(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
         let body: OfferBody = parse(body)?;
         check_labels(&body.labels)?;
-        let mut roots = self.shared.config.offer_roots.clone();
-        roots.push(crate::upload::intake_folder(
-            &self.shared.config.engine.home,
-        ));
-        let path = allowed_path(&body.path, "path", &roots)?;
+        let path = allowed_path(&body.path, "path", &self.offer_roots())?;
         let given = body
             .sha256
             .as_deref()
@@ -226,6 +222,15 @@ impl Worker {
             json!({ "object": object_text(object), "outcome": outcome.name(),
             "copies": record.get("copies").cloned().unwrap_or(Value::Null), "labels_kept": false }),
         )
+    }
+
+    /// Where offered files may lie: the configured roots and the home's intake folder.
+    fn offer_roots(&self) -> Vec<std::path::PathBuf> {
+        let mut roots = self.shared.config.offer_roots.clone();
+        roots.push(crate::upload::intake_folder(
+            &self.shared.config.engine.home,
+        ));
+        roots
     }
 
     /// The record as answered and its valid copies; an object not in the index has none.

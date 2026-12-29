@@ -75,6 +75,19 @@ fn offered_request(
             ApiError::new(Code::Unavailable, format!("the intake folder: {error}"))
         })?;
     }
+    let body = offer_body(request, &path, digest)?;
+    let mut offered = request.clone();
+    offered.path = "/v1/offer".to_owned();
+    offered.body = serde_json::to_vec(&body).unwrap_or_default();
+    Ok((offered, path))
+}
+
+/// The offer's JSON body: the waiting file, its hash, and the labels, names and origin sent.
+fn offer_body(
+    request: &Request,
+    path: &Path,
+    digest: String,
+) -> Result<serde_json::Map<String, Value>, ApiError> {
     let json_header = |name: &str| -> Result<Option<Value>, ApiError> {
         request
             .header(name)
@@ -96,10 +109,7 @@ fn offered_request(
     if let Some(origin) = request.header("smriti-origin") {
         let _origin = body.insert("origin".to_owned(), Value::from(origin));
     }
-    let mut offered = request.clone();
-    offered.path = "/v1/offer".to_owned();
-    offered.body = serde_json::to_vec(&body).unwrap_or_default();
-    Ok((offered, path))
+    Ok(body)
 }
 
 /// Writes a file under a temporary name, syncs it, then renames it into place.
