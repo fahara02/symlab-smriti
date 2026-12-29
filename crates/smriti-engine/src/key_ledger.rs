@@ -16,7 +16,7 @@ use std::path::Path;
 use smriti_core::{PlaceId, fnv1a};
 use smriti_store::{PlaceError, PlaceLocation, SealFault, SealKey, to_hex};
 
-use crate::engine::{Spot, Store};
+use crate::engine::Spot;
 use crate::error::EngineError;
 
 /// The ledger's file in the home folder.
@@ -232,10 +232,7 @@ pub(crate) fn record_sealed(home: &Path, at_ms: u64, spots: &[Spot]) -> Result<(
     let sealed: Vec<KeyEvent> = spots
         .iter()
         .filter_map(|spot| {
-            let Store::Sealed(store) = &spot.store else {
-                return None;
-            };
-            let key = store.key_id();
+            let key = spot.store.seal_key_id()?;
             let place = spot.spec.id;
             Some(KeyEvent::Sealed { key, place })
         })

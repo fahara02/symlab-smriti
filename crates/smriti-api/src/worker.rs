@@ -488,6 +488,7 @@ impl Worker {
             EngineError::VolumeSetting(_) => ApiError::new(Code::ConfigInvalid, message),
             EngineError::Settings(_)
             | EngineError::Place { .. }
+            | EngineError::S3 { .. }
             | EngineError::WrongPlace { .. }
             | EngineError::Layout(_)
             | EngineError::Journal(_)

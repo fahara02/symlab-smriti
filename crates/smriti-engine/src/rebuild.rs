@@ -7,15 +7,16 @@ use std::ops::ControlFlow;
 use smriti_core::{
     Answer, Archive, Command, Epoch, PlaceId, Settings, SettingsDraft, Step, TimeMs,
 };
-use smriti_store::{FolderPlace, FolderSetup, Place};
+use smriti_store::Place;
 
 use crate::config::PlaceSpec;
 use crate::decisions::Decisions;
-use crate::engine::{as_place, left_out};
+use crate::engine::left_out;
 use crate::error::EngineError;
 use crate::ids::Sha256Chain;
 use crate::index::Index;
 use crate::journal;
+use crate::spot::{Store, open_store, readers};
 
 /// The writer of the rebuild's archive. It never writes; it only merges.
 const REBUILD_WRITER: PlaceId = PlaceId([0xFF; 16]);
@@ -37,12 +38,12 @@ pub(crate) fn replay(
     settings: &SettingsDraft,
     on_step: &mut dyn FnMut(&Step) -> Result<(), EngineError>,
 ) -> Result<(), EngineError> {
-    let folders = open_existing(places)?;
+    let stores = open_existing(places)?;
     let mut draft = settings.clone();
     draft.writer = REBUILD_WRITER;
     let checked = Settings::check(&draft).map_err(EngineError::Settings)?;
     let (mut archive, _opening) = Archive::open(checked, Sha256Chain, TimeMs(0), Epoch(1));
-    let readers: Vec<&dyn Place> = folders.iter().map(as_place).collect();
+    let readers: Vec<&dyn Place> = readers(&stores);
     let decisions = Decisions::load(&readers)?;
     let mut failed: Option<EngineError> = None;
     journal::for_each_round(&readers, &mut |round| {
@@ -73,17 +74,11 @@ fn checked_step(archive: &Archive<Sha256Chain>, step: &Step) -> Result<(), Engin
     Ok(())
 }
 
-/// Opens the existing places at `places` without making anything; no hold is asked.
-pub(crate) fn open_existing(places: &[PlaceSpec]) -> Result<Vec<FolderPlace>, EngineError> {
+/// Opens the existing places at `places` without making anything; no hold is asked. A sealed
+/// place, an S3 place included, is read through its seal.
+pub(crate) fn open_existing(places: &[PlaceSpec]) -> Result<Vec<Store>, EngineError> {
     places
         .iter()
-        .map(|spec| {
-            FolderPlace::open(&spec.root, FolderSetup::new(REBUILD_INSTANCE)).map_err(|error| {
-                EngineError::Place {
-                    place: spec.id,
-                    error,
-                }
-            })
-        })
+        .map(|spec| open_store(spec, REBUILD_INSTANCE, false))
         .collect()
 }

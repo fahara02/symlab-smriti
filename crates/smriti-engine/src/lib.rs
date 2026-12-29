@@ -21,6 +21,8 @@
 //!
 //! - removable volumes are attached when the host says they are mounted: recognised and checked
 //!   without writing before anything waits on them runs ([`Engine::attach_volume`]).
+//! - an S3-compatible bucket ([`S3Spec`]) is a place that holds sealed copies only: refused
+//!   without a seal key and its escrow ([`S3Refusal`]), opened at start, read through its seal.
 //!
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
@@ -54,6 +56,8 @@ mod query;
 mod rebuild;
 mod report;
 mod resolve;
+mod s3;
+mod spot;
 mod status;
 mod volume;
 mod volume_log;
@@ -96,6 +100,7 @@ pub use query::{
 pub use rebuild::rebuild_index;
 pub use report::{AdoptReport, Report};
 pub use resolve::{Decider, Preview, RecordRef, Resolution, conflicts, preview, resolve};
+pub use s3::{S3Refusal, S3Spec};
 pub use status::ThreeTwoOneTotals;
 pub use volume::{VolumeAge, VolumeCheck, VolumeEvent};
 pub use volume_log::{CheckIn, CheckOut, Reason, VOLUME_LOG_FOLDER};

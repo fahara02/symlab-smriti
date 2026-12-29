@@ -1,5 +1,6 @@
 #!/bin/sh
-# Runs the S3-compatible place's tests against a MinIO server started here on localhost.
+# Runs the S3-compatible place's tests (the store's, the layout's and the engine's) against a
+# MinIO server started here on localhost.
 # Downloads the server binary into a temporary folder, starts it with an invented account,
 # runs the tests, then stops the server and removes the binary and its data.
 # Usage (from the workspace root, inside a Linux container): sh scripts/s3-test.sh [cargo test args]
@@ -31,4 +32,4 @@ until curl -fs http://127.0.0.1:9123/minio/health/live >/dev/null 2>&1; do
 done
 "$work/minio" --version | head -1
 SMRITI_S3_ENDPOINT=http://127.0.0.1:9123 SMRITI_S3_ACCESS=smriti-test \
-SMRITI_S3_SECRET=invented-secret-0123 sh -c "cargo test -p smriti-store --test s3_contract $* -- --nocapture --test-threads=4 && cargo test -p smriti-layout --test native_s3 -- --nocapture"
+SMRITI_S3_SECRET=invented-secret-0123 sh -c "cargo test -p smriti-store --test s3_contract $* -- --nocapture --test-threads=4 && cargo test -p smriti-layout --test native_s3 -- --nocapture && cargo test -p smriti-engine --test s3_place -- --nocapture"

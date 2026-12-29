@@ -13,6 +13,9 @@ use smriti_layout::adopted::AdoptConfig;
 use smriti_store::ArchiveId;
 
 use crate::ids::{domain_id, parse_place, place_text};
+use s3::{PlaceKind, S3Section};
+
+mod s3;
 use crate::out::CliError;
 use crate::settings::SettingsSection;
 
@@ -134,6 +137,12 @@ struct PlaceSection {
     /// The escrow bundle of the seal key, outside the place (`smriti seal-key escrow`); a
     /// place with `seal_key` and no bundle, or a bundle of another key, is refused at opening.
     seal_escrow: Option<PathBuf>,
+    /// `"folder"` (the default) or `"s3"`: an S3-compatible bucket named by the `[place.s3]`
+    /// table, `root` then being the local spool folder; it must be sealed.
+    #[serde(default)]
+    kind: PlaceKind,
+    /// The bucket of an S3 place.
+    s3: Option<S3Section>,
 }
 
 /// The default of `can_hold`.
@@ -148,8 +157,10 @@ pub struct PlaceInfo {
     pub name: String,
     /// Its UUID.
     pub id: PlaceId,
-    /// Its folder.
+    /// Its folder (for an S3 place, its local spool folder).
     pub root: PathBuf,
+    /// Whether it is an S3-compatible bucket.
+    pub remote: bool,
     /// Its site's name.
     pub site: String,
     /// Its device's name.
@@ -190,12 +201,13 @@ impl Loaded {
             .map_or_else(|| place_text(id), |place| place.name.clone())
     }
 
-    /// The places whose folders can be seen now.
+    /// The places whose folders can be seen now. S3 places are left out: reading them needs
+    /// the store (`rebuild-index` reads every place, S3 places included).
     pub fn reachable(&self) -> Vec<PlaceSpec> {
         self.engine
             .places
             .iter()
-            .filter(|spec| spec.root.is_dir())
+            .filter(|spec| spec.s3.is_none() && spec.root.is_dir())
             .cloned()
             .collect()
     }
@@ -235,6 +247,7 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         if section.removable {
             spec = removable(spec, section, archive)?;
         }
+        spec = s3::apply(&section.name, section.kind, section.s3.as_ref(), spec)?;
         specs.push(spec);
         places.push(info);
     }
@@ -309,6 +322,7 @@ fn place_of(base: &Path, section: &PlaceSection) -> Result<(PlaceSpec, PlaceInfo
         name: section.name.clone(),
         id,
         root,
+        remote: section.kind == PlaceKind::S3,
         site: section.site.clone(),
         device: section.device.clone(),
         volume: section.volume.clone(),
@@ -406,7 +420,7 @@ pub fn deeper_problems(loaded: &Loaded) -> (Vec<String>, Vec<String>) {
     let notes = loaded
         .places
         .iter()
-        .filter(|place| !place.root.is_dir())
+        .filter(|place| !place.remote && !place.root.is_dir())
         .map(|place| {
             let root = place.root.display();
             format!(

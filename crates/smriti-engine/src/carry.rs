@@ -154,7 +154,7 @@ impl Engine {
                 object, not_after, ..
             } => copies::remove(folder, *object, self.core.remaining(*not_after)),
             WishKind::AppendJournal { bytes, .. } => journal::append(folder, bytes),
-            WishKind::CleanTemps { .. } => copies::clean(spot.folder()),
+            WishKind::CleanTemps { .. } => spot.store.clean(),
             WishKind::WriteTemp { .. }
             | WishKind::SyncFile { .. }
             | WishKind::Publish { .. }

@@ -113,9 +113,10 @@ fn read_record(place: &dyn Place, key: &Key) -> Option<VolumeLogEntry> {
     VolumeLogEntry::decode(&bytes)
 }
 
-/// True for a folder place, where the volume log lies.
+/// True for a place opened at start (a folder, sealed or not, or an S3 place), where the
+/// volume log lies; false for a removable volume.
 fn is_folder(spot: &Spot) -> bool {
-    matches!(spot.store, Store::Folder(_) | Store::Sealed(_))
+    !matches!(spot.store, Store::Volume(_))
 }
 
 /// A volume spot for a registration, away until attached.

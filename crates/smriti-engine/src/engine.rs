@@ -3,7 +3,6 @@
 //! a time, feeding every answer back, until nothing is left to do.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::fs;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -13,10 +12,9 @@ use smriti_core::{
     ObjectRecord, PlaceChange, PlaceId, PlaceTable, Refused, Settings, Source, Step, TimeMs, Wish,
     WishAnswer, WishId, WishKind,
 };
-use smriti_layout::LayoutError;
 use smriti_layout::adopted::{self, AdoptConfig, ForeignDigestChecker, Found};
-use smriti_layout::native::{self, manifest::ObjectManifest};
-use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, RemovablePlace, SealedPlace};
+use smriti_layout::native::manifest::ObjectManifest;
+use smriti_store::{FolderPlace, Place};
 
 use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
@@ -24,12 +22,14 @@ use crate::decisions::Decisions;
 use crate::error::EngineError;
 use crate::head::{HeadFile, HeadMark, newest_in};
 use crate::home::{self, INDEX_FILE};
-use crate::ids::{Sha256Chain, store_place};
+use crate::ids::Sha256Chain;
 use crate::index::{Index, IndexLimits};
 use crate::journal;
 use crate::pickup::{Offer, Pickup};
 use crate::report::{AdoptReport, Report};
 use crate::volume::Volumes;
+
+pub(crate) use crate::spot::{Spot, Store};
 
 /// Offers given before the engine carries out what they caused, so that one journal record
 /// carries the facts of many objects.
@@ -38,46 +38,6 @@ const OFFER_BATCH: u64 = 256;
 const INDEX_PAGES_FOLDER: &str = "index-pages";
 
 mod opening;
-
-/// One place as the engine holds it.
-pub(crate) struct Spot {
-    /// How it was configured.
-    pub spec: PlaceSpec,
-    /// The place itself.
-    pub store: Store,
-    /// Whether the archive was told it is reachable.
-    pub attached: bool,
-}
-
-/// The place a spot stands for.
-pub(crate) enum Store {
-    /// A folder place, open while the engine runs.
-    Folder(FolderPlace),
-    /// A removable volume: open while it is attached, none while it is away.
-    Volume(Option<RemovablePlace>),
-    /// A folder place whose copies are sealed (encryption at rest).
-    Sealed(SealedPlace<FolderPlace>),
-}
-
-impl Spot {
-    /// The place, when it is at hand.
-    pub fn place(&self) -> Option<&dyn Place> {
-        match &self.store {
-            Store::Folder(folder) => Some(folder),
-            Store::Volume(volume) => volume.as_ref().map(|volume| -> &dyn Place { volume }),
-            Store::Sealed(sealed) => Some(sealed),
-        }
-    }
-
-    /// The folder place, or the folder place under the volume, when it is at hand.
-    pub fn folder(&self) -> Option<&FolderPlace> {
-        match &self.store {
-            Store::Folder(folder) => Some(folder),
-            Store::Volume(volume) => volume.as_ref().map(RemovablePlace::folder),
-            Store::Sealed(sealed) => Some(sealed.inner()),
-        }
-    }
-}
 
 /// A write the core began: where its bytes come from and the manifest its copy will carry.
 pub(crate) struct Staged {
@@ -236,7 +196,7 @@ impl Core {
     }
 }
 
-/// An archive running against folder places.
+/// An archive running against its places.
 pub struct Engine {
     pub(crate) core: Core,
     pub(crate) spots: Vec<Spot>,
@@ -410,14 +370,14 @@ impl Engine {
     }
 
     /// The place with id `place` as its copies are read and written: through its seal when it
-    /// is a sealed place (the plain bytes), as the folder otherwise. Fetches and read-backs
-    /// read copies here; [`Engine::place`] is the folder underneath, for its bookkeeping.
+    /// is a sealed place or an S3 place (the plain bytes), as the folder otherwise. Fetches and
+    /// read-backs read copies here; [`Engine::place`] is the folder underneath, if any.
     pub fn copies(&self, place: PlaceId) -> Option<&dyn Place> {
         let spot = self.spots.iter().find(|spot| spot.spec.id == place)?;
         spot.place()
     }
 
-    /// The folder place with id `place`.
+    /// The folder place with id `place`; none for an S3 place, which has no folder.
     pub fn place(&self, place: PlaceId) -> Option<&FolderPlace> {
         let spot = self.spots.iter().find(|spot| spot.spec.id == place)?;
         spot.folder()
@@ -451,11 +411,6 @@ pub(crate) fn left_out(decisions: &Decisions, round: &MergeInput) -> bool {
         MergeInput::Round { number, writer, .. } => decisions.left_out(number.0, *writer),
         MergeInput::End => false,
     }
-}
-
-/// A folder place seen through the place interface.
-pub(crate) fn as_place(folder: &FolderPlace) -> &dyn Place {
-    folder
 }
 
 /// The declarations the place table lacks: every domain node once, parents first, and every

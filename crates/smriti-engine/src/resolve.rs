@@ -6,18 +6,18 @@
 use std::fmt;
 
 use smriti_core::{Decision, ObjectId, PlaceId, WishAnswer};
-use smriti_store::{FolderPlace, Key, Place};
+use smriti_store::{Key, Place};
 
 use crate::config::EngineConfig;
 use crate::conflicts::{self, Conflict, FactView, Found};
 use crate::decisions::{self, Choice, DecisionRecord, Decisions, choice_name};
-use crate::engine::as_place;
 use crate::error::EngineError;
 use crate::error::ResolveError;
 use crate::journal;
 use crate::kinds::ChoiceKind;
 use crate::plan::plan;
 use crate::rebuild::open_existing;
+use crate::spot::readers;
 use crate::words::short;
 
 /// One record file at one place.
@@ -102,8 +102,8 @@ pub(crate) struct Plan {
 
 /// Every open disagreement of the journals at the configured places, deferred ones included.
 pub fn conflicts(config: &EngineConfig) -> Result<Vec<Conflict>, EngineError> {
-    let folders = open_existing(&config.places)?;
-    let places: Vec<&dyn Place> = folders.iter().map(as_place).collect();
+    let stores = open_existing(&config.places)?;
+    let places: Vec<&dyn Place> = readers(&stores);
     let decisions = Decisions::load(&places)?;
     Ok(conflicts::find(&places, &decisions)?
         .into_iter()
@@ -113,8 +113,8 @@ pub fn conflicts(config: &EngineConfig) -> Result<Vec<Conflict>, EngineError> {
 
 /// What `choice` would do to conflict `id`, without writing anything.
 pub fn preview(config: &EngineConfig, id: &str, choice: &Choice) -> Result<Preview, EngineError> {
-    let folders = open_existing(&config.places)?;
-    let places: Vec<&dyn Place> = folders.iter().map(as_place).collect();
+    let stores = open_existing(&config.places)?;
+    let places: Vec<&dyn Place> = readers(&stores);
     let decisions = Decisions::load(&places)?;
     let found = open_conflict(&places, &decisions, id)?;
     Ok(plan(&places, &found, choice)?.preview)
@@ -131,8 +131,8 @@ pub fn resolve(
     if decider.who.trim().is_empty() {
         return Err(EngineError::Resolve(ResolveError::NoDecider));
     }
-    let folders = open_existing(&config.places)?;
-    let places: Vec<&dyn Place> = folders.iter().map(as_place).collect();
+    let stores = open_existing(&config.places)?;
+    let places: Vec<&dyn Place> = readers(&stores);
     let decisions = Decisions::load(&places)?;
     if let Some(done) = already_done(&places, &decisions, id, choice)? {
         return Ok(done);
@@ -140,7 +140,7 @@ pub fn resolve(
     let found = open_conflict(&places, &decisions, id)?;
     let plan = plan(&places, &found, choice)?;
     for change in &plan.changes {
-        apply(&folders, change)?;
+        apply(&places, change)?;
     }
     let decision = DecisionRecord {
         conflict: id.to_owned(),
@@ -247,22 +247,22 @@ pub(crate) fn empty_preview(id: &str, choice: &Choice, new_writer: Option<PlaceI
 }
 
 /// Carries out one change.
-fn apply(folders: &[FolderPlace], change: &Change) -> Result<(), EngineError> {
+fn apply(places: &[&dyn Place], change: &Change) -> Result<(), EngineError> {
     match change {
         Change::Write {
             position,
             key,
             bytes,
         } => {
-            let folder = folders.get(*position).ok_or_else(cannot_write)?;
-            if journal::put_record(folder, key, bytes) != WishAnswer::Done {
+            let place = places.get(*position).ok_or_else(cannot_write)?;
+            if journal::put_record(*place, key, bytes) != WishAnswer::Done {
                 return Err(cannot_write());
             }
             Ok(())
         }
         Change::SetAside { position, key } => {
-            let folder = folders.get(*position).ok_or_else(cannot_write)?;
-            journal::set_aside(folder, key)
+            let place = places.get(*position).ok_or_else(cannot_write)?;
+            journal::set_aside(*place, key)
         }
     }
 }

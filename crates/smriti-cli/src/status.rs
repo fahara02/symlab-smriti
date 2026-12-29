@@ -58,7 +58,7 @@ pub struct PlaceLine {
     pub device: String,
     /// Its volume.
     pub volume: String,
-    /// Whether its folder can be seen.
+    /// Whether its folder can be seen; false for an S3 place, which status does not read.
     pub reachable: bool,
     /// Verified copies there.
     pub verified: u64,
@@ -198,7 +198,7 @@ fn place_lines(loaded: &Loaded) -> Vec<PlaceLine> {
             site: place.site.clone(),
             device: place.device.clone(),
             volume: place.volume.clone(),
-            reachable: place.root.is_dir(),
+            reachable: !place.remote && place.root.is_dir(),
             verified: 0,
         })
         .collect()

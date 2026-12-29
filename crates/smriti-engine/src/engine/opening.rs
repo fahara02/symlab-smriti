@@ -132,66 +132,15 @@ impl Engine {
 
 /// Opens every configured place.
 fn open_spots(places: &[PlaceSpec], epoch: Epoch) -> Result<Vec<Spot>, EngineError> {
-    places.iter().map(|spec| open_spot(spec, epoch)).collect()
-}
-
-/// Opens the place at `spec.root`, making the folder (and the place) if needed, and lays down
-/// the native layout's declarations.
-fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
-    let place_error = |error| EngineError::Place {
-        place: spec.id,
-        error,
-    };
-    if spec.volume.is_some() {
-        let spec = spec.clone();
-        let store = Store::Volume(None);
-        return Ok(Spot {
-            spec,
-            store,
-            attached: false,
-        });
-    }
-    fs::create_dir_all(&spec.root).map_err(EngineError::home("create place folder"))?;
-    let setup = FolderSetup::new(u64::from(epoch.0));
-    let folder = match FolderPlace::open(&spec.root, setup.clone()) {
-        Ok(folder) => Ok(folder),
-        Err(PlaceError::NotAPlace) => FolderPlace::create(&spec.root, store_place(spec.id), setup),
-        Err(error) => Err(error),
-    }
-    .map_err(place_error)?;
-    if folder.id() != store_place(spec.id) {
-        let found = folder.id();
-        return Err(EngineError::WrongPlace {
-            expected: spec.id,
-            found,
-        });
-    }
-    native::init(&folder).map_err(|error: LayoutError| EngineError::Layout(error))?;
-    let store = store_of(spec, folder)?;
-    let spec = spec.clone();
-    Ok(Spot {
-        spec,
-        store,
-        attached: false,
-    })
-}
-
-/// A folder place as the engine keeps it: sealed when its spec names a seal key, whose escrow
-/// bundle must be there and name the same key.
-fn store_of(spec: &PlaceSpec, folder: FolderPlace) -> Result<Store, EngineError> {
-    let Some(path) = &spec.seal_key else {
-        return Ok(Store::Folder(folder));
-    };
-    let place_error = |error| EngineError::Place {
-        place: spec.id,
-        error,
-    };
-    let location = smriti_store::PlaceLocation::Folder(&spec.root);
-    let key = smriti_store::SealKey::load(path, location).map_err(place_error)?;
-    let Some(bundle) = &spec.seal_escrow else {
-        let missing = PlaceError::Sealing(smriti_store::SealFault::EscrowMissing);
-        return Err(place_error(missing));
-    };
-    smriti_store::check_escrow(bundle, &key, location).map_err(place_error)?;
-    Ok(Store::Sealed(SealedPlace::new(folder, key)))
+    places
+        .iter()
+        .map(|spec| {
+            let store = crate::spot::open_store(spec, u64::from(epoch.0), true)?;
+            Ok(Spot {
+                spec: spec.clone(),
+                store,
+                attached: false,
+            })
+        })
+        .collect()
 }

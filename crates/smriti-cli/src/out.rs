@@ -90,7 +90,9 @@ impl ErrorClass {
     pub const fn of_engine(error: &EngineError) -> ErrorClass {
         match error {
             EngineError::Settings(_) => ErrorClass::Settings,
-            EngineError::Place { .. } | EngineError::WrongPlace { .. } => ErrorClass::Place,
+            EngineError::Place { .. } | EngineError::WrongPlace { .. } | EngineError::S3 { .. } => {
+                ErrorClass::Place
+            }
             EngineError::Layout(_) | EngineError::Journal(_) | EngineError::Home { .. } => {
                 ErrorClass::Storage
             }

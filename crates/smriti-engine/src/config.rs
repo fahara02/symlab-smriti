@@ -8,6 +8,8 @@ use smriti_core::{
 };
 use smriti_store::ArchiveId;
 
+use crate::s3::{S3Refusal, S3Spec};
+
 /// A month of 30 days, the default longest time between two checks of a copy.
 const CHECK_AGE_DEFAULT_MS: u64 = 2_592_000_000;
 /// Default yearly rates, in parts per billion: shown in the loss-risk number, steering nothing.
@@ -32,10 +34,12 @@ impl VolumeSpec {
     }
 }
 
-/// One folder place and where it sits in the tree of what fails together.
+/// One place (a folder, a removable volume or an S3-compatible bucket) and where it sits in
+/// the tree of what fails together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlaceSpec {
-    /// The folder. Made a place with `id` if it is not one yet.
+    /// The folder. Made a place with `id` if it is not one yet. For an S3 place, a local folder
+    /// for the spool its creates stream from (sealed bytes only); never a copy.
     pub root: PathBuf,
     /// The UUID written on the place.
     pub id: PlaceId,
@@ -60,6 +64,9 @@ pub struct PlaceSpec {
     /// The escrow bundle of the seal key, outside the place: a sealed place without one, or
     /// with one of another key, is refused at opening (`escrow_missing`, `escrow_mismatch`).
     pub seal_escrow: Option<PathBuf>,
+    /// Some for an S3-compatible place: the bucket, which then holds the copies. It must be
+    /// sealed (`seal_key` and `seal_escrow`), or it is refused ([`crate::S3Refusal`]).
+    pub s3: Option<S3Spec>,
 }
 
 impl PlaceSpec {
@@ -77,6 +84,7 @@ impl PlaceSpec {
             volume: None,
             seal_key: None,
             seal_escrow: None,
+            s3: None,
         }
     }
 
@@ -109,6 +117,21 @@ impl PlaceSpec {
     pub fn with_seal_escrow(mut self, path: PathBuf) -> PlaceSpec {
         self.seal_escrow = Some(path);
         self
+    }
+
+    /// The same place kept in an S3-compatible bucket, its spool in `root`.
+    #[must_use]
+    pub fn with_s3(mut self, s3: S3Spec) -> PlaceSpec {
+        self.s3 = Some(s3);
+        self
+    }
+
+    /// The S3 rules for this place, checked without sending anything or reading the
+    /// environment: none for a place that is not an S3 place; an S3 place must name its seal
+    /// key and escrow bundle, may not be removable, and needs a loopback `http://` endpoint, a
+    /// bucket name and variable names (not keys).
+    pub fn check_s3(&self) -> Result<(), S3Refusal> {
+        crate::s3::check_place(self)
     }
 
     /// The same place with its medium and offline mark declared.

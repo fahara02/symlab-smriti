@@ -11,13 +11,13 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use smriti_core::{EventKind, PlaceId, RecordHash, RecordNo, SealedRecord, Step};
-use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, to_hex};
+use smriti_store::{PlaceError, to_hex};
 
 use crate::config::PlaceSpec;
-use crate::engine::as_place;
 use crate::error::EngineError;
 use crate::ids::Sha256Chain;
 use crate::journal::{self, RecordName};
+use crate::spot::{Store, open_store, readers};
 
 /// The first line of a head file; the number is the format's version.
 pub const HEAD_HEADER: &str = "smriti-journal-head 1";
@@ -188,30 +188,28 @@ fn mark_of(kind: &EventKind, own: PlaceId) -> Option<(HeadMark, bool)> {
 /// The journal at the configured places, read without writing: the names of every record and
 /// the places, for reading records.
 pub struct JournalView {
-    folders: Vec<FolderPlace>,
+    stores: Vec<Store>,
     names: std::collections::BTreeMap<RecordName, Vec<usize>>,
 }
 
 impl JournalView {
-    /// Lists the journals of the places that are places already; a folder that is not one
-    /// yet has no journal.
+    /// Lists the journals of the places that are places already; a folder or bucket that is
+    /// not one yet has no journal. A sealed place's journal is read through its seal.
     pub fn open(places: &[PlaceSpec]) -> Result<JournalView, EngineError> {
-        let mut folders = Vec::new();
-        for spec in places.iter().filter(|spec| spec.root.exists()) {
-            match FolderPlace::open(&spec.root, FolderSetup::new(READ_INSTANCE)) {
-                Ok(folder) => folders.push(folder),
-                Err(PlaceError::NotAPlace | PlaceError::NotFound(_)) => {}
-                Err(error) => {
-                    return Err(EngineError::Place {
-                        place: spec.id,
-                        error,
-                    });
-                }
+        let mut stores = Vec::new();
+        let present = |spec: &&PlaceSpec| spec.s3.is_some() || spec.root.exists();
+        for spec in places.iter().filter(present) {
+            match open_store(spec, READ_INSTANCE, false) {
+                Ok(store) => stores.push(store),
+                Err(EngineError::Place {
+                    error: PlaceError::NotAPlace | PlaceError::NotFound(_),
+                    ..
+                }) => {}
+                Err(error) => return Err(error),
             }
         }
-        let readers: Vec<&dyn Place> = folders.iter().map(as_place).collect();
-        let names = journal::holdings(&readers).map_err(EngineError::Journal)?;
-        Ok(JournalView { folders, names })
+        let names = journal::holdings(&readers(&stores)).map_err(EngineError::Journal)?;
+        Ok(JournalView { stores, names })
     }
 
     /// The sound record named (number, writer), from the first place whose reading is sound.
@@ -220,8 +218,9 @@ impl JournalView {
         let key = journal::record_key(RecordNo(name.0), PlaceId(name.1)).ok()?;
         holders
             .iter()
-            .filter_map(|position| self.folders.get(*position))
-            .filter_map(|folder| journal::read_record(as_place(folder), &key))
+            .filter_map(|position| self.stores.get(*position))
+            .filter_map(Store::place)
+            .filter_map(|place| journal::read_record(place, &key))
             .find_map(|bytes| SealedRecord::from_bytes(&bytes, &Sha256Chain).ok())
     }
 

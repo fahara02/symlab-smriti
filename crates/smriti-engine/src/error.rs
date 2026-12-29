@@ -26,6 +26,13 @@ pub enum EngineError {
         /// What it said.
         error: PlaceError,
     },
+    /// An S3-compatible place refused before anything was sent to the store.
+    S3 {
+        /// The place.
+        place: PlaceId,
+        /// Why.
+        refusal: crate::s3::S3Refusal,
+    },
     /// The folder is a place, but not the one configured.
     WrongPlace {
         /// The configured id.
@@ -108,6 +115,7 @@ impl fmt::Display for EngineError {
         match self {
             EngineError::Settings(problems) => write!(formatter, "settings: {problems:?}"),
             EngineError::Place { place, error } => write!(formatter, "place {place:?}: {error}"),
+            EngineError::S3 { place, refusal } => write!(formatter, "place {place:?}: {refusal}"),
             EngineError::WrongPlace { expected, found } => {
                 write!(formatter, "folder is place {found}, not {expected:?}")
             }

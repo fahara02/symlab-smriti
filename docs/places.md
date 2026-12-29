@@ -41,6 +41,102 @@ pub fn create_bucket(config: &S3Config, object_lock: bool, wall: Arc<dyn WallClo
 - Store errors: `RemoteFault::Status { status, code: StoreCode }`, `StoreCode` a closed list
   (`AccessDenied`, `SignatureDoesNotMatch`, `InvalidAccessKeyId`, `NoSuchBucket`, ..., `Other`).
 
+## S3 places in the engine (`smriti_engine`, `[[place]] kind = "s3"`)
+
+An S3-compatible bucket is a place of the archive that holds **ciphertext only**: the engine
+keeps it as `SealedPlace<S3Place>`, so every object it writes there (copies, manifests,
+sidecars, journal records, decisions, the volume log, drill records) is sealed first. Opt-in:
+an archive without S3 places is unchanged, byte for byte.
+
+```rust
+pub struct S3Spec { pub endpoint: String, pub region: String, pub bucket: String,
+                    pub prefix: String, pub access_key_env: String,
+                    pub secret_key_env: String, pub path_style: bool }
+impl S3Spec {
+    pub fn new(endpoint: &str, bucket: &str, access_key_env: &str, secret_key_env: &str) -> Self;
+    pub fn with_region(self, region: &str) -> S3Spec;   // default "us-east-1"
+    pub fn with_prefix(self, prefix: &str) -> S3Spec;   // default "": the whole bucket
+    pub fn check(&self) -> Result<(), S3Refusal>;
+}
+impl PlaceSpec { pub fn with_s3(self, s3: S3Spec) -> PlaceSpec;   // pub s3: Option<S3Spec>
+                 pub fn check_s3(&self) -> Result<(), S3Refusal> }
+pub enum S3Refusal { NotSealed, Removable, HttpsNotBuiltIn, PlainHttpOffHost, BadEndpoint,
+                     VirtualHostedNotBuiltIn, BadBucket, BadPrefix, BadRegion,
+                     BadVariableName(String), CredentialMissing(String) }
+impl S3Refusal { pub fn code(&self) -> &'static str }    // "s3_not_sealed", ...
+EngineError::S3 { place: PlaceId, refusal: S3Refusal }
+```
+
+In the configuration file (relative paths from the file's folder; `root` is the local spool
+folder the place's creates stream from, holding sealed bytes only, never a copy):
+
+```toml
+[[place]]
+name = "offsite"
+kind = "s3"
+root = "spool/offsite"
+id = "70000000-0000-4000-8000-000000000003"
+site = "elsewhere"
+device = "bucket"
+volume = "bucket-1"
+seal_key = "keys/offsite.key"
+seal_escrow = "keys/offsite.escrow"
+
+[place.s3]
+endpoint = "http://127.0.0.1:9000"   # the store, or a TLS terminator, on this host
+bucket = "archive-copies"            # must exist
+prefix = "archive-1"                 # optional
+region = "us-east-1"                 # optional
+access_key_env = "OFFSITE_ACCESS_KEY"   # names of environment variables, never the keys
+secret_key_env = "OFFSITE_SECRET_KEY"
+path_style = true                    # optional; only true is built in
+```
+
+**Refused at load** (`smriti verify` and every command; exit 1) and again at opening, before
+anything is sent: no `seal_key` or no `seal_escrow` (`s3_not_sealed`); `removable = true`
+(`s3_removable`); `https://` (`s3_https_not_built_in`: the client speaks `http://` only, so a
+remote store is reached through a TLS terminator on this host); `http://` to any host but
+`localhost` or a loopback address (`s3_plain_http_off_host`); a user name in the endpoint or a
+bad port (`s3_bad_endpoint`); `path_style = false`; a bucket that is not 3 to 63 lowercase
+letters, digits, `-` and `.`; a prefix that is not a key prefix; an empty region; a variable
+name that is not `[A-Z_][A-Z0-9_]*` (`s3_bad_variable_name`, so a key written where its
+variable's name belongs is caught); `kind = "s3"` without `[place.s3]`, or the table without
+the kind. At opening, a variable not set is `s3_credential_missing`. The key file and bundle are
+checked as for a sealed folder (`escrow_missing`, `escrow_mismatch`), with
+`PlaceLocation::Remote`. The key ledger records `sealed` for the S3 place.
+
+At opening, a bucket folder that is not a place yet is made one with the configured id (the
+bucket itself must exist), the id is checked (`WrongPlace`), and the native layout's
+declaration files are laid down in clear: they describe the layout and say nothing of any
+object. The place id object (`.smriti/place-id`) is in clear too.
+
+What each engine feature does at an S3 place:
+
+| Feature | At an S3 place |
+| --- | --- |
+| Writing a copy (publish), read-back | Works: a conditional create (`If-None-Match: *`) of the sealed bytes, then a fresh `GET`, opened and hashed against the plain SHA-256 |
+| Scheduled checks, read-backs, fetch (`Engine::copies`, the control API) | Work through the seal; a check reads the whole object back from the store |
+| Holds | Work in the running instance's table, as at a folder place (`StoreLock::Off`); the store's object lock is not configurable from `[[place]]` yet |
+| Removal, setting a damaged copy aside | Work through the `Place` trait (`DELETE`; refused while held or past the core's last moment) |
+| Clean-up of temporary files | No temporary files at the store: the wish sweeps the local spool (`sweep_spool`) |
+| Journal, decisions, volume log, drill records | Written at the bucket, sealed, like the copies |
+| Rebuild of the index (`rebuild_index`, `smriti rebuild-index`) and of the governance book | Work through the seal, from the bucket alone too: the off-site copy is enough to rebuild the index (the key and its escrow bundle are needed) |
+| Head anchor view, `conflicts`, `preview`, `resolve` | Work through the seal (records set aside and written at the bucket, sealed) |
+| Restore drill | Works: copies are restored through the seal and the record kept at the bucket, sealed |
+| `RestoreFromPlace(<folder>)` of a resolution | A folder path only; an S3 place cannot be named as the source (not yet) |
+| `Engine::place` (the folder underneath) | None: an S3 place has no folder |
+| Reflink views (`clone_to`) | Refused (`CloneRefused(NotByThisPlace)`), as for every sealed place |
+| `smriti status` | Reads the folder places it can see; S3 places are listed but not read (it would need the store). `rebuild-index` reads every place, S3 places included |
+| An unreachable store at opening | Opening stops with `EngineError::Place { error: PlaceError::Remote(..) }`. Not yet: opening with the S3 place away and attaching it when the store answers again |
+
+The same reading path serves the rebuild, the governance book, the head anchor's view and the
+resolution of conflicts for every place: a sealed folder place's journal is read through its
+seal there as well (it was read raw before; its records are sealed since sealing began).
+
+Not yet: HTTPS in the client (a TLS terminator on this host stands in), virtual-hosted
+requests, the store's object lock (legal hold, retention) from the configuration, opening with
+an unreachable store as away, and an S3 place as the source of a resolution's restore.
+
 ## Sealing (`smriti_store`)
 
 ```rust
