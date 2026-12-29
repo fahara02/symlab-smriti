@@ -511,3 +511,43 @@ fn media_volumes_and_corrections_are_taken_through_the_api() {
     }
     server.stop();
 }
+
+// covers: REQ-API-025
+#[test]
+fn bytes_uploaded_in_the_request_are_kept_and_their_answer_is_the_receipt() {
+    let work = fresh_folder("upload");
+    let server = Server::start(config(&work)).unwrap();
+    let client = Client::new(&server);
+    let bytes = b"invented sound of part four".to_vec();
+    let digest = sha256(&bytes);
+    let labels = r#"{"dictation":"d-1","part":"4"}"#;
+    let answer = client.upload(
+        &bytes,
+        "upload-1",
+        &[("Smriti-Sha256", &digest), ("Smriti-Labels", labels)],
+    );
+    assert_eq!(answer.status, 200, "{:?}", answer.body);
+    assert_eq!(answer.body["outcome"], "accepted");
+    assert_eq!(answer.body["object"].as_str(), Some(digest.as_str()));
+    let intake = work.join("home").join("intake");
+    let waiting = std::fs::read_dir(&intake)
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    assert_eq!(waiting, 0, "the waiting copy goes once answered");
+    // Sent again with the same key: the same answer, replayed.
+    let again = client.upload(
+        &bytes,
+        "upload-1",
+        &[("Smriti-Sha256", &digest), ("Smriti-Labels", labels)],
+    );
+    assert!(again.replay);
+    assert_eq!(again.body, answer.body);
+    // The same bytes under a new key: already kept.
+    let twice = client.upload(&bytes, "upload-2", &[]);
+    assert_eq!(twice.body["outcome"], "already_accepted");
+    // Bytes that are not the hash given are refused, and nothing waits.
+    let wrong = client.upload(b"other bytes", "upload-3", &[("Smriti-Sha256", &digest)]);
+    assert_eq!(wrong.status, 422);
+    assert_eq!(code(&wrong), "digest_mismatch");
+    server.stop();
+}

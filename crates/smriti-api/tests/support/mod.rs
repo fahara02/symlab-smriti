@@ -169,6 +169,23 @@ impl Client {
         raw
     }
 
+    /// Uploads bytes to `POST /v1/offer/upload` with these extra headers.
+    pub fn upload(&self, bytes: &[u8], key: &str, headers: &[(&str, &str)]) -> Answer {
+        let mut head = format!(
+            "POST /v1/offer/upload HTTP/1.1\r\nHost: smriti\r\n\
+             Authorization: Bearer {}\r\nContent-Length: {}\r\nIdempotency-Key: {key}\r\n",
+            self.token,
+            bytes.len()
+        );
+        for (name, value) in headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("\r\n");
+        let mut request = head.into_bytes();
+        request.extend_from_slice(bytes);
+        parse_answer(&self.exchange(&request))
+    }
+
     pub fn get(&self, path: &str) -> Answer {
         self.send("GET", path, None, None)
     }
