@@ -20,28 +20,37 @@ use crate::query::{
 use crate::rebuild::replay;
 
 impl Engine {
-    /// Offers one object with its labels: the offer as `offer` gives it, then, unless the
-    /// archive refused the offer, a change that sets the labels (journaled on its own). No
-    /// label is sent when `labels` is empty.
+    /// Offers one object with its labels. The labels are checked first against those the
+    /// object may already carry, so a change that would not fit refuses the offer before
+    /// anything is written. Then the offer runs until the archive has decided, and only an
+    /// object it holds (accepted now or before) gets the labels, by a change journaled on its
+    /// own. An object no place could take gets none. No label is sent when `labels` is empty.
     pub fn offer_labelled(
         &mut self,
         offer: Offer,
         labels: Vec<Label>,
     ) -> Result<Answer, EngineError> {
-        if !labels.is_empty() {
-            check_change(&labels, &[]).map_err(EngineError::Labels)?;
-        }
         let object = offer.object();
-        let answer = self.offer(offer)?;
-        if labels.is_empty() || matches!(answer, Answer::Refused(_) | Answer::Fault(_)) {
-            return Ok(answer);
-        }
         let change = LabelChange {
             object,
             set: labels,
             unset: Vec::new(),
         };
-        let _labelled = self.relabel(change)?;
+        if !change.set.is_empty() {
+            check_change(&change.set, &[]).map_err(EngineError::Labels)?;
+            let _fits =
+                changed_labels(&self.labels(object), &change).map_err(EngineError::Labels)?;
+        }
+        let answer = self.offer(offer)?;
+        if change.set.is_empty() || matches!(answer, Answer::Refused(_) | Answer::Fault(_)) {
+            return Ok(answer);
+        }
+        self.run_until_idle()?;
+        // The index has a record only of an object the archive holds; one no place could take
+        // has none, and gets no labels.
+        if self.record(object)?.is_some() {
+            let _labelled = self.relabel(change)?;
+        }
         Ok(answer)
     }
 

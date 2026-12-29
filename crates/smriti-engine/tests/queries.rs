@@ -235,6 +235,22 @@ fn labels_are_kept_and_queries_group_and_simulate_by_them() {
         engine.offer_labelled(offers(&more).remove(0), vec![label("", "v")]),
         Err(EngineError::Labels(LabelProblem::KeyLength))
     ));
+    // Offered again with a label that would not fit once merged: refused before the offer.
+    let again = offers(&root)
+        .into_iter()
+        .find(|offer| offer.object() == first)
+        .unwrap();
+    let already = engine.report().already_accepted;
+    assert!(matches!(
+        engine.offer_labelled(again, vec![label("zz", "v")]),
+        Err(EngineError::Labels(LabelProblem::TooMany))
+    ));
+    assert_eq!(
+        engine.report().already_accepted,
+        already,
+        "nothing was offered"
+    );
+    assert_eq!(engine.labels(first).len(), 32);
     engine.attach(place(3)).unwrap();
     engine.run_until_idle().unwrap();
     let live = engine.index().bytes();
