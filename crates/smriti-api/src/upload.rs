@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::error::{ApiError, Code};
 use crate::http::{Request, Response};
@@ -31,6 +31,12 @@ pub fn intake_folder(home: &Path) -> PathBuf {
 
 /// The answer to an upload.
 pub(crate) fn response(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Response {
+    if !shared.token.admits(request.header("authorization")) {
+        return error_response(&ApiError::new(Code::Unauthorized, "token missing or wrong"));
+    }
+    if request.method != "POST" {
+        return error_response(&ApiError::new(Code::NotFound, "uploads are POST"));
+    }
     match offered_request(shared, request) {
         Ok((offered, path)) => {
             let answer = command_response(shared, sender, &offered, Command::Offer);
@@ -54,13 +60,13 @@ fn offered_request(
         return Err(ApiError::field("body", "the object's bytes"));
     }
     let digest = crate::ids::hex(&smriti_store::sha256_bytes(&request.body));
-    if let Some(given) = request.header("smriti-sha256") {
-        if !given.eq_ignore_ascii_case(&digest) {
-            return Err(ApiError::new(
-                Code::DigestMismatch,
-                "the bytes' SHA-256 is not the one given",
-            ));
-        }
+    if let Some(given) = request.header("smriti-sha256")
+        && !given.eq_ignore_ascii_case(&digest)
+    {
+        return Err(ApiError::new(
+            Code::DigestMismatch,
+            "the bytes' SHA-256 is not the one given",
+        ));
     }
     let folder = intake_folder(&shared.config.engine.home);
     let path = folder.join(format!("{digest}.upload"));
@@ -75,15 +81,20 @@ fn offered_request(
             .map(|text| serde_json::from_str(text).map_err(|_| ApiError::field(name, "JSON")))
             .transpose()
     };
-    let mut body = json!({ "path": path.to_string_lossy(), "sha256": digest });
+    let mut body = serde_json::Map::new();
+    let _path = body.insert(
+        "path".to_owned(),
+        Value::from(path.to_string_lossy().into_owned()),
+    );
+    let _sha = body.insert("sha256".to_owned(), Value::from(digest));
     if let Some(labels) = json_header("smriti-labels")? {
-        body["labels"] = labels;
+        let _labels = body.insert("labels".to_owned(), labels);
     }
     if let Some(names) = json_header("smriti-names")? {
-        body["names"] = names;
+        let _names = body.insert("names".to_owned(), names);
     }
     if let Some(origin) = request.header("smriti-origin") {
-        body["origin"] = Value::from(origin);
+        let _origin = body.insert("origin".to_owned(), Value::from(origin));
     }
     let mut offered = request.clone();
     offered.path = "/v1/offer".to_owned();
