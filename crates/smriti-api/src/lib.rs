@@ -33,6 +33,7 @@ mod records;
 mod routes;
 mod server;
 mod token;
+mod upload;
 mod volumes;
 mod worker;
 

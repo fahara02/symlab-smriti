@@ -184,7 +184,11 @@ impl Worker {
     pub(crate) fn offer(&mut self, body: Value, meta: &Meta) -> Result<Value, ApiError> {
         let body: OfferBody = parse(body)?;
         check_labels(&body.labels)?;
-        let path = allowed_path(&body.path, "path", &self.shared.config.offer_roots)?;
+        let mut roots = self.shared.config.offer_roots.clone();
+        roots.push(crate::upload::intake_folder(
+            &self.shared.config.engine.home,
+        ));
+        let path = allowed_path(&body.path, "path", &roots)?;
         let given = body
             .sha256
             .as_deref()

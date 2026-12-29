@@ -136,8 +136,16 @@ fn read_body(reader: &mut dyn BufRead, request: &Request) -> Result<Vec<u8>, Api
     let length: u64 = length
         .parse()
         .map_err(|_| malformed("Content-Length is not a number"))?;
-    if length > BODY_BYTES_MAX {
-        return Err(ApiError::new(Code::BodyTooLarge, "the body is over 1 MiB"));
+    let most = if request.path == crate::upload::UPLOAD_PATH {
+        crate::upload::UPLOAD_BYTES_MAX
+    } else {
+        BODY_BYTES_MAX
+    };
+    if length > most {
+        return Err(ApiError::new(
+            Code::BodyTooLarge,
+            "the body is over its limit (1 MiB; an upload 64 MiB)",
+        ));
     }
     let mut body = Vec::new();
     let _read = reader

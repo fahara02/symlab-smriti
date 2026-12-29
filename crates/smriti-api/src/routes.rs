@@ -139,6 +139,9 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
     let command = COMMANDS.iter().find(|(known, _)| *known == path);
     let result = match (method, command) {
         ("POST", Some((_, make))) => return command_response(shared, sender, request, *make),
+        ("POST", None) if path == crate::upload::UPLOAD_PATH => {
+            return crate::upload::response(shared, sender, request);
+        }
         ("PATCH", None) if path == "/v1/config" => {
             return command_response(shared, sender, request, Command::ConfigPatch);
         }
@@ -359,7 +362,7 @@ fn body_object(request: &Request) -> Result<Value, ApiError> {
 }
 
 /// A command: its key checked, its kept answer given again, or carried out and kept.
-fn command_response(
+pub(crate) fn command_response(
     shared: &Arc<Shared>,
     sender: &Sender<Msg>,
     request: &Request,
