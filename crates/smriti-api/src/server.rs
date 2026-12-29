@@ -249,6 +249,9 @@ fn serve(mut connection: Box<dyn Connection>, shared: &Arc<Shared>, sender: &Sen
     let response = {
         let mut reader = BufReader::new(&mut connection);
         match read_request(&mut reader) {
+            Ok(Some(request)) if request.path == crate::upload::UPLOAD_PATH => {
+                crate::upload::response(shared, sender, &request)
+            }
             Ok(Some(request)) => answer(shared, sender, &request),
             Ok(None) => return,
             Err(error) => error_response(&error),
