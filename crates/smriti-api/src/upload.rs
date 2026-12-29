@@ -14,7 +14,7 @@ use std::sync::mpsc::Sender;
 
 use serde_json::{Value, json};
 
-use crate::errors::{ApiError, Code};
+use crate::error::{ApiError, Code};
 use crate::http::{Request, Response};
 use crate::routes::{command_response, error_response};
 use crate::worker::{Command, Msg, Shared};
