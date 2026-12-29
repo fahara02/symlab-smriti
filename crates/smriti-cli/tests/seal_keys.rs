@@ -1,0 +1,168 @@
+//! `smriti seal-key` run as a person runs it: a key made, escrowed under a passphrase given in
+//! an environment variable, restored from standard input, checked; a sealed place opened only
+//! with its bundle; the key ledger shown; the passphrase never in any output.
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::arithmetic_side_effects,
+    clippy::print_stderr,
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    missing_docs,
+    unused_results
+)]
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde_json::Value;
+
+const PASSPHRASE: &str = "invented escrow phrase";
+const PASSPHRASE_VARIABLE: &str = "SMRITI_TEST_ESCROW_PASSPHRASE";
+
+fn fresh_folder(label: &str) -> PathBuf {
+    let base = std::env::var_os("SMRITI_TEST_ROOT").map_or_else(std::env::temp_dir, PathBuf::from);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let path = base.join(format!("smriti-cli-{label}-{}-{nanos}", std::process::id()));
+    fs::create_dir_all(&path).unwrap();
+    path
+}
+
+/// Two places; the first sealed with `keys/one.key`, and its bundle named when `escrow`.
+fn write_config(work: &Path, escrow: bool) -> PathBuf {
+    let mut text = String::from(
+        "home = \"home\"\nwriter = \"77000000-0000-4000-8000-000000000001\"\n\n\
+         [settings]\ncopies_target = 2\nscan_idle_ms = 1000\n",
+    );
+    for (n, name) in ["one", "two"].iter().enumerate() {
+        text.push_str(&format!(
+            "\n[[place]]\nname = \"{name}\"\nroot = \"places/{name}\"\n\
+             id = \"70000000-0000-4000-8000-0000000000{n:02}\"\n\
+             site = \"north\"\ndevice = \"disk-{name}\"\nvolume = \"disk-{name}-1\"\n"
+        ));
+        if n == 0 {
+            text.push_str("seal_key = \"keys/one.key\"\n");
+            if escrow {
+                text.push_str("seal_escrow = \"keys/one.escrow\"\n");
+            }
+        }
+    }
+    let path = work.join("smriti.toml");
+    fs::write(&path, text).unwrap();
+    path
+}
+
+/// Runs `smriti --config <config> <arguments>` with `stdin` on standard input and the
+/// passphrase variable set.
+fn smriti(config: &Path, arguments: &[&str], stdin: &str) -> Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_smriti"))
+        .arg("--config")
+        .arg(config)
+        .args(arguments)
+        .env(PASSPHRASE_VARIABLE, PASSPHRASE)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    eprintln!(
+        "$ smriti {}\n{}{}(exit {:?})",
+        arguments.join(" "),
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+        output.status.code()
+    );
+    let all = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!all.contains(PASSPHRASE), "the passphrase is never printed");
+    output
+}
+
+fn code(output: &Output) -> i32 {
+    output.status.code().unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+// covers: REQ-CLI-017
+#[test]
+fn a_key_is_made_escrowed_restored_checked_and_its_events_are_in_the_ledger() {
+    let work = fresh_folder("seal-keys");
+    let group = work.join("tree/source-a/group-1");
+    fs::create_dir_all(&group).unwrap();
+    fs::write(group.join("item-1.dat"), "invented bytes\n").unwrap();
+    fs::write(
+        group.join("item-1.dat.manifest.json"),
+        "{\"label\": \"one\"}",
+    )
+    .unwrap();
+    fs::create_dir_all(work.join("tree/_incoming")).unwrap();
+    fs::create_dir_all(work.join("keys")).unwrap();
+    let config = write_config(&work, false);
+    let tree = work.join("tree");
+    let tree = tree.to_str().unwrap();
+    let key = work.join("keys/one.key");
+    let bundle = work.join("keys/one.escrow");
+    let (key_arg, bundle_arg) = (key.to_str().unwrap(), bundle.to_str().unwrap());
+
+    assert_eq!(code(&smriti(&config, &["seal-key", "new", key_arg], "")), 0);
+    assert_eq!(code(&smriti(&config, &["seal-key", "new", key_arg], "")), 8);
+    // A sealed place without its bundle does not open.
+    let refused = smriti(&config, &["adopt", tree], "");
+    assert_eq!(code(&refused), 7);
+    assert!(stderr(&refused).contains("escrow_missing"));
+
+    let escrow = ["seal-key", "escrow", key_arg, bundle_arg];
+    let with_env = [&escrow[..], &["--passphrase-env", PASSPHRASE_VARIABLE]].concat();
+    assert_eq!(code(&smriti(&config, &with_env, "")), 0);
+    let config = write_config(&work, true);
+    assert_eq!(code(&smriti(&config, &["adopt", tree], "")), 0);
+
+    // Restored from standard input: the same key file, never over a file.
+    let again = work.join("keys/again.key");
+    let restore = ["seal-key", "restore", bundle_arg, again.to_str().unwrap()];
+    let line = format!("{PASSPHRASE}\n");
+    assert_eq!(code(&smriti(&config, &restore, &line)), 0);
+    assert_eq!(fs::read(&again).unwrap(), fs::read(&key).unwrap());
+    assert_eq!(code(&smriti(&config, &restore, &line)), 8);
+
+    let check = ["seal-key", "check", key_arg, bundle_arg];
+    assert_eq!(code(&smriti(&config, &check, &line)), 0);
+    let wrong = smriti(&config, &check, "another invented phrase\n");
+    assert_eq!(code(&wrong), 22);
+    assert!(stderr(&wrong).contains("wrong_passphrase"));
+    assert!(!stderr(&wrong).contains("another invented phrase"));
+
+    let ledger = smriti(&config, &["seal-key", "ledger", "--json"], "");
+    assert_eq!(code(&ledger), 0);
+    let lines: Value = serde_json::from_slice(&ledger.stdout).unwrap();
+    let events: Vec<&str> = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| line["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(events, ["created", "escrowed", "sealed"]);
+    assert_eq!(lines[2]["place"], "one");
+    fs::remove_dir_all(&work).unwrap();
+}

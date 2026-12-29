@@ -59,6 +59,7 @@ impl Engine {
 
     /// Merges the journals, declares, attaches, and runs.
     fn start(&mut self, opening: Step, decisions: &Decisions) -> Result<(), EngineError> {
+        crate::key_ledger::record_sealed(&self.home, self.core.last_ms, &self.spots)?;
         let read = opening
             .wishes
             .iter()
@@ -175,15 +176,22 @@ fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
     })
 }
 
-/// A folder place as the engine keeps it: sealed when its spec names a seal key.
+/// A folder place as the engine keeps it: sealed when its spec names a seal key, whose escrow
+/// bundle must be there and name the same key.
 fn store_of(spec: &PlaceSpec, folder: FolderPlace) -> Result<Store, EngineError> {
     let Some(path) = &spec.seal_key else {
         return Ok(Store::Folder(folder));
     };
-    let location = smriti_store::PlaceLocation::Folder(&spec.root);
-    let key = smriti_store::SealKey::load(path, location).map_err(|error| EngineError::Place {
+    let place_error = |error| EngineError::Place {
         place: spec.id,
         error,
-    })?;
+    };
+    let location = smriti_store::PlaceLocation::Folder(&spec.root);
+    let key = smriti_store::SealKey::load(path, location).map_err(place_error)?;
+    let Some(bundle) = &spec.seal_escrow else {
+        let missing = PlaceError::Sealing(smriti_store::SealFault::EscrowMissing);
+        return Err(place_error(missing));
+    };
+    smriti_store::check_escrow(bundle, &key, location).map_err(place_error)?;
     Ok(Store::Sealed(SealedPlace::new(folder, key)))
 }

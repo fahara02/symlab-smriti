@@ -20,6 +20,7 @@ Exit codes:
  15 no sound reading there  16 restore source unfit  17 resolved before another way
  18 label refused         19 journal behind the anchored head
  20 files changed meanwhile 21 correction refused
+ 22 seal key or escrow refused
 
 The configuration comes from --config, else $SMRITI_CONFIG, else ./smriti.toml.
 Messages go to standard error; results (and --json) to standard output.";
@@ -93,6 +94,9 @@ enum Sub {
     },
     /// Record a person's choice for one journal conflict.
     Resolve(ResolveArgs),
+    /// Seal keys: make one, escrow it under a passphrase, restore or check it; the key ledger.
+    #[command(name = "seal-key", subcommand)]
+    SealKey(crate::seal_keys::SealKeySub),
     /// Run as the daemon: work, sleep to the next deadline, repeat; SIGTERM or Ctrl-C stops it.
     Run,
     /// Print a completion script for a shell (bash, zsh, fish, elvish, powershell).
@@ -198,6 +202,8 @@ pub enum Command {
     Resolve(Resolve),
     /// Print a shell completion script.
     Completions(clap_complete::Shell),
+    /// A seal-key action.
+    SealKey(crate::seal_keys::SealKeySub),
 }
 
 /// A person's choice for one journal conflict, as the command line gives it.
@@ -322,6 +328,7 @@ fn command_of(sub: Sub) -> Command {
             show: Some(ConflictsSub::Show { id }),
         } => Command::ConflictShow(id),
         Sub::Resolve(resolve) => Command::Resolve(resolve_of(resolve)),
+        Sub::SealKey(action) => Command::SealKey(action),
         Sub::Run => Command::Run,
         Sub::Completions { shell } => Command::Completions(shell),
     }

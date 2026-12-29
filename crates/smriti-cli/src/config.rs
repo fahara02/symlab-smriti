@@ -131,6 +131,9 @@ struct PlaceSection {
     /// Seal every copy written here (encryption at rest) with the key in this file, outside the
     /// place (`smriti seal-key new <file>` makes one).
     seal_key: Option<PathBuf>,
+    /// The escrow bundle of the seal key, outside the place (`smriti seal-key escrow`); a
+    /// place with `seal_key` and no bundle, or a bundle of another key, is refused at opening.
+    seal_escrow: Option<PathBuf>,
 }
 
 /// The default of `can_hold`.
@@ -301,6 +304,7 @@ fn place_of(base: &Path, section: &PlaceSection) -> Result<(PlaceSpec, PlaceInfo
     spec.offline_only = section.offline_only;
     spec.check_age_ms = check_age_ms;
     spec.seal_key = section.seal_key.as_ref().map(|key| base.join(key));
+    spec.seal_escrow = section.seal_escrow.as_ref().map(|bundle| base.join(bundle));
     let info = PlaceInfo {
         name: section.name.clone(),
         id,

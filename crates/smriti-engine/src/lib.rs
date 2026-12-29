@@ -44,6 +44,7 @@ mod home;
 mod ids;
 mod index;
 mod journal;
+mod key_ledger;
 mod kinds;
 mod labelling;
 mod pages;
@@ -82,6 +83,9 @@ pub use error::ResolveError;
 pub use ids::Sha256Chain;
 pub use index::{Index, IndexLimits, ScanRequest, ScanRule};
 pub use journal::{JOURNAL_ASIDE_FOLDER, JOURNAL_FOLDER, record_key};
+pub use key_ledger::{
+    KEY_LEDGER_FILE, KeyEvent, KeyId, LedgerLine, append_key_event, read_key_ledger, shred_key,
+};
 pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
 pub use labelling::label_history;
 pub use pickup::Offer;

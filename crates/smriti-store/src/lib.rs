@@ -63,6 +63,8 @@ pub use s3::{
     create_bucket,
 };
 pub use seal::{
-    CHUNK_BYTES, KEY_FILE_HEADER, OpeningReader, PlaceLocation, SealKey, SealedPlace,
-    SealingReader, plain_size, write_new_key_file,
+    CHUNK_BYTES, ESCROW_FILE_HEADER, EscrowCost, KEY_FILE_HEADER, OpeningReader,
+    PASSPHRASE_BYTES_MIN, Passphrase, PlaceLocation, SealKey, SealedPlace, SealingReader,
+    check_escrow, escrow_key_id, open_escrow, plain_size, restore_key_file, write_escrow,
+    write_escrow_with, write_key_file, write_new_key_file,
 };

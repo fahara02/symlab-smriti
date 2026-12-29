@@ -14,6 +14,7 @@ mod example;
 mod ids;
 mod lock;
 mod out;
+mod seal_keys;
 mod session;
 mod settings;
 mod show;
@@ -72,5 +73,6 @@ fn run(args: Args) -> Result<u8, CliError> {
         Command::Conflicts => conflicts::list(&load()?, args.json),
         Command::ConflictShow(id) => conflicts::show(&load()?, id, args.json),
         Command::Resolve(resolve) => conflicts::resolve(&load()?, resolve),
+        Command::SealKey(action) => seal_keys::run(action, &args.config, args.json),
     }
 }

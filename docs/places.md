@@ -58,7 +58,92 @@ pub fn plain_size(sealed: u64) -> Option<u64>;
 ```
 
 `SealFault`: `KeyOnSamePlace`, `KeyUnreadable`, `KeyMalformed`, `NotSealed`, `WrongKey`,
-`Tampered`, `Truncated`, `NoRandomness`. Off by default: a place is sealed only when wrapped.
+`Tampered`, `Truncated`, `NoRandomness`, `EscrowMissing`, `EscrowMismatch`, `EscrowMalformed`,
+`EscrowOnSamePlace`, `WrongPassphrase`, `PassphraseTooShort`; `SealFault::code()` gives each
+its stable snake-case name (`escrow_missing`, ...), which is how `PlaceError` displays it. Off by
+default: a place is sealed only when wrapped.
+
+### Key escrow (`smriti_store`)
+
+```rust
+pub struct Passphrase;                     // wiped when dropped; Debug prints nothing of it
+impl Passphrase { pub fn new(text: String) -> Result<Passphrase, PlaceError> }
+pub struct EscrowCost { pub memory_kib: u32, pub passes: u32, pub lanes: u32 } // Default 64 MiB, 3, 1
+pub fn write_escrow(key: &SealKey, passphrase: &Passphrase, path: &Path)
+    -> Result<Sha256Bytes, PlaceError>;    // the bundle's SHA-256
+pub fn write_escrow_with(key, passphrase, path, cost: EscrowCost) -> Result<Sha256Bytes, PlaceError>;
+pub fn escrow_key_id(path: &Path) -> Result<[u8; 8], PlaceError>;      // no passphrase needed
+pub fn check_escrow(bundle: &Path, key: &SealKey, place: PlaceLocation<'_>) -> Result<(), PlaceError>;
+pub fn open_escrow(path: &Path, passphrase: &Passphrase) -> Result<SealKey, PlaceError>;
+pub fn restore_key_file(bundle: &Path, passphrase: &Passphrase, key_file: &Path)
+    -> Result<SealKey, PlaceError>;
+pub fn write_key_file(path: &Path, key: &SealKey) -> Result<(), PlaceError>;
+impl<P: Place> SealedPlace<P> { pub fn key_id(&self) -> [u8; 8] }
+```
+
+The bundle is six lines of text:
+
+```text
+smriti-seal-escrow 1
+key <16 hex: the key id>
+argon2id <memory KiB> <passes> <lanes>
+salt <32 hex>
+nonce <48 hex>
+sealed <96 hex: the 32-byte key sealed by XChaCha20-Poly1305, and its tag>
+```
+
+The wrapping key is Argon2id (version 0x13) of the passphrase and salt; the first four lines
+are the associated data, so a changed id, cost or salt fails like a wrong passphrase. A bundle
+asking for more than 1 GiB, 16 passes or 8 lanes is malformed. A passphrase must have at least
+12 bytes to seal a bundle.
+
+**Escrow required.** A `[[place]]` with `seal_key` must also name `seal_escrow = "<bundle>"`,
+outside the place. At opening the engine reads the bundle's key id (no passphrase) and refuses
+the place with `EngineError::Place { error: PlaceError::Sealing(..) }`: `EscrowMissing` when no
+bundle is named or it is not there, `EscrowMismatch` when it holds another key,
+`EscrowOnSamePlace` when it lies inside the place. Places without `seal_key` are untouched.
+
+**Commands.** `smriti seal-key new <file>`, `seal-key escrow <keyfile> <bundle>`,
+`seal-key restore <bundle> <keyfile>`, `seal-key check <keyfile> <bundle>` and
+`seal-key ledger [--json]`. The passphrase is read from the variable named by
+`--passphrase-env <NAME>`, else from one line of standard input; never from an argument, and
+never printed. A refused key or bundle exits 22. `check` opens the bundle with the passphrase
+and compares the keys, writing nothing.
+
+### Key ledger (`smriti_engine`)
+
+```rust
+pub const KEY_LEDGER_FILE: &str = "seal-keys.ledger";   // in the home folder, never at a place
+pub enum KeyEvent { Created(KeyId), Escrowed { key: KeyId, bundle: [u8; 32] },
+                    Sealed { key: KeyId, place: PlaceId }, Retired(KeyId), Shredded(KeyId) }
+pub struct LedgerLine { pub seq: u64, pub at_ms: u64, pub event: KeyEvent }
+pub fn append_key_event(home: &Path, at_ms: u64, event: KeyEvent) -> Result<LedgerLine, EngineError>;
+pub fn read_key_ledger(home: &Path) -> Result<Vec<LedgerLine>, EngineError>;
+pub fn shred_key(home: &Path, key_file: &Path, escrow: Option<&Path>, at_ms: u64)
+    -> Result<KeyId, EngineError>;
+```
+
+One line an event, like the control log: `<seq> <ms> created <key id>`, `escrowed <key id>
+<bundle sha256>`, `sealed <key id> <place hex>`, `retired <key id>`, `shredded <key id>`, closed
+by ` #<16 hex FNV-1a of the rest>`, flushed before the call returns. Numbers run from 1 without
+holes. A torn last line is left out and cut before the next append; a bad line before the end is
+damage (`EngineError::Home`, "read key ledger"). `seal-key new` and `escrow` append under the
+home lock; the engine appends `sealed` at opening, once per key and place. No ledger file is
+made while no place is sealed.
+
+### Crypto-shredding: done and next
+
+Done: `shred_key` destroys a key: it checks the named escrow bundle holds the same key (and
+destroys nothing otherwise), overwrites the bundle and the key file with zeros, flushes and
+removes them, then records `shredded`. Every copy sealed with the key can no longer be opened;
+a place configured with it no longer opens (`key_unreadable`). Overwriting is best effort: flash,
+copy-on-write file systems and backups may keep old blocks; the guarantee is that no copy of
+the key the archive knows of is left.
+
+Next: a command for it (`seal-key shred`, with the person's approval recorded as for a
+removal); a removal certificate that names the shredded key and the objects it sealed, so a
+shredded place's copies count as gone; `retired` written when a place moves to a new key, with
+re-sealing of its copies; bundles kept off-site recorded by place so all of them are named.
 
 ## Read-only external place (`smriti_store`)
 

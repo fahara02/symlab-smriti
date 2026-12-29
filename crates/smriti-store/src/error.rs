@@ -151,6 +151,41 @@ pub enum SealFault {
     Truncated,
     /// The system gave no random bytes for a nonce.
     NoRandomness,
+    /// A sealed place names no escrow bundle, or its bundle is not there.
+    EscrowMissing,
+    /// The escrow bundle holds another key than the place's.
+    EscrowMismatch,
+    /// The escrow bundle is not `smriti-seal-escrow 1` and its lines, or asks for a cost out
+    /// of bounds.
+    EscrowMalformed,
+    /// The escrow bundle lies inside the place it would open.
+    EscrowOnSamePlace,
+    /// The passphrase does not open the escrow bundle, or the bundle was changed.
+    WrongPassphrase,
+    /// The passphrase is empty, or too short to seal a bundle.
+    PassphraseTooShort,
+}
+
+impl SealFault {
+    /// The fault's stable name, for messages and scripts: `escrow_missing`, `wrong_key`, ...
+    pub const fn code(self) -> &'static str {
+        match self {
+            SealFault::KeyOnSamePlace => "key_on_same_place",
+            SealFault::KeyUnreadable => "key_unreadable",
+            SealFault::KeyMalformed => "key_malformed",
+            SealFault::NotSealed => "not_sealed",
+            SealFault::WrongKey => "wrong_key",
+            SealFault::Tampered => "tampered",
+            SealFault::Truncated => "truncated",
+            SealFault::NoRandomness => "no_randomness",
+            SealFault::EscrowMissing => "escrow_missing",
+            SealFault::EscrowMismatch => "escrow_mismatch",
+            SealFault::EscrowMalformed => "escrow_malformed",
+            SealFault::EscrowOnSamePlace => "escrow_on_same_place",
+            SealFault::WrongPassphrase => "wrong_passphrase",
+            SealFault::PassphraseTooShort => "passphrase_too_short",
+        }
+    }
 }
 
 /// A failure at a place.
@@ -231,6 +266,9 @@ impl fmt::Display for PlaceError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let PlaceError::Io { operation, error } = self {
             return write!(formatter, "{operation}: {error}");
+        }
+        if let PlaceError::Sealing(fault) = self {
+            return write!(formatter, "sealing: {}", fault.code());
         }
         write!(formatter, "{self:?}")
     }

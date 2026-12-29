@@ -4,6 +4,7 @@
 //! plain file, and the read-back after writing opens the sealed object and compares the plain
 //! hash. The key comes from a host-given file that must not lie inside the place.
 
+mod escrow;
 mod key;
 mod stream;
 
@@ -20,7 +21,11 @@ use crate::place::{
     Capabilities, Cloned, Head, HoldStatus, HoldTicket, ListEnd, Listed, Place, Receipt, Removed,
 };
 
-pub use key::{KEY_FILE_HEADER, PlaceLocation, SealKey, write_new_key_file};
+pub use escrow::{
+    ESCROW_FILE_HEADER, EscrowCost, PASSPHRASE_BYTES_MIN, Passphrase, check_escrow, escrow_key_id,
+    open_escrow, restore_key_file, write_escrow, write_escrow_with,
+};
+pub use key::{KEY_FILE_HEADER, PlaceLocation, SealKey, write_key_file, write_new_key_file};
 pub use stream::{CHUNK_BYTES, OpeningReader, SealingReader, plain_size};
 
 /// Bytes hashed at a time while opening.
@@ -36,6 +41,11 @@ impl<P: Place> SealedPlace<P> {
     /// Seals everything written to `inner` with `key`.
     pub fn new(inner: P, key: SealKey) -> SealedPlace<P> {
         SealedPlace { inner, key }
+    }
+
+    /// The id of the key that seals this place.
+    pub fn key_id(&self) -> [u8; 8] {
+        self.key.id()
     }
 
     /// The place underneath, which holds the sealed bytes.

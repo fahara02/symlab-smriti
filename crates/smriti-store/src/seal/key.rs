@@ -79,12 +79,17 @@ impl SealKey {
 pub fn write_new_key_file(path: &Path) -> Result<(), PlaceError> {
     let mut bytes = [0_u8; 32];
     getrandom::fill(&mut bytes).map_err(|_error| seal(SealFault::NoRandomness))?;
+    write_key_file(path, &SealKey::from_bytes(bytes))
+}
+
+/// Writes `key` to a new key file at `path`, create-only and synced.
+pub fn write_key_file(path: &Path, key: &SealKey) -> Result<(), PlaceError> {
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .map_err(PlaceError::io("create key file"))?;
-    let text = format!("{KEY_FILE_HEADER}\n{}\n", to_hex(&bytes));
+    let text = format!("{KEY_FILE_HEADER}\n{}\n", to_hex(key.bytes()));
     file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(PlaceError::io("write key file"))
@@ -96,13 +101,29 @@ fn seal(fault: SealFault) -> PlaceError {
 
 /// Refuses a key file that is the place's root or lies under it, links resolved.
 fn check_apart(path: &Path, place: PlaceLocation<'_>) -> Result<(), PlaceError> {
+    check_apart_of(
+        path,
+        place,
+        SealFault::KeyUnreadable,
+        SealFault::KeyOnSamePlace,
+    )
+}
+
+/// Refuses a file that is the place's root or lies under it, links resolved: `unreadable` when
+/// it cannot be resolved, `same_place` when it lies inside.
+pub(crate) fn check_apart_of(
+    path: &Path,
+    place: PlaceLocation<'_>,
+    unreadable: SealFault,
+    same_place: SealFault,
+) -> Result<(), PlaceError> {
     let PlaceLocation::Folder(root) = place else {
         return Ok(());
     };
-    let key = fs::canonicalize(path).map_err(|_error| seal(SealFault::KeyUnreadable))?;
+    let file = fs::canonicalize(path).map_err(|_error| seal(unreadable))?;
     let root = fs::canonicalize(root).map_err(PlaceError::io("resolve place root"))?;
-    if key.starts_with(&root) {
-        return Err(seal(SealFault::KeyOnSamePlace));
+    if file.starts_with(&root) {
+        return Err(seal(same_place));
     }
     Ok(())
 }

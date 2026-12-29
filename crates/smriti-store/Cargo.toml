@@ -25,6 +25,11 @@ chacha20poly1305 = { version = "=0.11.0", default-features = false, features = [
 # The system's random source, only for the 19-byte nonce prefix of each sealed object and for
 # new key files. MIT OR Apache-2.0.
 getrandom = { version = "=0.4.4", default-features = false }
+# Argon2id, to derive the key that seals an escrow bundle from a person's passphrase.
+# RustCrypto, pure Rust, MIT OR Apache-2.0.
+argon2 = { version = "=0.6.0", default-features = false, features = ["alloc", "zeroize"] }
+# Wipes passphrases and derived keys from memory when dropped. RustCrypto, MIT OR Apache-2.0.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Safe wrappers for renameat2(RENAME_NOREPLACE), ioctl(FICLONE) and posix_fadvise, so the crate

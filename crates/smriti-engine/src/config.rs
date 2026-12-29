@@ -57,6 +57,9 @@ pub struct PlaceSpec {
     /// Some to seal every copy written to the place (encryption at rest) with the key in this
     /// file, which must not lie inside the place. The place's own bookkeeping stays as it is.
     pub seal_key: Option<PathBuf>,
+    /// The escrow bundle of the seal key, outside the place: a sealed place without one, or
+    /// with one of another key, is refused at opening (`escrow_missing`, `escrow_mismatch`).
+    pub seal_escrow: Option<PathBuf>,
 }
 
 impl PlaceSpec {
@@ -73,6 +76,7 @@ impl PlaceSpec {
             offline: false,
             volume: None,
             seal_key: None,
+            seal_escrow: None,
         }
     }
 
@@ -97,6 +101,13 @@ impl PlaceSpec {
     #[must_use]
     pub fn with_seal_key(mut self, path: PathBuf) -> PlaceSpec {
         self.seal_key = Some(path);
+        self
+    }
+
+    /// The same place with the escrow bundle of its seal key named.
+    #[must_use]
+    pub fn with_seal_escrow(mut self, path: PathBuf) -> PlaceSpec {
+        self.seal_escrow = Some(path);
         self
     }
 

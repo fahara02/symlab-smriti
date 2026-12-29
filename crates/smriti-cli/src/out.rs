@@ -55,6 +55,9 @@ pub enum ErrorClass {
     HeadChanged,
     /// 21: a correction the archive refuses.
     Correction,
+    /// 22: a seal key or escrow bundle refused: unreadable, malformed, of another key, or a
+    /// passphrase that does not open the bundle.
+    Seal,
 }
 
 impl ErrorClass {
@@ -79,6 +82,7 @@ impl ErrorClass {
             ErrorClass::Head => 19,
             ErrorClass::HeadChanged => 20,
             ErrorClass::Correction => 21,
+            ErrorClass::Seal => 22,
         }
     }
 
@@ -144,7 +148,8 @@ impl ErrorClass {
             | ErrorClass::RestoreSourceUnfit
             | ErrorClass::AlreadyResolved
             | ErrorClass::Label
-            | ErrorClass::Correction => "",
+            | ErrorClass::Correction
+            | ErrorClass::Seal => "",
             ErrorClass::Head => {
                 " Nothing was written: the journal is behind the head file kept outside the places."
             }
@@ -296,6 +301,7 @@ mod tests {
             ErrorClass::Head,
             ErrorClass::HeadChanged,
             ErrorClass::Correction,
+            ErrorClass::Seal,
         ];
         let mut codes: Vec<u8> = all.iter().map(|class| class.code()).collect();
         codes.sort_unstable();
