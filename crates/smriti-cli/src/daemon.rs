@@ -71,6 +71,15 @@ fn serve(loaded: &Loaded, api: &ApiSettings, stop: &Receiver<()>) -> Result<u8, 
     config.fetch_roots = api.fetch_roots.clone();
     config.read_only = api.read_only;
     config.certificate_key = api.certificate_key.clone();
+    config.retention_rules = api
+        .retention
+        .iter()
+        .map(|(key, value, days)| smriti_api::RetentionRule {
+            key: key.clone(),
+            value: value.clone(),
+            days: *days,
+        })
+        .collect();
     let server = Server::start(config)
         .map_err(|error| CliError::failed(format!("the control API did not start: {error:?}")))?;
     out::line(&format!(

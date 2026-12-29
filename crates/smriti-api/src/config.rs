@@ -43,6 +43,9 @@ pub struct ApiConfig {
     /// The operator's signing key for removal certificates (32 bytes of seed, as the engine
     /// reads it), never on a place; none: issuing answers `certificate_key_unfit`.
     pub certificate_key: Option<PathBuf>,
+    /// Retention by label: an object offered with a rule's label is kept for its days, set
+    /// journaled at offer time (the first rule that matches).
+    pub retention_rules: Vec<RetentionRule>,
 }
 
 impl ApiConfig {
@@ -64,6 +67,7 @@ impl ApiConfig {
             keys_kept: KEYS_KEPT_DEFAULT,
             read_only: false,
             certificate_key: None,
+            retention_rules: Vec::new(),
         }
     }
 
@@ -117,3 +121,14 @@ impl fmt::Display for StartError {
 }
 
 impl std::error::Error for StartError {}
+
+/// A retention rule: objects with this label are kept this many days from their offer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RetentionRule {
+    /// The label's key.
+    pub key: String,
+    /// The label's value.
+    pub value: String,
+    /// The days kept.
+    pub days: u64,
+}

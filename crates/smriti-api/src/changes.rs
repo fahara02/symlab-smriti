@@ -236,7 +236,9 @@ impl Worker {
         let labels = label_list(&body.labels);
         let labels_kept = !labels.is_empty();
         let manifest = manifest_of(object, size, (body.origin, derived, body.names));
+        let rule_labels = body.labels.clone();
         let outcome = self.offer_one_labelled(Offer { path, manifest }, labels)?;
+        self.retain_by_rule((object, outcome), &rule_labels, meta)?;
         let (record, valid) = self.answered_record(object)?;
         let data = json!({ "object": object_text(object), "valid_copies": valid, "job": null });
         let _seq = self.emit(&format!("object.{}", outcome.name()), data, Some(meta))?;
@@ -244,6 +246,32 @@ impl Worker {
             json!({ "object": object_text(object), "outcome": outcome.name(),
             "copies": record.get("copies").cloned().unwrap_or(Value::Null), "labels_kept": labels_kept }),
         )
+    }
+
+    /// A newly kept object whose labels match a retention rule is kept that rule's days from
+    /// now: set journaled, as `POST /v1/retention/set` would.
+    fn retain_by_rule(
+        &mut self,
+        (object, outcome): (ObjectId, Outcome),
+        labels: &BTreeMap<String, String>,
+        meta: &Meta,
+    ) -> Result<(), ApiError> {
+        if outcome != Outcome::Accepted {
+            return Ok(());
+        }
+        let rule = self.shared.config.retention_rules.iter().find(|rule| {
+            labels
+                .get(&rule.key)
+                .is_some_and(|value| *value == rule.value)
+        });
+        let Some(rule) = rule else {
+            return Ok(());
+        };
+        let until = now_ms().saturating_add(rule.days.saturating_mul(86_400_000));
+        let body = serde_json::json!({
+            "object": object_text(object), "until_ms": until, "person": "retention-rule",
+        });
+        self.set_retention(body, meta).map(|_answer| ())
     }
 
     /// Where offered files may lie: the configured roots and the home's intake folder.

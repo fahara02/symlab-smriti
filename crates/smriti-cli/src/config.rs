@@ -44,6 +44,16 @@ struct FileConfig {
 /// The `[api]` table: with it, `smriti run` serves the control API.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct RetentionSection {
+    /// `key=value`.
+    label: String,
+    /// Days kept from the offer.
+    days: u64,
+}
+
+/// `[api]`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ApiSection {
     /// The unix socket (unix; default `<home>/api.sock`).
     socket: Option<PathBuf>,
@@ -60,6 +70,9 @@ struct ApiSection {
     /// Start in read-only mode.
     #[serde(default)]
     read_only: bool,
+    /// Retention by label: `[[api.retention]] label = "key=value"`, `days = N`.
+    #[serde(default)]
+    retention: Vec<RetentionSection>,
     /// The signing key file for removal certificates.
     certificate_key: Option<PathBuf>,
 }
@@ -81,6 +94,8 @@ pub struct ApiSettings {
     pub read_only: bool,
     /// The signing key file for removal certificates.
     pub certificate_key: Option<PathBuf>,
+    /// Retention by label: (key, value, days).
+    pub retention: Vec<(String, String, u64)>,
 }
 
 /// The `[adopt]` table.
@@ -232,6 +247,14 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
             fetch_roots: join(&section.fetch_roots),
             read_only: section.read_only,
             certificate_key: section.certificate_key.as_ref().map(|path| base.join(path)),
+            retention: section
+                .retention
+                .iter()
+                .filter_map(|rule| {
+                    let (key, value) = rule.label.split_once('=')?;
+                    Some((key.to_owned(), value.to_owned(), rule.days))
+                })
+                .collect(),
         }
     });
     Ok(Loaded {

@@ -562,3 +562,42 @@ fn bytes_uploaded_in_the_request_are_kept_and_their_answer_is_the_receipt() {
     assert_eq!(code(&wrong), "digest_mismatch");
     server.stop();
 }
+
+// covers: REQ-API-026
+#[test]
+fn an_offer_with_a_retention_rules_label_is_kept_for_its_days() {
+    let work = fresh_folder("retain");
+    let mut settings = config(&work);
+    settings.retention_rules = vec![smriti_api::RetentionRule {
+        key: "kind".to_owned(),
+        value: "voice".to_owned(),
+        days: 90,
+    }];
+    let server = Server::start(settings).unwrap();
+    let client = Client::new(&server);
+    let kept = client.upload(
+        b"invented voice part",
+        "retain-1",
+        &[("Smriti-Labels", r#"{"kind":"voice"}"#)],
+    );
+    assert_eq!(kept.body["outcome"], "accepted", "{:?}", kept.body);
+    let other = client.upload(
+        b"invented other part",
+        "retain-2",
+        &[("Smriti-Labels", r#"{"kind":"note"}"#)],
+    );
+    assert_eq!(other.body["outcome"], "accepted");
+    let events = client.events(0).body;
+    let set: Vec<&Value> = events["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|event| event["kind"] == "retention.set")
+        .collect();
+    assert_eq!(
+        set.len(),
+        1,
+        "only the rule's label is retained: {events:?}"
+    );
+    server.stop();
+}

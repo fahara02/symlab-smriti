@@ -37,7 +37,9 @@ mod upload;
 mod volumes;
 mod worker;
 
-pub use config::{ApiConfig, EVENTS_KEPT_DEFAULT, KEYS_KEPT_DEFAULT, Listen, StartError};
+pub use config::{
+    ApiConfig, EVENTS_KEPT_DEFAULT, KEYS_KEPT_DEFAULT, Listen, RetentionRule, StartError,
+};
 pub use error::{ApiError, Code};
 pub use ids::{object_text, parse_object, parse_place, place_text};
 pub use server::{Listening, Server};
