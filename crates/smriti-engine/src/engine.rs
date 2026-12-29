@@ -16,7 +16,7 @@ use smriti_core::{
 use smriti_layout::LayoutError;
 use smriti_layout::adopted::{self, AdoptConfig, ForeignDigestChecker, Found};
 use smriti_layout::native::{self, manifest::ObjectManifest};
-use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, RemovablePlace};
+use smriti_store::{FolderPlace, FolderSetup, Place, PlaceError, RemovablePlace, SealedPlace};
 
 use crate::clock::HostClock;
 use crate::config::{EngineConfig, PlaceSpec};
@@ -55,6 +55,8 @@ pub(crate) enum Store {
     Folder(FolderPlace),
     /// A removable volume: open while it is attached, none while it is away.
     Volume(Option<RemovablePlace>),
+    /// A folder place whose copies are sealed (encryption at rest).
+    Sealed(SealedPlace<FolderPlace>),
 }
 
 impl Spot {
@@ -63,6 +65,7 @@ impl Spot {
         match &self.store {
             Store::Folder(folder) => Some(folder),
             Store::Volume(volume) => volume.as_ref().map(|volume| -> &dyn Place { volume }),
+            Store::Sealed(sealed) => Some(sealed),
         }
     }
 
@@ -71,6 +74,7 @@ impl Spot {
         match &self.store {
             Store::Folder(folder) => Some(folder),
             Store::Volume(volume) => volume.as_ref().map(RemovablePlace::folder),
+            Store::Sealed(sealed) => Some(sealed.inner()),
         }
     }
 }
@@ -403,6 +407,14 @@ impl Engine {
     /// This run's number.
     pub fn epoch(&self) -> Epoch {
         self.epoch
+    }
+
+    /// The place with id `place` as its copies are read and written: through its seal when it
+    /// is a sealed place (the plain bytes), as the folder otherwise. Fetches and read-backs
+    /// read copies here; [`Engine::place`] is the folder underneath, for its bookkeeping.
+    pub fn copies(&self, place: PlaceId) -> Option<&dyn Place> {
+        let spot = self.spots.iter().find(|spot| spot.spec.id == place)?;
+        spot.place()
     }
 
     /// The folder place with id `place`.

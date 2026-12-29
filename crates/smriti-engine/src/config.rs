@@ -54,6 +54,9 @@ pub struct PlaceSpec {
     /// Some for a removable volume: it is opened when the host says it is mounted, not at
     /// start, is offline-only and grants no holds.
     pub volume: Option<VolumeSpec>,
+    /// Some to seal every copy written to the place (encryption at rest) with the key in this
+    /// file, which must not lie inside the place. The place's own bookkeeping stays as it is.
+    pub seal_key: Option<PathBuf>,
 }
 
 impl PlaceSpec {
@@ -69,6 +72,7 @@ impl PlaceSpec {
             media: MediaKind::Unknown,
             offline: false,
             volume: None,
+            seal_key: None,
         }
     }
 
@@ -87,6 +91,13 @@ impl PlaceSpec {
             volume: Some(volume),
             ..PlaceSpec::new(root, id, nodes)
         }
+    }
+
+    /// The same place with its copies sealed by the key in this file.
+    #[must_use]
+    pub fn with_seal_key(mut self, path: PathBuf) -> PlaceSpec {
+        self.seal_key = Some(path);
+        self
     }
 
     /// The same place with its medium and offline mark declared.

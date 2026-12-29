@@ -71,10 +71,10 @@ pub fn fetch_one(
     let mut outcome = Fetched::Failed("no_reachable_copy");
     let mut doubted_places = Vec::new();
     for place in sources {
-        let Some(folder) = engine.place(place) else {
+        let Some(copies) = engine.copies(place) else {
             continue;
         };
-        let (fetched, doubted) = copy_from(folder, object, destination);
+        let (fetched, doubted) = copy_from(copies, object, destination);
         outcome = fetched;
         if doubted {
             doubted_places.push(place);

@@ -128,6 +128,9 @@ struct PlaceSection {
     /// and granting no holds.
     #[serde(default)]
     removable: bool,
+    /// Seal every copy written here (encryption at rest) with the key in this file, outside the
+    /// place (`smriti seal-key new <file>` makes one).
+    seal_key: Option<PathBuf>,
 }
 
 /// The default of `can_hold`.
@@ -237,26 +240,7 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         settings,
         places: specs,
     };
-    let api = file.api.as_ref().map(|section| {
-        let join = |paths: &[PathBuf]| paths.iter().map(|path| base.join(path)).collect();
-        ApiSettings {
-            socket: section.socket.as_ref().map(|path| base.join(path)),
-            port: section.port,
-            token_file: section.token_file.as_ref().map(|path| base.join(path)),
-            offer_roots: join(&section.offer_roots),
-            fetch_roots: join(&section.fetch_roots),
-            read_only: section.read_only,
-            certificate_key: section.certificate_key.as_ref().map(|path| base.join(path)),
-            retention: section
-                .retention
-                .iter()
-                .filter_map(|rule| {
-                    let (key, value) = rule.label.split_once('=')?;
-                    Some((key.to_owned(), value.to_owned(), rule.days))
-                })
-                .collect(),
-        }
-    });
+    let api = file.api.as_ref().map(|section| api_settings(base, section));
     Ok(Loaded {
         path: path.to_path_buf(),
         engine,
@@ -316,6 +300,7 @@ fn place_of(base: &Path, section: &PlaceSection) -> Result<(PlaceSpec, PlaceInfo
     spec.can_hold = section.can_hold;
     spec.offline_only = section.offline_only;
     spec.check_age_ms = check_age_ms;
+    spec.seal_key = section.seal_key.as_ref().map(|key| base.join(key));
     let info = PlaceInfo {
         name: section.name.clone(),
         id,
@@ -325,6 +310,28 @@ fn place_of(base: &Path, section: &PlaceSection) -> Result<(PlaceSpec, PlaceInfo
         volume: section.volume.clone(),
     };
     Ok((spec, info))
+}
+
+/// The `[api]` section's settings, with its paths below `base`.
+fn api_settings(base: &Path, section: &ApiSection) -> ApiSettings {
+    let join = |paths: &[PathBuf]| paths.iter().map(|path| base.join(path)).collect();
+    ApiSettings {
+        socket: section.socket.as_ref().map(|path| base.join(path)),
+        port: section.port,
+        token_file: section.token_file.as_ref().map(|path| base.join(path)),
+        offer_roots: join(&section.offer_roots),
+        fetch_roots: join(&section.fetch_roots),
+        read_only: section.read_only,
+        certificate_key: section.certificate_key.as_ref().map(|path| base.join(path)),
+        retention: section
+            .retention
+            .iter()
+            .filter_map(|rule| {
+                let (key, value) = rule.label.split_once('=')?;
+                Some((key.to_owned(), value.to_owned(), rule.days))
+            })
+            .collect(),
+    }
 }
 
 /// How an adopted tree is read: the file's values over the usual ones.

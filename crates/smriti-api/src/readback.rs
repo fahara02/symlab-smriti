@@ -104,7 +104,7 @@ impl Worker {
     fn read_place(&mut self, place: PlaceId) -> Result<Vec<(ObjectId, &'static str)>, ApiError> {
         let engine = self.engine()?;
         let folder = engine
-            .place(place)
+            .copies(place)
             .ok_or_else(|| ApiError::new(Code::UnknownPlace, "not a folder place open now"))?;
         let mut found = Vec::new();
         for object in engine.index().objects() {

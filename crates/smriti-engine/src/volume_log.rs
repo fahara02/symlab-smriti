@@ -115,7 +115,7 @@ fn read_record(place: &dyn Place, key: &Key) -> Option<VolumeLogEntry> {
 
 /// True for a folder place, where the volume log lies.
 fn is_folder(spot: &Spot) -> bool {
-    matches!(spot.store, Store::Folder(_))
+    matches!(spot.store, Store::Folder(_) | Store::Sealed(_))
 }
 
 /// A volume spot for a registration, away until attached.

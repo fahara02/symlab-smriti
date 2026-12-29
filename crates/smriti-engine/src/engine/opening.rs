@@ -166,10 +166,24 @@ fn open_spot(spec: &PlaceSpec, epoch: Epoch) -> Result<Spot, EngineError> {
         });
     }
     native::init(&folder).map_err(|error: LayoutError| EngineError::Layout(error))?;
+    let store = store_of(spec, folder)?;
     let spec = spec.clone();
     Ok(Spot {
         spec,
-        store: Store::Folder(folder),
+        store,
         attached: false,
     })
+}
+
+/// A folder place as the engine keeps it: sealed when its spec names a seal key.
+fn store_of(spec: &PlaceSpec, folder: FolderPlace) -> Result<Store, EngineError> {
+    let Some(path) = &spec.seal_key else {
+        return Ok(Store::Folder(folder));
+    };
+    let location = smriti_store::PlaceLocation::Folder(&spec.root);
+    let key = smriti_store::SealKey::load(path, location).map_err(|error| EngineError::Place {
+        place: spec.id,
+        error,
+    })?;
+    Ok(Store::Sealed(SealedPlace::new(folder, key)))
 }
