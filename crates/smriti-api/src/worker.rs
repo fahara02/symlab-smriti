@@ -114,6 +114,19 @@ pub enum Governed {
     Certificates(String),
 }
 
+/// A page of `GET /v1/objects`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectsPage {
+    /// Which objects.
+    pub filter: Filter,
+    /// Only objects with this label (key, value).
+    pub label: Option<(String, String)>,
+    /// The cursor.
+    pub after: Option<String>,
+    /// The most ids.
+    pub limit: usize,
+}
+
 /// What a request asks of the worker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
@@ -122,14 +135,7 @@ pub enum Command {
     /// `GET /v1/places`.
     Places,
     /// `GET /v1/objects`.
-    Objects {
-        /// Which objects.
-        filter: Filter,
-        /// The cursor.
-        after: Option<String>,
-        /// The most ids.
-        limit: usize,
-    },
+    Objects(ObjectsPage),
     /// `POST /v1/query`.
     Query(Value),
     /// `POST /v1/offer`.

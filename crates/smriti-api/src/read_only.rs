@@ -24,7 +24,7 @@ impl Command {
         match self {
             Command::Status
             | Command::Places
-            | Command::Objects { .. }
+            | Command::Objects(_)
             | Command::Query(_)
             | Command::ConfigGet
             | Command::Conflicts

@@ -167,6 +167,33 @@ pub fn allowed_path(text: &str, field: &str, roots: &[PathBuf]) -> Result<PathBu
     Ok(path)
 }
 
+/// The labels of an offer, in key order.
+fn label_list(labels: &BTreeMap<String, String>) -> Vec<smriti_core::Label> {
+    labels
+        .iter()
+        .map(|(key, value)| smriti_core::Label {
+            key: key.clone(),
+            value: value.clone(),
+        })
+        .collect()
+}
+
+/// An offered object's manifest.
+fn manifest_of(
+    object: ObjectId,
+    size: u64,
+    (origin, derived, names): (Option<String>, Option<ObjectId>, Vec<String>),
+) -> ObjectManifest {
+    ObjectManifest {
+        id: smriti_layout::ObjectId(object.0),
+        size,
+        origin: origin.unwrap_or_default(),
+        derived_from: derived.map(|id| smriti_layout::ObjectId(id.0)),
+        foreign: Vec::new(),
+        names,
+    }
+}
+
 /// The size and SHA-256 of a file.
 fn hash_file(path: &std::path::Path) -> Result<(u64, ObjectId), ApiError> {
     let unreadable = |error: std::io::Error| {
@@ -206,21 +233,16 @@ impl Worker {
         let data =
             json!({ "object": object_text(object), "path": body.path, "labels": body.labels });
         let _seq = self.emit("object.offered", data, Some(meta))?;
-        let manifest = ObjectManifest {
-            id: smriti_layout::ObjectId(object.0),
-            size,
-            origin: body.origin.unwrap_or_default(),
-            derived_from: derived.map(|id| smriti_layout::ObjectId(id.0)),
-            foreign: Vec::new(),
-            names: body.names,
-        };
-        let outcome = self.offer_one(Offer { path, manifest })?;
+        let labels = label_list(&body.labels);
+        let labels_kept = !labels.is_empty();
+        let manifest = manifest_of(object, size, (body.origin, derived, body.names));
+        let outcome = self.offer_one_labelled(Offer { path, manifest }, labels)?;
         let (record, valid) = self.answered_record(object)?;
         let data = json!({ "object": object_text(object), "valid_copies": valid, "job": null });
         let _seq = self.emit(&format!("object.{}", outcome.name()), data, Some(meta))?;
         Ok(
             json!({ "object": object_text(object), "outcome": outcome.name(),
-            "copies": record.get("copies").cloned().unwrap_or(Value::Null), "labels_kept": false }),
+            "copies": record.get("copies").cloned().unwrap_or(Value::Null), "labels_kept": labels_kept }),
         )
     }
 
@@ -248,8 +270,18 @@ impl Worker {
 
     /// Offers one object and runs until the archive has decided about it.
     pub(crate) fn offer_one(&mut self, offer: Offer) -> Result<Outcome, ApiError> {
+        self.offer_one_labelled(offer, Vec::new())
+    }
+
+    /// Offers one object with its labels (kept with it, journaled) and runs until the archive has
+    /// decided about it.
+    pub(crate) fn offer_one_labelled(
+        &mut self,
+        offer: Offer,
+        labels: Vec<smriti_core::Label>,
+    ) -> Result<Outcome, ApiError> {
         let before = self.engine()?.report().clone();
-        let answer = self.with_engine(|engine| engine.offer(offer))?;
+        let answer = self.with_engine(|engine| engine.offer_labelled(offer, labels))?;
         taken(answer)?;
         self.with_engine(Engine::run_until_idle)?;
         let after = self.engine()?.report();

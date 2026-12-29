@@ -277,7 +277,11 @@ fn reserved_endpoints_and_paths_outside_the_roots_answer_typed_errors() {
     assert_eq!(code(&drill), "not_built");
     assert_eq!(drill.body["error"]["details"]["feature"], "drill");
     assert_eq!(code(&client.get("/v1/health")), "not_built");
-    assert_eq!(code(&client.get("/v1/objects?label=a:b")), "not_built");
+    assert_eq!(
+        client.get("/v1/objects?label=a:b").status,
+        200,
+        "a label query is answered"
+    );
     assert_eq!(code(&client.get("/v1/nothing")), "not_found");
     assert_eq!(code(&client.get("/v1/offer")), "method_not_allowed");
     let outside = work.join("outside.bin");
@@ -528,12 +532,19 @@ fn bytes_uploaded_in_the_request_are_kept_and_their_answer_is_the_receipt() {
     );
     assert_eq!(answer.status, 200, "{:?}", answer.body);
     assert_eq!(answer.body["outcome"], "accepted");
+    assert_eq!(answer.body["labels_kept"], true);
     assert_eq!(answer.body["object"].as_str(), Some(digest.as_str()));
     let intake = work.join("home").join("intake");
     let waiting = std::fs::read_dir(&intake)
         .map(|entries| entries.count())
         .unwrap_or(0);
     assert_eq!(waiting, 0, "the waiting copy goes once answered");
+    // Found again by its label, for playback.
+    let found = client.get("/v1/objects?label=dictation:d-1");
+    assert_eq!(found.status, 200, "{:?}", found.body);
+    assert_eq!(found.body["objects"], json!([digest.clone()]));
+    let none = client.get("/v1/objects?label=dictation:d-2");
+    assert_eq!(none.body["objects"], json!([]));
     // Sent again with the same key: the same answer, replayed.
     let again = client.upload(
         &bytes,

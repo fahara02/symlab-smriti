@@ -41,6 +41,7 @@ const FEATURES: &[(&str, bool)] = &[
     ("media", true),
     ("at_risk", false),
     ("query_labels", false),
+    ("objects_by_label", true),
     ("conflicts", true),
     ("config", true),
     ("places_live", false),
@@ -103,11 +104,7 @@ impl Worker {
         match command {
             Command::Status => self.status(),
             Command::Places => Ok(self.places()),
-            Command::Objects {
-                filter,
-                after,
-                limit,
-            } => self.objects((filter, after.as_deref(), limit)),
+            Command::Objects(page) => self.objects(&page),
             Command::Query(body) => self.query(body),
             Command::Offer(body) => self.offer(body, meta),
             Command::Adopt(body) => self.queue_adopt(body, meta),
@@ -295,7 +292,7 @@ impl Worker {
         Ok(json!({ "records": records }))
     }
 
-    fn objects(&mut self, page: (records::Filter, Option<&str>, usize)) -> Result<Value, ApiError> {
+    fn objects(&mut self, page: &crate::worker::ObjectsPage) -> Result<Value, ApiError> {
         let _open = self.engine()?;
         let rule = self
             .rule()
@@ -304,7 +301,8 @@ impl Worker {
             .engine
             .as_ref()
             .ok_or_else(|| ApiError::new(Code::Unavailable, "not open"))?;
-        records::list_page(engine.index(), &rule, page)
+        let window = (page.filter, page.after.as_deref(), page.limit);
+        records::list_page(engine.index(), &rule, window, page.label.as_ref())
     }
 }
 

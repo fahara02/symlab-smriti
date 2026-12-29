@@ -164,12 +164,52 @@ pub fn answer(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> 
 fn reserved(request: &Request) -> Option<&'static str> {
     let method = request.method.as_str();
     let path = request.path.as_str();
-    let listed = RESERVED
+    RESERVED
         .iter()
         .find(|(known_method, known_path, _)| *known_method == method && *known_path == path)
-        .map(|(_, _, feature)| *feature);
-    let labelled = path == "/v1/objects" && request.query("label").is_some();
-    listed.or_else(|| labelled.then_some("query_labels"))
+        .map(|(_, _, feature)| *feature)
+}
+
+/// `GET /v1/objects`: a page of object ids, by state and label.
+fn objects(sender: &Sender<Msg>, request: &Request) -> Result<Value, ApiError> {
+    let filter = request.query("state").unwrap_or("all");
+    let filter = Filter::parse(filter).ok_or_else(|| ApiError::field("state", "unknown"))?;
+    let limit = number(request, "limit", 100, (1, 1_000))?;
+    let page = crate::worker::ObjectsPage {
+        filter,
+        label: request.query("label").map(label_pair).transpose()?,
+        after: request.query("after").map(str::to_owned),
+        limit: usize::try_from(limit).unwrap_or(usize::MAX),
+    };
+    call(sender, Command::Objects(page), Meta::default())
+}
+
+/// A `label=key:value` query value, percent-decoded.
+fn label_pair(text: &str) -> Result<(String, String), ApiError> {
+    let decoded = percent_decoded(text).ok_or_else(|| ApiError::field("label", "key:value"))?;
+    let (key, value) = decoded
+        .split_once(':')
+        .filter(|(key, value)| !key.is_empty() && !value.is_empty())
+        .ok_or_else(|| ApiError::field("label", "key:value"))?;
+    Ok((key.to_owned(), value.to_owned()))
+}
+
+/// A query value with its `%XX` escapes and `+` decoded; `None` when not UTF-8 or malformed.
+fn percent_decoded(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.bytes();
+    while let Some(byte) = rest.next() {
+        match byte {
+            b'%' => {
+                let high = char::from(rest.next()?).to_digit(16)?;
+                let low = char::from(rest.next()?).to_digit(16)?;
+                bytes.push(u8::try_from(high.checked_mul(16)?.checked_add(low)?).ok()?);
+            }
+            b'+' => bytes.push(b' '),
+            other => bytes.push(other),
+        }
+    }
+    String::from_utf8(bytes).ok()
 }
 
 /// The answers to `GET`.
@@ -188,23 +228,7 @@ fn read(shared: &Arc<Shared>, sender: &Sender<Msg>, request: &Request) -> Result
         "/v1/certificates" => certificates(sender, request),
         "/v1/conflicts" => call(sender, Command::Conflicts, Meta::default()),
         "/v1/config" => call(sender, Command::ConfigGet, Meta::default()),
-        "/v1/objects" => {
-            let filter = request.query("state").unwrap_or("all");
-            let filter =
-                Filter::parse(filter).ok_or_else(|| ApiError::field("state", "unknown"))?;
-            let limit = number(request, "limit", 100, (1, 1_000))?;
-            let after = request.query("after").map(str::to_owned);
-            let limit = usize::try_from(limit).unwrap_or(usize::MAX);
-            call(
-                sender,
-                Command::Objects {
-                    filter,
-                    after,
-                    limit,
-                },
-                Meta::default(),
-            )
-        }
+        "/v1/objects" => objects(sender, request),
         "/v1/events" => events(shared, request),
         "/v1/holds" => holds(shared, request),
         "/v1/jobs" => jobs(shared, request),

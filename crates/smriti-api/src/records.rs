@@ -207,11 +207,12 @@ pub fn list_page(
     index: &Index,
     rule: &Rule<'_>,
     (filter, after, limit): (Filter, Option<&str>, usize),
+    label: Option<&(String, String)>,
 ) -> Result<Value, ApiError> {
     let ids = if filter == Filter::OldestCheck {
         oldest_check_page(index, after, limit)?
     } else {
-        id_page(index, rule, (filter, after, limit))?
+        id_page(index, rule, (filter, after, limit), label)?
     };
     let next = if ids.len() < limit {
         Value::Null
@@ -231,6 +232,7 @@ fn id_page(
     index: &Index,
     rule: &Rule<'_>,
     (filter, after, limit): (Filter, Option<&str>, usize),
+    label: Option<&(String, String)>,
 ) -> Result<Vec<(String, ObjectId)>, ApiError> {
     let start = match after {
         None => None,
@@ -252,7 +254,13 @@ fn id_page(
         let Some(record) = index.record(object).map_err(internal)? else {
             continue;
         };
-        if filter.admits(&record, rule) {
+        let labelled = label.is_none_or(|(key, value)| {
+            index
+                .labels(object)
+                .iter()
+                .any(|kept| kept.key == *key && kept.value == *value)
+        });
+        if labelled && filter.admits(&record, rule) {
             page.push((format!("i{}", object_text(object)), object));
         }
     }
