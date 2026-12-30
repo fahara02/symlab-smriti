@@ -79,6 +79,6 @@ fn checked_step(archive: &Archive<Sha256Chain>, step: &Step) -> Result<(), Engin
 pub(crate) fn open_existing(places: &[PlaceSpec]) -> Result<Vec<Store>, EngineError> {
     places
         .iter()
-        .map(|spec| open_store(spec, REBUILD_INSTANCE, false))
+        .map(|spec| open_store(spec, REBUILD_INSTANCE, false, None))
         .collect()
 }

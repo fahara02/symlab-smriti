@@ -2,6 +2,7 @@
 //! places declared and attached.
 
 use super::*;
+use crate::keyring::TenantName;
 
 impl Engine {
     /// Opens the places (making a folder a place if it is not one yet), takes the next run
@@ -18,7 +19,7 @@ impl Engine {
         head: Option<HeadFile>,
     ) -> Result<Engine, EngineError> {
         let epoch = home::next_epoch(&config.home)?;
-        let spots = open_spots(&config.places, epoch)?;
+        let (keys, spots) = open_keyed(config, epoch)?;
         let decisions = Decisions::load(&place_list(&spots))?;
         let mut draft = config.settings.clone();
         draft.writer = decisions.writer_for(draft.writer);
@@ -51,6 +52,7 @@ impl Engine {
             offers_since_run: 0,
             label_override: None,
             volumes: Volumes::default(),
+            keys,
         };
         engine.replay_volume_log()?;
         engine.start(step, &decisions)?;
@@ -59,7 +61,8 @@ impl Engine {
 
     /// Merges the journals, declares, attaches, and runs.
     fn start(&mut self, opening: Step, decisions: &Decisions) -> Result<(), EngineError> {
-        crate::key_ledger::record_sealed(&self.home, self.core.last_ms, &self.spots)?;
+        let archive_kek = self.keys.require_escrow(&TenantName::archive()).ok();
+        crate::key_ledger::record_sealed(&self.home, self.core.last_ms, &self.spots, archive_kek)?;
         let read = opening
             .wishes
             .iter()
@@ -130,12 +133,49 @@ impl Engine {
     }
 }
 
-/// Opens every configured place.
-fn open_spots(places: &[PlaceSpec], epoch: Epoch) -> Result<Vec<Spot>, EngineError> {
+/// The home's key ring and the places, the sealed ones sealing with it; refused unless the
+/// archive's own KEK has a confirmed escrow when a place is sealed.
+fn open_keyed(
+    config: &EngineConfig,
+    epoch: Epoch,
+) -> Result<(Arc<KeyRing>, Vec<Spot>), EngineError> {
+    let keys = KeyRing::open(&config.home).map_err(EngineError::Keys)?;
+    let places = with_home_keys(&config.places, &config.home);
+    let spots = open_spots(&places, epoch, &keys)?;
+    if spots.iter().any(|spot| spot.spec.tenant_keys.is_some()) {
+        let _kek = keys
+            .require_escrow(&TenantName::archive())
+            .map_err(EngineError::Keys)?;
+    }
+    Ok((keys, spots))
+}
+
+/// The places, each sealed one (its own old `seal_key` included) sealing new files with the
+/// data keys of the engine's home.
+fn with_home_keys(places: &[PlaceSpec], home: &Path) -> Vec<PlaceSpec> {
     places
         .iter()
         .map(|spec| {
-            let store = crate::spot::open_store(spec, u64::from(epoch.0), true)?;
+            let sealed = spec.tenant_keys.is_some() || spec.seal_key.is_some();
+            let mut spec = spec.clone();
+            if sealed {
+                spec.tenant_keys = Some(home.to_path_buf());
+            }
+            spec
+        })
+        .collect()
+}
+
+/// Opens every configured place, the sealed ones with the engine's key ring.
+fn open_spots(
+    places: &[PlaceSpec],
+    epoch: Epoch,
+    keys: &Arc<KeyRing>,
+) -> Result<Vec<Spot>, EngineError> {
+    places
+        .iter()
+        .map(|spec| {
+            let store = crate::spot::open_store(spec, u64::from(epoch.0), true, Some(keys))?;
             Ok(Spot {
                 spec: spec.clone(),
                 store,

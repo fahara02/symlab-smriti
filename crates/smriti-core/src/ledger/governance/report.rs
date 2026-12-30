@@ -205,5 +205,6 @@ pub fn finished_removal(
         purge_started_at,
         issued_at,
         journal_head,
+        keys_destroyed: Vec::new(),
     })
 }

@@ -1,7 +1,7 @@
 //! The `[place.s3]` table of a `[[place]]` with `kind = "s3"`: an S3-compatible bucket that
 //! holds the place's copies, sealed. The keys to sign with are named by environment variable,
-//! never written in the file; an S3 place without `seal_key` and `seal_escrow` is refused here,
-//! at load, before anything could be sent.
+//! never written in the file; an S3 place that is not sealed (`sealed = true`, or an old
+//! `seal_key` with its `seal_escrow`) is refused here, at load, before anything could be sent.
 
 use serde::Deserialize;
 use smriti_engine::{PlaceSpec, S3Spec};

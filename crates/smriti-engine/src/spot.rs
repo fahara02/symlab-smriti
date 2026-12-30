@@ -2,22 +2,26 @@
 //! folder, a folder whose copies are sealed, a removable volume, or an S3-compatible bucket
 //! whose copies are always sealed. The engine opens places to run; the rebuild, the head
 //! anchor's view and the resolution of conflicts open them to read the same way, so that a
-//! sealed place's journal is read through its seal everywhere.
+//! sealed place's journal is read through its seal everywhere. A sealed place seals new files
+//! with the data keys of the home's key ring and reads files an older Smriti sealed with the
+//! place's own `seal_key`.
 
 use std::fs;
+use std::sync::Arc;
 
 use smriti_core::WishAnswer;
 use smriti_layout::LayoutError;
 use smriti_layout::native;
 use smriti_store::{
-    FolderPlace, FolderSetup, Place, PlaceError, PlaceLocation, RemovablePlace, S3Place, SealKey,
-    SealedPlace,
+    FileKeys, FolderPlace, FolderSetup, Place, PlaceError, PlaceLocation, RemovablePlace, S3Place,
+    SealKey, SealedPlace,
 };
 
 use crate::config::PlaceSpec;
 use crate::copies;
 use crate::error::EngineError;
 use crate::ids::store_place;
+use crate::keyring::KeyRing;
 use crate::s3::{self, S3Refusal};
 
 /// One place as the engine holds it.
@@ -66,11 +70,16 @@ impl Store {
         }
     }
 
-    /// The id of the key that seals the place, if it is sealed.
-    pub fn seal_key_id(&self) -> Option<[u8; 8]> {
+    /// True when the place's files are sealed.
+    pub fn is_sealed(&self) -> bool {
+        matches!(self, Store::Sealed(_) | Store::Remote(_))
+    }
+
+    /// The id of the place's own old key (format 1), if it has one.
+    pub fn legacy_key_id(&self) -> Option<[u8; 8]> {
         match self {
-            Store::Sealed(sealed) => Some(sealed.key_id()),
-            Store::Remote(remote) => Some(remote.key_id()),
+            Store::Sealed(sealed) => sealed.legacy_key_id(),
+            Store::Remote(remote) => remote.legacy_key_id(),
             Store::Folder(_) | Store::Volume(_) => None,
         }
     }
@@ -109,11 +118,14 @@ pub(crate) fn readers(stores: &[Store]) -> Vec<&dyn Place> {
 /// opening), a folder or bucket that is not a place yet is made one, its id checked and the
 /// native layout's declarations laid down, and a removable volume is left away until the host
 /// says it is mounted. Without `make` (a reader), nothing is made and a removable volume's
-/// folder is read as a folder. A sealed place is opened under its seal, its escrow checked.
+/// folder is read as a folder. A sealed place is opened under its seal, its old key's escrow
+/// checked, with the data keys of `ring` (the engine's), else of the ring of the home its spec
+/// names.
 pub(crate) fn open_store(
     spec: &PlaceSpec,
     instance: u64,
     make: bool,
+    ring: Option<&Arc<KeyRing>>,
 ) -> Result<Store, EngineError> {
     if let Some(s3_spec) = &spec.s3 {
         let refused = |refusal| EngineError::S3 {
@@ -121,20 +133,59 @@ pub(crate) fn open_store(
             refusal,
         };
         s3::check_place(spec).map_err(refused)?;
-        let key = seal_key(spec, PlaceLocation::Remote)?;
-        let key = key.ok_or_else(|| refused(S3Refusal::NotSealed))?;
+        let legacy = seal_key(spec, PlaceLocation::Remote)?;
+        let keys = data_keys(spec, ring)?;
         let remote = s3::open(spec, s3_spec, instance, make)?;
-        return Ok(Store::Remote(Box::new(SealedPlace::new(remote, key))));
+        let sealed = sealed(remote, keys, legacy).ok_or_else(|| refused(S3Refusal::NotSealed))?;
+        return Ok(Store::Remote(Box::new(sealed)));
     }
     if make && spec.volume.is_some() {
         return Ok(Store::Volume(None));
     }
     let folder = open_folder(spec, instance, make)?;
-    let key = seal_key(spec, PlaceLocation::Folder(&spec.root))?;
-    Ok(match key {
-        Some(key) => Store::Sealed(SealedPlace::new(folder, key)),
-        None => Store::Folder(folder),
-    })
+    let legacy = seal_key(spec, PlaceLocation::Folder(&spec.root))?;
+    let keys = data_keys(spec, ring)?;
+    if keys.is_none() && legacy.is_none() {
+        return Ok(Store::Folder(folder));
+    }
+    sealed(folder, keys, legacy)
+        .map(Store::Sealed)
+        .ok_or(EngineError::Place {
+            place: spec.id,
+            error: PlaceError::Internal("a sealed place without keys"),
+        })
+}
+
+/// `inner` sealed with the data keys `keys` (reading its old key's files too), or only read
+/// with its old key; none with neither.
+fn sealed<P: Place>(
+    inner: P,
+    keys: Option<Arc<dyn FileKeys>>,
+    legacy: Option<SealKey>,
+) -> Option<SealedPlace<P>> {
+    match (keys, legacy) {
+        (Some(keys), Some(legacy)) => Some(SealedPlace::new(inner, keys).with_legacy_key(legacy)),
+        (Some(keys), None) => Some(SealedPlace::new(inner, keys)),
+        (None, Some(legacy)) => Some(SealedPlace::read_only_legacy(inner, legacy)),
+        (None, None) => None,
+    }
+}
+
+/// The data keys a sealed place's new files are sealed with: the engine's ring when it gives
+/// one, else the ring of the home `tenant_keys` names; none for a place not sealed that way.
+fn data_keys(
+    spec: &PlaceSpec,
+    ring: Option<&Arc<KeyRing>>,
+) -> Result<Option<Arc<dyn FileKeys>>, EngineError> {
+    let Some(home) = &spec.tenant_keys else {
+        return Ok(None);
+    };
+    let ring = match ring {
+        Some(ring) => ring.clone(),
+        None => KeyRing::open(home).map_err(EngineError::Keys)?,
+    };
+    let keys: Arc<dyn FileKeys> = ring;
+    Ok(Some(keys))
 }
 
 /// Opens the folder place at `spec.root`; with `make`, makes the folder and the place if

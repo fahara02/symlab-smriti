@@ -19,6 +19,7 @@ mod session;
 mod settings;
 mod show;
 mod status;
+mod tenant_keys;
 
 use std::process::ExitCode;
 

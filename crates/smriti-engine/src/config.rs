@@ -58,8 +58,12 @@ pub struct PlaceSpec {
     /// Some for a removable volume: it is opened when the host says it is mounted, not at
     /// start, is offline-only and grants no holds.
     pub volume: Option<VolumeSpec>,
-    /// Some to seal every copy written to the place (encryption at rest) with the key in this
-    /// file, which must not lie inside the place. The place's own bookkeeping stays as it is.
+    /// Some to seal every file written to the place (encryption at rest) with per-object data
+    /// keys kept in this home, wrapped by tenants' keys (the engine uses its own home). The
+    /// place then holds ciphertext only.
+    pub tenant_keys: Option<PathBuf>,
+    /// The place's own key from before per-object keys (format 1), in a file outside the place:
+    /// copies sealed with it are still read; new files are sealed with the home's data keys.
     pub seal_key: Option<PathBuf>,
     /// The escrow bundle of the seal key, outside the place: a sealed place without one, or
     /// with one of another key, is refused at opening (`escrow_missing`, `escrow_mismatch`).
@@ -82,6 +86,7 @@ impl PlaceSpec {
             media: MediaKind::Unknown,
             offline: false,
             volume: None,
+            tenant_keys: None,
             seal_key: None,
             seal_escrow: None,
             s3: None,
@@ -105,7 +110,14 @@ impl PlaceSpec {
         }
     }
 
-    /// The same place with its copies sealed by the key in this file.
+    /// The same place with its files sealed by per-object data keys kept in `home`.
+    #[must_use]
+    pub fn with_tenant_keys(mut self, home: PathBuf) -> PlaceSpec {
+        self.tenant_keys = Some(home);
+        self
+    }
+
+    /// The same place, its copies of format 1 read with the key in this file.
     #[must_use]
     pub fn with_seal_key(mut self, path: PathBuf) -> PlaceSpec {
         self.seal_key = Some(path);

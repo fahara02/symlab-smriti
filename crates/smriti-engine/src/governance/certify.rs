@@ -149,7 +149,9 @@ impl Engine {
     }
 
     /// Signs and journals the certificate of every authorized removal whose copies are all
-    /// removed, then runs until idle. Each certificate is kept in the journal forever.
+    /// removed, then runs until idle. Each certificate is kept in the journal forever, and
+    /// names the keys of the object destroyed before it was issued (crypto-shredding): the
+    /// copies it lists as left are then left with their keys destroyed.
     pub fn issue_certificates(
         &mut self,
         key: &CertificateKey,
@@ -164,10 +166,11 @@ impl Engine {
                 .index
                 .record(object)
                 .map_err(GovernanceError::Index)?;
-            let Some(body) = record.and_then(|record| finished_removal(&record, today, head))
+            let Some(mut body) = record.and_then(|record| finished_removal(&record, today, head))
             else {
                 continue;
             };
+            body.keys_destroyed = self.keys_destroyed(object)?;
             let certificate = key.sign(body);
             let fact = GovernanceFact::CertificateIssued {
                 certificate: certificate.clone(),

@@ -2,6 +2,49 @@
 
 All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Encryption at rest with per-object keys under tenants' keys
+
+- **smriti-store:** sealed files of format 2: one random data key per object (and one for the
+  archive's bookkeeping), AES-256-GCM in 64 KiB chunks under a key HKDF-SHA256 derives per
+  file, the nonce `prefix ‖ chunk ‖ last flag`, and associated data binding the header, the
+  object id, the place key, the chunk number and the last-chunk flag. Data keys are wrapped by
+  AES Key Wrap (RFC 3394) and named in each file by a random id; a place holds ciphertext only
+  and never a key. Adds `aes-gcm` 0.11.1, `aes-kw` 0.3.1 and `hkdf` 0.13.0 (RustCrypto). New:
+  `FileKeys`, `FileKey`, `DataKey`, `DataKeyId`, `Owner`, `MemoryKeys`, `wrap_data_key`,
+  `unwrap_data_key`, `Receipt::sealed_sha256` (a sealed copy's ciphertext digest), and the
+  faults `key_destroyed`, `key_unknown`, `no_data_keys`. Keys are wiped from memory when
+  dropped; key files are written mode 0600 on unix.
+- **Migration:** copies sealed by a place's own key (format 1, XChaCha20-Poly1305) are still
+  read with that key; nothing is sealed in format 1 again. **Breaking** for users of the store's
+  sealing API: `SealedPlace::new` takes `Arc<dyn FileKeys>` (`with_legacy_key` and
+  `read_only_legacy` give the old key), `key_id` became `legacy_key_id`, and `SealedMaker`
+  takes `keys`.
+- **smriti-engine:** the home's key ring (`KeyRing`): data keys in `data-keys/`, tenants'
+  key-encryption keys in `tenant-keys/` (0600), the `KeyWrapping` trait as the seam for a KMS or
+  HSM (rewrap only) with `LocalKeks` shipped. A place is sealed by `PlaceSpec::with_tenant_keys`
+  (a place keeping its old `seal_key` is too). The tenant is the object's `tenant` label as the
+  offer carries it, else the archive's (`archive`). A sealed archive does not open, and intake
+  for a tenant is refused, until the tenant's key has a confirmed escrow (`escrow_missing`); a
+  label naming another tenant than the object's key is `tenant_mismatch`. `new_tenant_key`,
+  `escrow_tenant_key` (the bundle opened again before the escrow counts), `rewrap_tenant`
+  (rewraps data keys, retires older keys, touches no copy), `Engine::shred_object_key` and
+  `Engine::shred_tenant_keys` (refused while the archive holds the object, and for the
+  archive's own key). The key ledger records `tenant-key-created`, `rewrapped`,
+  `tenant-key-destroyed` and `data-key-destroyed`.
+- **smriti-core:** a removal certificate names the keys destroyed before it was issued
+  (`CertificateBody::keys_destroyed`, `DestroyedKey`); one without them keeps its former bytes
+  and signature.
+- **smriti-cli:** `[[place]] sealed = true`; `smriti seal-key tenant new|escrow|rewrap|list`;
+  `smriti seal-key shred --object <id> | --tenant <name> [--escrow <bundle>]... --approve`.
+  Key refusals exit 22.
+- **smriti-api:** `409 escrow_missing` and `409 key_refused` (`details.reason`); a certificate
+  shows `keys_destroyed` and each left copy's `state` ("left, keys destroyed").
+- Docs: [docs/encryption.md](docs/encryption.md) (formats, design, operator guide for escrow,
+  rotation and shredding). Not built: HTTPS in the S3 client (it stays `http://` to this host;
+  a TLS stack is too large a new dependency), sealed removable volumes.
+
 ## [1.0.1] - 2026-12-27
 
 The first release on crates.io. The code is 1.0.0's. The 1.0.0 tag was never published: its

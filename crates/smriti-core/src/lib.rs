@@ -109,7 +109,7 @@ pub use model::domain::{DomainDeclaration, DomainLevel, PlaceDeclaration};
 pub use model::event::{Event, EventKind, Stop};
 pub use model::fact::{CheckOutcome, Fact, ForeignDigest, foreign_fits};
 pub use model::governance::certificate::{
-    CERTIFICATE_DOMAIN, CertificateBody, LeftCopy, LeftReason, PersonOverride,
+    CERTIFICATE_DOMAIN, CertificateBody, DestroyedKey, LeftCopy, LeftReason, PersonOverride,
     RemovalAuthorization, RemovalCause, SignedCertificate,
 };
 pub use model::governance::fact::{GovernanceFact, HoldScope, RetentionSource};

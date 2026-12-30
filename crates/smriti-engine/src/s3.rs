@@ -128,7 +128,8 @@ impl S3Spec {
 /// anything is sent to the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum S3Refusal {
-    /// No `seal_key`, or no `seal_escrow`: an S3 place holds ciphertext only.
+    /// Not sealed (`sealed = true`, or an old `seal_key` with its `seal_escrow`): an S3 place
+    /// holds ciphertext only.
     NotSealed,
     /// An S3 place cannot be a removable volume.
     Removable,
@@ -179,7 +180,7 @@ impl fmt::Display for S3Refusal {
         match self {
             S3Refusal::NotSealed => write!(
                 formatter,
-                "{code}: an s3 place holds ciphertext only; give seal_key and seal_escrow"
+                "{code}: an s3 place holds ciphertext only; seal it (sealed = true)"
             ),
             S3Refusal::HttpsNotBuiltIn => write!(
                 formatter,
@@ -202,8 +203,8 @@ impl fmt::Display for S3Refusal {
     }
 }
 
-/// The S3 rules for one place: none for a place without `s3`; an S3 place must be sealed,
-/// with its escrow named, and not removable.
+/// The S3 rules for one place: none for a place without `s3`; an S3 place must be sealed (by
+/// the home's data keys, or by an old key with its escrow named), and not removable.
 pub(crate) fn check_place(spec: &PlaceSpec) -> Result<(), S3Refusal> {
     let Some(s3) = &spec.s3 else {
         return Ok(());
@@ -211,7 +212,8 @@ pub(crate) fn check_place(spec: &PlaceSpec) -> Result<(), S3Refusal> {
     if spec.volume.is_some() {
         return Err(S3Refusal::Removable);
     }
-    if spec.seal_key.is_none() || spec.seal_escrow.is_none() {
+    let old_seal = spec.seal_key.is_some() && spec.seal_escrow.is_some();
+    if spec.tenant_keys.is_none() && !old_seal {
         return Err(S3Refusal::NotSealed);
     }
     s3.check()

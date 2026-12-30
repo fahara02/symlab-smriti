@@ -69,6 +69,26 @@ pub struct RemovalAuthorization {
     pub purge_not_before: CalendarMs,
 }
 
+/// A key destroyed so that no copy left behind can be opened again (crypto-shredding), as the
+/// host's key ledger recorded it. Only the key's id and the moment: never the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DestroyedKey {
+    /// The object's own data key.
+    DataKey {
+        /// The data key's id, as written in the sealed copies.
+        id: [u8; 16],
+        /// When it was destroyed.
+        at: CalendarMs,
+    },
+    /// The key-encryption key of the object's tenant, which wrapped its data key.
+    TenantKey {
+        /// The KEK's id.
+        id: [u8; 8],
+        /// When it was destroyed.
+        at: CalendarMs,
+    },
+}
+
 /// The record of a finished removal: everything a later reader needs to know what was removed,
 /// from where, by whose approval and when, and where the journal stood.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +117,9 @@ pub struct CertificateBody {
     pub issued_at: CalendarMs,
     /// The journal's head when it was made.
     pub journal_head: Option<Link>,
+    /// Keys destroyed before it was issued, sorted: every copy left (see `left`) is then left
+    /// with its keys destroyed. The core leaves it empty; the host fills it from its ledger.
+    pub keys_destroyed: Vec<DestroyedKey>,
 }
 
 /// A certificate with its ed25519 public key and signature.
@@ -231,6 +254,87 @@ impl Decode for RemovalAuthorization {
     }
 }
 
+impl Encode for DestroyedKey {
+    fn encode(&self, out: &mut Encoder) {
+        match self {
+            DestroyedKey::DataKey { id, at } => {
+                out.tag(0);
+                out.fixed(id);
+                at.encode(out);
+            }
+            DestroyedKey::TenantKey { id, at } => {
+                out.tag(1);
+                out.fixed(id);
+                at.encode(out);
+            }
+        }
+    }
+}
+
+impl Decode for DestroyedKey {
+    fn decode(input: &mut Decoder<'_>) -> Result<DestroyedKey, DecodeError> {
+        let at = input.position();
+        match input.tag()? {
+            0 => Ok(DestroyedKey::DataKey {
+                id: input.fixed()?,
+                at: CalendarMs::decode(input)?,
+            }),
+            1 => Ok(DestroyedKey::TenantKey {
+                id: input.fixed()?,
+                at: CalendarMs::decode(input)?,
+            }),
+            _ => Err(DecodeError::BadTag { at }),
+        }
+    }
+}
+
+/// The journal head and the destroyed keys, after one tag: 0 none, 1 a head, 2 keys only, 3 a
+/// head then keys. A certificate without destroyed keys has the bytes it had before they
+/// existed (tags 0 and 1), so its signature still holds.
+fn encode_tail(body: &CertificateBody, out: &mut Encoder) {
+    let keys = !body.keys_destroyed.is_empty();
+    let tag = match (&body.journal_head, keys) {
+        (None, false) => 0,
+        (Some(_), false) => 1,
+        (None, true) => 2,
+        (Some(_), true) => 3,
+    };
+    out.tag(tag);
+    if let Some(head) = &body.journal_head {
+        head.encode(out);
+    }
+    if keys {
+        out.list(&body.keys_destroyed);
+    }
+}
+
+/// The journal head and the destroyed keys written by `encode_tail`.
+fn decode_tail(input: &mut Decoder<'_>) -> Result<(Option<Link>, Vec<DestroyedKey>), DecodeError> {
+    let at = input.position();
+    let (head, keys) = match input.tag()? {
+        0 => (false, false),
+        1 => (true, false),
+        2 => (false, true),
+        3 => (true, true),
+        _ => return Err(DecodeError::BadTag { at }),
+    };
+    let journal_head = if head {
+        Some(Link::decode(input)?)
+    } else {
+        None
+    };
+    let keys_destroyed = if keys {
+        let list = input.ordered_list(|key: &DestroyedKey| *key)?;
+        if list.is_empty() {
+            return Err(DecodeError::NotCanonical { at });
+        }
+        list
+    } else {
+        Vec::new()
+    };
+    Ok((journal_head, keys_destroyed))
+}
+
 impl Encode for CertificateBody {
     fn encode(&self, out: &mut Encoder) {
         self.object.encode(out);
@@ -244,25 +348,38 @@ impl Encode for CertificateBody {
         self.authorized_at.encode(out);
         self.purge_started_at.encode(out);
         self.issued_at.encode(out);
-        out.option(self.journal_head.as_ref());
+        encode_tail(self, out);
     }
 }
 
 impl Decode for CertificateBody {
     fn decode(input: &mut Decoder<'_>) -> Result<CertificateBody, DecodeError> {
+        let object = ObjectId::decode(input)?;
+        let size = ByteCount::decode(input)?;
+        let cause = RemovalCause::decode(input)?;
+        let removed_from = input.ordered_list(|place: &PlaceId| *place)?;
+        let left = input.ordered_list(|left: &LeftCopy| left.place)?;
+        let bytes_freed = ByteCount::decode(input)?;
+        let approvers = input.ordered_list(|person: &PersonId| person.clone())?;
+        let unreachable_override = input.option()?;
+        let authorized_at = CalendarMs::decode(input)?;
+        let purge_started_at = CalendarMs::decode(input)?;
+        let issued_at = CalendarMs::decode(input)?;
+        let (journal_head, keys_destroyed) = decode_tail(input)?;
         Ok(CertificateBody {
-            object: ObjectId::decode(input)?,
-            size: ByteCount::decode(input)?,
-            cause: RemovalCause::decode(input)?,
-            removed_from: input.ordered_list(|place: &PlaceId| *place)?,
-            left: input.ordered_list(|left: &LeftCopy| left.place)?,
-            bytes_freed: ByteCount::decode(input)?,
-            approvers: input.ordered_list(|person: &PersonId| person.clone())?,
-            unreachable_override: input.option()?,
-            authorized_at: CalendarMs::decode(input)?,
-            purge_started_at: CalendarMs::decode(input)?,
-            issued_at: CalendarMs::decode(input)?,
-            journal_head: input.option()?,
+            object,
+            size,
+            cause,
+            removed_from,
+            left,
+            bytes_freed,
+            approvers,
+            unreachable_override,
+            authorized_at,
+            purge_started_at,
+            issued_at,
+            journal_head,
+            keys_destroyed,
         })
     }
 }
@@ -282,5 +399,65 @@ impl Decode for SignedCertificate {
             public_key: input.fixed()?,
             signature: input.fixed()?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(keys_destroyed: Vec<DestroyedKey>) -> CertificateBody {
+        CertificateBody {
+            object: ObjectId([1; 32]),
+            size: ByteCount(10),
+            cause: RemovalCause::EndOfRetention,
+            removed_from: vec![PlaceId([2; 16])],
+            left: vec![LeftCopy {
+                place: PlaceId([3; 16]),
+                reason: LeftReason::Unreachable,
+            }],
+            bytes_freed: ByteCount(10),
+            approvers: Vec::new(),
+            unreachable_override: None,
+            authorized_at: CalendarMs(5),
+            purge_started_at: CalendarMs(6),
+            issued_at: CalendarMs(7),
+            journal_head: None,
+            keys_destroyed,
+        }
+    }
+
+    fn round_trip(body: &CertificateBody) -> CertificateBody {
+        let mut out = Encoder::new();
+        body.encode(&mut out);
+        let bytes = out.into_bytes();
+        let mut input = Decoder::new(&bytes);
+        input.version().unwrap();
+        let back = CertificateBody::decode(&mut input).unwrap();
+        input.finish().unwrap();
+        back
+    }
+
+    // covers: REQ-ENGINE-024
+    #[test]
+    fn destroyed_keys_read_back_and_a_certificate_without_them_keeps_its_bytes() {
+        let plain = body(Vec::new());
+        let bytes = plain.signing_bytes();
+        // Before destroyed keys existed the tail was an option: tag 0, nothing after.
+        assert_eq!(bytes.last(), Some(&0));
+        assert_eq!(round_trip(&plain), plain);
+        let keys = vec![
+            DestroyedKey::DataKey {
+                id: [4; 16],
+                at: CalendarMs(8),
+            },
+            DestroyedKey::TenantKey {
+                id: [5; 8],
+                at: CalendarMs(9),
+            },
+        ];
+        let shredded = body(keys);
+        assert_eq!(round_trip(&shredded), shredded);
+        assert_ne!(shredded.signing_bytes(), bytes);
     }
 }

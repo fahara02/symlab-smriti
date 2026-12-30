@@ -493,6 +493,8 @@ added only with a new feature, and an older host treats an unknown code by its H
 | `config_invalid` | 400 | no | A configuration change does not pass the check; `details.problems`. Nothing changed. | Fix the values. |
 | `file_unreadable` | 422 | yes | The offered file cannot be read. | Check the file and its permissions. |
 | `digest_mismatch` | 422 | no | The file's SHA-256 is not the `sha256` given. | Hash again; the file may have changed. |
+| `escrow_missing` | 409 | yes | Places are sealed and the tenant's key-encryption key (the `tenant` label's, else the archive's) has no confirmed escrow, or no key yet. | `smriti seal-key tenant new` / `tenant escrow`, then offer again. |
+| `key_refused` | 409 | no | The key ring refused; `details.reason` says why (`tenant_mismatch`: the object's key is another tenant's; `key_destroyed`; ...). | Read `details.reason`. |
 | `refused` | 409 | no | The archive refused the command; `details.reason` says why (`offline_only`, `already_decided`, `not_accepted`, ...). | Read `details.reason`. |
 | `paused` | 409 | yes | The daemon is paused. | `POST /v1/resume`, then send again. |
 | `job_finished` | 409 | no | The job had ended. | Nothing to cancel. |

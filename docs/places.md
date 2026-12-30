@@ -133,19 +133,38 @@ The same reading path serves the rebuild, the governance book, the head anchor's
 resolution of conflicts for every place: a sealed folder place's journal is read through its
 seal there as well (it was read raw before; its records are sealed since sealing began).
 
-Not yet: HTTPS in the client (a TLS terminator on this host stands in), virtual-hosted
+Not yet: HTTPS in the client (a TLS terminator on this host stands in; see
+[encryption.md](encryption.md#not-built-yet) for why), virtual-hosted
 requests, the store's object lock (legal hold, retention) from the configuration, opening with
 an unreachable store as away, and an S3 place as the source of a resolution's restore.
 
 ## Sealing (`smriti_store`)
 
+The design, the file formats with their byte layouts, the data-key store, tenants, migration
+and the operator's guide to escrow, rotation and shredding are in
+[encryption.md](encryption.md).
+
 ```rust
 pub enum PlaceLocation<'a> { Folder(&'a Path), Remote }
 impl SealKey { pub fn load(path: &Path, place: PlaceLocation<'_>) -> Result<SealKey, PlaceError>;
-               pub fn from_bytes(bytes: [u8; 32]) -> SealKey; pub fn id(&self) -> [u8; 8] }
-pub fn write_new_key_file(path: &Path) -> Result<(), PlaceError>;   // "smriti-seal-key 1\n<hex>\n"
+               pub fn from_bytes(bytes: [u8; 32]) -> SealKey; pub fn random() -> Result<SealKey, PlaceError>;
+               pub fn id(&self) -> [u8; 8] }               // wiped when dropped
+pub fn write_new_key_file(path: &Path) -> Result<(), PlaceError>;   // "smriti-seal-key 1\n<hex>\n", 0600
+pub struct DataKey;  pub struct DataKeyId(pub [u8; 16]);
+pub enum Owner { Object([u8; 32]), Archive }
+pub struct FileKey { pub id: DataKeyId, pub key: DataKey, pub owner: Owner }
+pub trait FileKeys: Send + Sync {
+    fn for_new(&self, key: &Key) -> Result<FileKey, PlaceError>;
+    fn for_existing(&self, id: &DataKeyId) -> Result<FileKey, PlaceError>;
+}
+pub fn wrap_data_key(kek: &SealKey, key: &DataKey) -> Result<[u8; 40], PlaceError>;   // AES-KW
+pub fn unwrap_data_key(kek: &SealKey, wrapped: &[u8; 40]) -> Result<DataKey, PlaceError>;
+pub struct MemoryKeys;                       // one key in memory: contract runs and tests only
 impl<P: Place> SealedPlace<P> {
-    pub fn new(inner: P, key: SealKey) -> SealedPlace<P>;
+    pub fn new(inner: P, keys: Arc<dyn FileKeys>) -> SealedPlace<P>;      // seals in format 2
+    pub fn with_legacy_key(self, key: SealKey) -> SealedPlace<P>;         // reads format 1 too
+    pub fn read_only_legacy(inner: P, key: SealKey) -> SealedPlace<P>;    // writes refused
+    pub fn legacy_key_id(&self) -> Option<[u8; 8]>;
     pub fn inner(&self) -> &P;
     pub fn plain_digest(&self, key: &Key) -> Result<(u64, Sha256Bytes), PlaceError>;
 }
@@ -155,9 +174,10 @@ pub fn plain_size(sealed: u64) -> Option<u64>;
 
 `SealFault`: `KeyOnSamePlace`, `KeyUnreadable`, `KeyMalformed`, `NotSealed`, `WrongKey`,
 `Tampered`, `Truncated`, `NoRandomness`, `EscrowMissing`, `EscrowMismatch`, `EscrowMalformed`,
-`EscrowOnSamePlace`, `WrongPassphrase`, `PassphraseTooShort`; `SealFault::code()` gives each
-its stable snake-case name (`escrow_missing`, ...), which is how `PlaceError` displays it. Off by
-default: a place is sealed only when wrapped.
+`EscrowOnSamePlace`, `WrongPassphrase`, `PassphraseTooShort`, `KeyDestroyed`, `KeyUnknown`,
+`NoDataKeys`; `SealFault::code()` gives each its stable snake-case name (`escrow_missing`,
+...), which is how `PlaceError` displays it. Off by default: a place is sealed only when
+wrapped. A sealed place's receipt carries the copy's ciphertext digest (`sealed_sha256`).
 
 ### Key escrow (`smriti_store`)
 
@@ -174,7 +194,6 @@ pub fn open_escrow(path: &Path, passphrase: &Passphrase) -> Result<SealKey, Plac
 pub fn restore_key_file(bundle: &Path, passphrase: &Passphrase, key_file: &Path)
     -> Result<SealKey, PlaceError>;
 pub fn write_key_file(path: &Path, key: &SealKey) -> Result<(), PlaceError>;
-impl<P: Place> SealedPlace<P> { pub fn key_id(&self) -> [u8; 8] }
 ```
 
 The bundle is six lines of text:
@@ -193,7 +212,10 @@ are the associated data, so a changed id, cost or salt fails like a wrong passph
 asking for more than 1 GiB, 16 passes or 8 lanes is malformed. A passphrase must have at least
 12 bytes to seal a bundle.
 
-**Escrow required.** A `[[place]]` with `seal_key` must also name `seal_escrow = "<bundle>"`,
+The same bundle format escrows tenants' KEKs (`seal-key tenant escrow`, see
+[encryption.md](encryption.md)).
+
+**Escrow required.** A `[[place]]` with `seal_key` (an old place key) must also name `seal_escrow = "<bundle>"`,
 outside the place. At opening the engine reads the bundle's key id (no passphrase) and refuses
 the place with `EngineError::Place { error: PlaceError::Sealing(..) }`: `EscrowMissing` when no
 bundle is named or it is not there, `EscrowMismatch` when it holds another key,
@@ -227,19 +249,12 @@ damage (`EngineError::Home`, "read key ledger"). `seal-key new` and `escrow` app
 home lock; the engine appends `sealed` at opening, once per key and place. No ledger file is
 made while no place is sealed.
 
-### Crypto-shredding: done and next
+### Crypto-shredding
 
-Done: `shred_key` destroys a key: it checks the named escrow bundle holds the same key (and
-destroys nothing otherwise), overwrites the bundle and the key file with zeros, flushes and
-removes them, then records `shredded`. Every copy sealed with the key can no longer be opened;
-a place configured with it no longer opens (`key_unreadable`). Overwriting is best effort: flash,
-copy-on-write file systems and backups may keep old blocks; the guarantee is that no copy of
-the key the archive knows of is left.
-
-Next: a command for it (`seal-key shred`, with the person's approval recorded as for a
-removal); a removal certificate that names the shredded key and the objects it sealed, so a
-shredded place's copies count as gone; `retired` written when a place moves to a new key, with
-re-sealing of its copies; bundles kept off-site recorded by place so all of them are named.
+`shred_key` destroys a place's own old key and its bundle (as before). With per-object keys,
+`Engine::shred_object_key` and `Engine::shred_tenant_keys` destroy an object's data key or a
+tenant's KEKs, `seal-key shred ... --approve` runs them, and removal certificates name the keys
+destroyed: see [encryption.md](encryption.md#crypto-shredding).
 
 ## Read-only external place (`smriti_store`)
 

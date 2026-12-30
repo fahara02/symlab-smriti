@@ -26,7 +26,7 @@ use smriti_engine::drill::{
 use smriti_engine::{Engine, ManualHostClock, SystemHostClock};
 use smriti_layout::generator::{InventedChecker, invented_config};
 use smriti_store::sha256_bytes;
-use smriti_store::{FolderPlace, FolderSetup, Place, PlaceId, PlaceLocation, SealKey, SealedPlace};
+use smriti_store::{FolderPlace, FolderSetup, MemoryKeys, Place, PlaceId, SealedPlace};
 use support::*;
 
 fn engine_with_tree(work: &Path) -> Engine {
@@ -130,10 +130,7 @@ fn sealed_place(work: &Path, record: &DrillRecord, engine: &Engine) -> SealedPla
     let root = work.join("sealed");
     fs::create_dir(&root).unwrap();
     let folder = FolderPlace::create(&root, PlaceId([0x44; 16]), FolderSetup::new(1)).unwrap();
-    let key_file = work.join("seal.key");
-    smriti_store::write_new_key_file(&key_file).unwrap();
-    let key = SealKey::load(&key_file, PlaceLocation::Folder(&root)).unwrap();
-    let sealed = SealedPlace::new(folder, key);
+    let sealed = SealedPlace::new(folder, MemoryKeys::new().unwrap());
     for object in &record.objects {
         let content = smriti_layout::native::content_key(object).unwrap();
         let mut reader = engine.place(place(1)).unwrap().get(&content).unwrap();

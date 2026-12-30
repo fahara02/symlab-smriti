@@ -164,6 +164,13 @@ pub enum SealFault {
     WrongPassphrase,
     /// The passphrase is empty, or too short to seal a bundle.
     PassphraseTooShort,
+    /// The data key a sealed file names, or the tenant key that wraps it, was destroyed
+    /// (crypto-shredded): the file can never be opened again.
+    KeyDestroyed,
+    /// The data key a sealed file names is not known to this archive's home.
+    KeyUnknown,
+    /// The place has no data keys to seal a new file with: it only reads old sealed copies.
+    NoDataKeys,
 }
 
 impl SealFault {
@@ -184,6 +191,9 @@ impl SealFault {
             SealFault::EscrowOnSamePlace => "escrow_on_same_place",
             SealFault::WrongPassphrase => "wrong_passphrase",
             SealFault::PassphraseTooShort => "passphrase_too_short",
+            SealFault::KeyDestroyed => "key_destroyed",
+            SealFault::KeyUnknown => "key_unknown",
+            SealFault::NoDataKeys => "no_data_keys",
         }
     }
 }

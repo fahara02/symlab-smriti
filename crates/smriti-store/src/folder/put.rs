@@ -41,6 +41,7 @@ pub fn put_new(
         created_by,
         directory_sync,
         read_back,
+        sealed_sha256: None,
     })
 }
 

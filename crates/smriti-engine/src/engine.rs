@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use smriti_core::{
@@ -25,6 +26,7 @@ use crate::home::{self, INDEX_FILE};
 use crate::ids::Sha256Chain;
 use crate::index::{Index, IndexLimits};
 use crate::journal;
+use crate::keyring::KeyRing;
 use crate::pickup::{Offer, Pickup};
 use crate::report::{AdoptReport, Report};
 use crate::volume::Volumes;
@@ -209,6 +211,8 @@ pub struct Engine {
     pub(crate) label_override: Option<Box<dyn LabelLookup>>,
     /// What the engine knows of removable volumes.
     pub(crate) volumes: Volumes,
+    /// The home's key ring: the data keys of sealed places and the tenants' KEKs.
+    pub(crate) keys: Arc<KeyRing>,
 }
 
 impl Engine {
@@ -233,9 +237,9 @@ impl Engine {
         }
     }
 
-    /// Offers one object. A full intake is emptied first by running; an offer the archive
-    /// refuses leaves the pick-up place.
-    pub fn offer(&mut self, offer: Offer) -> Result<Answer, EngineError> {
+    /// Offers one object already admitted for its tenant. A full intake is emptied first by
+    /// running; an offer the archive refuses leaves the pick-up place.
+    pub(crate) fn offer_admitted(&mut self, offer: Offer) -> Result<Answer, EngineError> {
         let object = offer.object();
         let command = Command::Accept(offer.incoming());
         self.core.pickup.insert(offer);

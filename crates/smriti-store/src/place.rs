@@ -75,6 +75,9 @@ pub struct Receipt {
     pub directory_sync: DirectorySync,
     /// What the read-back could see.
     pub read_back: ReadBack,
+    /// For a sealed place, the SHA-256 of the sealed bytes as the place stores them (the copy's
+    /// ciphertext digest), `sha256` being the plain bytes'; none at a place that does not seal.
+    pub sealed_sha256: Option<Sha256Bytes>,
 }
 
 /// How a file got its final name without replacing anything.

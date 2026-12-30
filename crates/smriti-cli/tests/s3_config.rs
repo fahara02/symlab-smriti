@@ -122,6 +122,15 @@ fn an_s3_place_is_refused_at_load_unless_sealed_local_and_named_by_variables() {
         &format!("seal_key = \"k.key\"\nseal_escrow = \"k.escrow\"\n{good}"),
         "table needs kind",
     );
+    let output = verify(&write_config(
+        &work,
+        &format!("kind = \"s3\"\nsealed = true\n{good}"),
+    ));
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "sealed with the home's data keys"
+    );
     let output = verify(&write_config(&work, &format!("{SEALED}{good}")));
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);

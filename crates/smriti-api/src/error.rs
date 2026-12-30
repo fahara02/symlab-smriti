@@ -64,6 +64,11 @@ pub enum Code {
     FileUnreadable,
     /// The file's hash is not the one given.
     DigestMismatch,
+    /// The tenant's key-encryption key has no confirmed escrow (or no key): intake for it
+    /// waits.
+    EscrowMissing,
+    /// The key ring refused: another tenant's object, a key destroyed or still needed.
+    KeyRefused,
     /// The archive refused the command.
     Refused,
     /// The daemon is paused.
@@ -296,6 +301,20 @@ const SPECS: &[(Code, &str, u16, bool, &str)] = &[
         422,
         false,
         "hash the file again",
+    ),
+    (
+        Code::EscrowMissing,
+        "escrow_missing",
+        409,
+        true,
+        "escrow the tenant's key: smriti seal-key tenant escrow",
+    ),
+    (
+        Code::KeyRefused,
+        "key_refused",
+        409,
+        false,
+        "read details.reason",
     ),
     (Code::Refused, "refused", 409, false, "read details.reason"),
     (

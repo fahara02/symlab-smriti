@@ -485,7 +485,9 @@ impl Worker {
             EngineError::NotAVolume(_) | EngineError::VolumeNotConfigured(_) => {
                 ApiError::new(Code::UnknownPlace, message)
             }
-            EngineError::VolumeSetting(_) => ApiError::new(Code::ConfigInvalid, message),
+            other @ (EngineError::VolumeSetting(_) | EngineError::Keys(_)) => {
+                key_error(&other, message)
+            }
             EngineError::Settings(_)
             | EngineError::Place { .. }
             | EngineError::S3 { .. }
@@ -497,11 +499,14 @@ impl Worker {
             | EngineError::Index(_)
             | EngineError::Resolve(_)
             | EngineError::Volume(_)
-            | EngineError::VolumeLogUnreadable(_) => {
-                self.engine = None;
-                ApiError::new(Code::Internal, message)
-            }
+            | EngineError::VolumeLogUnreadable(_) => self.dropped(message),
         }
+    }
+
+    /// `internal`, the engine dropped: it opens again from its files.
+    fn dropped(&mut self, message: String) -> ApiError {
+        self.engine = None;
+        ApiError::new(Code::Internal, message)
     }
 
     /// Writes an event; a command's event carries its key and person.
@@ -559,5 +564,45 @@ pub fn taken(answer: Answer) -> Result<(), ApiError> {
     match answer {
         Answer::Taken | Answer::AlreadyHad => Ok(()),
         Answer::Refused(_) | Answer::Fault(_) => Err(answer_error(answer)),
+    }
+}
+
+/// The answer for a refused volume setting (`config_invalid`) or a refusal of the key ring:
+/// `escrow_missing` while a tenant's key waits for its escrow, `bad_request` for a tenant label
+/// that names none, else `key_refused` with the ring's code as `details.reason`.
+fn key_error(error: &EngineError, message: String) -> ApiError {
+    let EngineError::Keys(refusal) = error else {
+        return ApiError::new(Code::ConfigInvalid, message);
+    };
+    let reason = refusal.code();
+    match reason {
+        "escrow_missing" | "tenant_key_missing" => ApiError::new(Code::EscrowMissing, message),
+        "tenant_invalid" => ApiError::new(Code::BadRequest, message),
+        _ => ApiError::new(Code::KeyRefused, message).with(json!({ "reason": reason })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smriti_engine::{KeyError, TenantName};
+
+    // covers: REQ-API-027
+    #[test]
+    fn key_refusals_have_their_own_codes() {
+        let archive = TenantName::archive();
+        let error = EngineError::Keys(KeyError::EscrowMissing(archive));
+        assert_eq!(key_error(&error, String::new()).code, Code::EscrowMissing);
+        let error = EngineError::Keys(KeyError::TenantInvalid("An Office".to_owned()));
+        assert_eq!(key_error(&error, String::new()).code, Code::BadRequest);
+        let error = EngineError::Keys(KeyError::TenantMismatch {
+            object: smriti_core::ObjectId([1; 32]),
+            holder: archive,
+        });
+        let answer = key_error(&error, String::new());
+        assert_eq!(answer.code, Code::KeyRefused);
+        assert_eq!(answer.details["reason"], "tenant_mismatch");
+        assert_eq!(Code::EscrowMissing.name(), "escrow_missing");
+        assert!(Code::EscrowMissing.retryable());
     }
 }

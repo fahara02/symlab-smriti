@@ -9,6 +9,8 @@ use crate::model::governance::fact::{GovernanceFact, HoldScope};
 pub const PLACES_MAX: usize = 64;
 /// Approvers of one removal at most.
 pub const APPROVERS_MAX: usize = 16;
+/// The most destroyed keys one certificate names: the object's data key and its tenant's KEKs.
+pub const KEYS_DESTROYED_MAX: usize = 16;
 
 impl GovernanceFact {
     /// Checks the fact's limits; the text names the first one broken.
@@ -53,6 +55,9 @@ fn check_authorization(authorization: &RemovalAuthorization) -> Result<(), &'sta
 
 /// Checks a certificate's lists.
 fn check_body(body: &CertificateBody) -> Result<(), &'static str> {
+    if body.keys_destroyed.len() > KEYS_DESTROYED_MAX {
+        return Err("too many destroyed keys in a certificate");
+    }
     check_lists((&body.removed_from, &body.left), &body.approvers)
 }
 

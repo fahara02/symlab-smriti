@@ -54,7 +54,8 @@ const CHEAP: EscrowCost = EscrowCost {
     lanes: 1,
 };
 
-/// A new key file `<name>.key` in `work` and its escrow bundle `<name>.escrow`.
+/// A new key file `<name>.key` in `work` and its escrow bundle `<name>.escrow`: an old
+/// place key, which still makes an S3 place count as sealed.
 fn key_and_escrow(work: &Path, name: &str) -> (PathBuf, PathBuf) {
     let key = work.join(format!("{name}.key"));
     smriti_store::write_new_key_file(&key).unwrap();
@@ -81,8 +82,7 @@ fn with_s3_place(config: &mut EngineConfig, work: &Path, s3: S3Spec, sealed: boo
     let mut spec = config.places[2].clone().with_s3(s3);
     spec.root = work.join("spool-3");
     if sealed {
-        let (key, bundle) = key_and_escrow(work, "s3");
-        spec = spec.with_seal_key(key).with_seal_escrow(bundle);
+        spec = spec.with_tenant_keys(work.join("home"));
     }
     config.places[2] = spec;
 }
@@ -115,6 +115,17 @@ fn an_s3_place_unsealed_off_host_or_without_its_keys_is_refused_before_anything_
     assert_eq!(config.places[2].check_s3(), Err(S3Refusal::NotSealed));
 
     let mut config = three_places(&work);
+    with_s3_place(&mut config, &work, local.clone(), false);
+    let (key, bundle) = key_and_escrow(&work, "s3");
+    config.places[2] = config.places[2]
+        .clone()
+        .with_seal_key(key)
+        .with_seal_escrow(bundle);
+    assert_eq!(
+        config.places[2].check_s3(),
+        Ok(()),
+        "an old key with its escrow seals"
+    );
     with_s3_place(&mut config, &work, local.clone(), true);
     let missing = S3Refusal::CredentialMissing("SMRITI_TEST_VARIABLE_NEVER_SET".to_owned());
     assert_eq!(s3_refusal(&config), missing);
@@ -140,13 +151,10 @@ fn an_s3_place_unsealed_off_host_or_without_its_keys_is_refused_before_anything_
 #[test]
 fn the_index_is_rebuilt_through_the_seal_from_a_sealed_folder_place_alone() {
     let work = fresh_folder("sealed-rebuild");
-    let (key, bundle) = key_and_escrow(&work, "place-1");
+    let _kek = home_archive_key(&work);
     let (root, _summary) = tree(&work, "tree", small_tree());
     let mut config = three_places(&work);
-    config.places[0] = config.places[0]
-        .clone()
-        .with_seal_key(key)
-        .with_seal_escrow(bundle);
+    config.places[0] = config.places[0].clone().with_tenant_keys(work.join("home"));
     let mut engine = Engine::open(&config, Box::new(SystemHostClock::new())).unwrap();
     let adopted = engine
         .adopt_tree(&root, &invented_config(), Some(&InventedChecker))
@@ -228,6 +236,7 @@ fn a_sealed_s3_place_keeps_verified_sealed_copies_and_the_index_is_rebuilt_from_
         return;
     };
     let work = fresh_folder("s3-place");
+    let _kek = home_archive_key(&work);
     let (root, _summary) = tree(&work, "tree", small_tree());
     let mut config = three_places(&work);
     with_s3_place(&mut config, &work, s3, true);

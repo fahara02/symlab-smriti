@@ -293,10 +293,13 @@ slower. The rebuild only reads.
   written in the crate, over a small HTTP/1.1 client (`http://` only; see
   [docs/deviations.md](docs/deviations.md)). It passes the whole contract against a local MinIO
   server, plain, with legal holds, and sealed (`scripts/s3-test.sh`).
-- **Sealing** (`SealedPlace`): encryption per place, off unless a place is wrapped, by
-  XChaCha20-Poly1305 in 64 KiB chunks. The identity stays the SHA-256 of the plain file; the key
-  file must not lie inside the place. The sealed folder and the sealed S3 place pass the whole
-  contract.
+- **Sealing** (`SealedPlace`): encryption at rest, off unless a place is wrapped. Each object
+  is sealed with its own data key by AES-256-GCM in 64 KiB chunks; data keys are wrapped
+  (AES-KW) by per-tenant key-encryption keys kept in the home and escrowed offline, so a place
+  holds ciphertext only and destroying a key reaches copies out of reach. The identity stays
+  the SHA-256 of the plain file. Copies sealed per place before (XChaCha20-Poly1305) are still
+  read. The sealed folder and the sealed S3 place pass the whole contract. See
+  [docs/encryption.md](docs/encryption.md).
 - **A read-only external place** (`ExternalPlace`): a store run by someone else, on its own
   declared domain, read over HTTP by a URL template and checked by a digest header or a full
   `GET` on a schedule. Every write, hold and removal is refused by type and never sent.

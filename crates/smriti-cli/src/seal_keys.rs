@@ -1,9 +1,11 @@
-//! `smriti seal-key`: the keys of sealed places. `new` makes a key file, `escrow` seals it under
-//! a passphrase into a bundle kept apart, `restore` writes the key file again from its bundle,
-//! `check` proves a key file and a bundle hold the same key, and `ledger` shows the key ledger
-//! in the home folder. A passphrase is read from the environment variable named by
-//! `--passphrase-env`, else from one line of standard input: never from the command line, and
-//! never printed. `new` and `escrow` take the home lock and record their event in the ledger.
+//! `smriti seal-key`: the keys of sealed places. `tenant` makes, escrows, rewraps and lists the
+//! tenants' key-encryption keys and `shred` destroys keys (see `tenant_keys`). For a place's
+//! own old key: `new` makes a key file, `escrow` seals it under a passphrase into a bundle kept
+//! apart, `restore` writes the key file again from its bundle, `check` proves a key file and a
+//! bundle hold the same key. `ledger` shows the key ledger in the home folder. A passphrase is
+//! read from the environment variable named by `--passphrase-env`, else from one line of
+//! standard input: never from the command line, and never printed. `new` and `escrow` take the
+//! home lock and record their event in the ledger.
 
 use std::io::BufRead;
 use std::path::{Path, PathBuf};
@@ -54,8 +56,14 @@ pub enum SealKeySub {
         #[command(flatten)]
         passphrase: PassphraseFrom,
     },
-    /// The key ledger: every key made, escrowed, sealing a place, retired or shredded.
+    /// The key ledger: every key made, escrowed, sealing a place, rewrapped, retired or
+    /// destroyed.
     Ledger,
+    /// Tenants' key-encryption keys: make, escrow, rewrap, list.
+    #[command(subcommand)]
+    Tenant(crate::tenant_keys::TenantSub),
+    /// Destroy an object's data key or a tenant's keys (crypto-shredding); needs --approve.
+    Shred(crate::tenant_keys::ShredArgs),
 }
 
 /// Where the passphrase comes from.
@@ -87,11 +95,13 @@ pub fn run(action: &SealKeySub, config: &Path, json: bool) -> Result<u8, CliErro
             passphrase,
         } => check(keyfile, bundle, passphrase),
         SealKeySub::Ledger => ledger(&config::load(config)?, json),
+        SealKeySub::Tenant(action) => crate::tenant_keys::tenant(&config::load(config)?, action),
+        SealKeySub::Shred(shred) => crate::tenant_keys::shred(&config::load(config)?, shred),
     }
 }
 
 /// The error of a key or bundle: a refusal of sealing in its own class, the rest storage.
-fn seal_error(doing: &'static str) -> impl FnOnce(PlaceError) -> CliError {
+pub(crate) fn seal_error(doing: &'static str) -> impl FnOnce(PlaceError) -> CliError {
     move |error| {
         let class = if matches!(error, PlaceError::Sealing(_)) {
             ErrorClass::Seal
@@ -102,7 +112,7 @@ fn seal_error(doing: &'static str) -> impl FnOnce(PlaceError) -> CliError {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemHostClock::new().now_ms()
 }
 
@@ -111,7 +121,7 @@ fn load_key(file: &Path) -> Result<SealKey, CliError> {
 }
 
 /// The passphrase from the environment variable named, or from one line of standard input.
-fn read_passphrase(from: &PassphraseFrom) -> Result<Passphrase, CliError> {
+pub(crate) fn read_passphrase(from: &PassphraseFrom) -> Result<Passphrase, CliError> {
     let text = match &from.env {
         Some(name) => std::env::var(name).map_err(|_error| {
             CliError::failed(format!(
@@ -231,6 +241,24 @@ fn words(loaded: &Loaded, event: &KeyEvent) -> (&'static str, String, Option<Str
         KeyEvent::Sealed { key, place } => ("sealed", to_hex(key), Some(loaded.place_name(*place))),
         KeyEvent::Retired(key) => ("retired", to_hex(key), None),
         KeyEvent::Shredded(key) => ("shredded", to_hex(key), None),
+        KeyEvent::TenantKeyCreated { tenant, kek } => {
+            ("tenant-key-created", to_hex(kek), Some(tenant.to_string()))
+        }
+        KeyEvent::Rewrapped {
+            tenant, from, to, ..
+        } => (
+            "rewrapped",
+            to_hex(from),
+            Some(format!("{tenant} {}", to_hex(to))),
+        ),
+        KeyEvent::TenantKeyDestroyed { tenant, kek } => (
+            "tenant-key-destroyed",
+            to_hex(kek),
+            Some(tenant.to_string()),
+        ),
+        KeyEvent::DataKeyDestroyed { key, object } => {
+            ("data-key-destroyed", to_hex(key), Some(to_hex(object)))
+        }
     }
 }
 
@@ -250,6 +278,11 @@ fn line_json(loaded: &Loaded, line: &LedgerLine) -> Value {
     let extra = match &line.event {
         KeyEvent::Escrowed { bundle, .. } => Some(("bundle_sha256", to_hex(bundle))),
         KeyEvent::Sealed { place, .. } => Some(("place", loaded.place_name(*place))),
+        KeyEvent::TenantKeyCreated { tenant, .. } | KeyEvent::TenantKeyDestroyed { tenant, .. } => {
+            Some(("tenant", tenant.to_string()))
+        }
+        KeyEvent::Rewrapped { to, .. } => Some(("to", to_hex(to))),
+        KeyEvent::DataKeyDestroyed { object, .. } => Some(("object", to_hex(object))),
         KeyEvent::Created(_) | KeyEvent::Retired(_) | KeyEvent::Shredded(_) => None,
     };
     if let Some((field, text)) = extra {

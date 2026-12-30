@@ -20,10 +20,20 @@ sha2 = { version = "=0.11.3", default-features = false }
 hmac = { version = "=0.13.0", default-features = false }
 # MD5 only for the Content-MD5 header object-lock requests must carry; never for identity.
 md-5 = { version = "=0.11.0", default-features = false }
-# XChaCha20-Poly1305 for sealing (encryption per place). RustCrypto, audited, Apache-2.0 OR MIT.
+# XChaCha20-Poly1305: escrow bundles, and reading files sealed in format 1. RustCrypto, audited,
+# Apache-2.0 OR MIT.
 chacha20poly1305 = { version = "=0.11.0", default-features = false, features = ["alloc"] }
-# The system's random source, only for the 19-byte nonce prefix of each sealed object and for
-# new key files. MIT OR Apache-2.0.
+# AES-256-GCM for the chunks of sealed files (format 2). RustCrypto, audited (NCC Group, 2020),
+# Apache-2.0 OR MIT.
+aes-gcm = { version = "=0.11.1", default-features = false, features = ["aes", "alloc", "zeroize"] }
+# AES Key Wrap (RFC 3394), to wrap each data key under its tenant's key-encryption key.
+# RustCrypto, MIT OR Apache-2.0.
+aes-kw = { version = "=0.3.1", default-features = false, features = ["zeroize"] }
+# HKDF-SHA256 (RFC 5869): the key of each sealed file from its data key and a random salt.
+# RustCrypto, MIT OR Apache-2.0.
+hkdf = { version = "=0.13.0", default-features = false }
+# The system's random source: keys, key ids, and each sealed file's salt and nonce prefix.
+# MIT OR Apache-2.0.
 getrandom = { version = "=0.4.4", default-features = false }
 # Argon2id, to derive the key that seals an escrow bundle from a person's passphrase.
 # RustCrypto, pure Rust, MIT OR Apache-2.0.

@@ -31,6 +31,7 @@ impl Engine {
         labels: Vec<Label>,
     ) -> Result<Answer, EngineError> {
         let object = offer.object();
+        let tenant = Engine::tenant_in(&labels)?;
         let change = LabelChange {
             object,
             set: labels,
@@ -41,7 +42,8 @@ impl Engine {
             let _fits =
                 changed_labels(&self.labels(object), &change).map_err(EngineError::Labels)?;
         }
-        let answer = self.offer(offer)?;
+        self.admit(object, tenant)?;
+        let answer = self.offer_admitted(offer)?;
         if change.set.is_empty() || matches!(answer, Answer::Refused(_) | Answer::Fault(_)) {
             return Ok(answer);
         }
@@ -59,6 +61,7 @@ impl Engine {
     pub fn relabel(&mut self, change: LabelChange) -> Result<Answer, EngineError> {
         let _next =
             changed_labels(&self.labels(change.object), &change).map_err(EngineError::Labels)?;
+        self.check_tenant_kept(&change)?;
         let command = Command::Label(change);
         let mut answer = self.core.step(&command)?;
         if answer == Answer::Refused(Refused::JournalBusy) {

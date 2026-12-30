@@ -6,8 +6,11 @@
 //! append); a bad line followed by others is damage and is refused.
 //!
 //! Events: `created <key id>`, `escrowed <key id> <bundle sha256>`, `sealed <key id> <place>`,
-//! `retired <key id>`, `shredded <key id>`. Key ids are the 8-byte ids written in sealed files,
-//! never the keys. An archive with no sealed place never writes the file.
+//! `retired <key id>`, `shredded <key id>` (a place's own key, format 1); and for tenants'
+//! key-encryption keys `tenant-key-created <tenant> <kek id>`, `rewrapped <tenant> <from kek>
+//! <to kek> <count>` and `tenant-key-destroyed <tenant> <kek id>` (with `escrowed` and `retired`
+//! as above), and `data-key-destroyed <data key id> <object>`. Key ids are the ids written in
+//! sealed files and bundles, never the keys. An archive with no sealed place never writes it.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -18,6 +21,7 @@ use smriti_store::{PlaceError, PlaceLocation, SealFault, SealKey, to_hex};
 
 use crate::engine::Spot;
 use crate::error::EngineError;
+use crate::keyring::TenantName;
 
 /// The ledger's file in the home folder.
 pub const KEY_LEDGER_FILE: &str = "seal-keys.ledger";
@@ -48,6 +52,38 @@ pub enum KeyEvent {
     Retired(KeyId),
     /// The key file (and its bundle, if named) was destroyed: what it sealed cannot be opened.
     Shredded(KeyId),
+    /// A tenant's key-encryption key was made.
+    TenantKeyCreated {
+        /// The tenant.
+        tenant: TenantName,
+        /// The KEK.
+        kek: KeyId,
+    },
+    /// A tenant's data keys wrapped under `from` were wrapped again under `to`.
+    Rewrapped {
+        /// The tenant.
+        tenant: TenantName,
+        /// The KEK they were wrapped under.
+        from: KeyId,
+        /// The KEK they are wrapped under now.
+        to: KeyId,
+        /// How many data keys.
+        count: u64,
+    },
+    /// A tenant's KEK was destroyed: every data key it wrapped is lost.
+    TenantKeyDestroyed {
+        /// The tenant.
+        tenant: TenantName,
+        /// The KEK.
+        kek: KeyId,
+    },
+    /// An object's data key was destroyed: no copy of the object opens again.
+    DataKeyDestroyed {
+        /// The data key's id.
+        key: [u8; 16],
+        /// The object.
+        object: [u8; 32],
+    },
 }
 
 /// One line of the ledger.
@@ -71,6 +107,21 @@ fn body(event: &KeyEvent) -> String {
         KeyEvent::Sealed { key, place } => format!("sealed {} {}", to_hex(key), to_hex(&place.0)),
         KeyEvent::Retired(key) => format!("retired {}", to_hex(key)),
         KeyEvent::Shredded(key) => format!("shredded {}", to_hex(key)),
+        KeyEvent::TenantKeyCreated { tenant, kek } => {
+            format!("tenant-key-created {tenant} {}", to_hex(kek))
+        }
+        KeyEvent::Rewrapped {
+            tenant,
+            from,
+            to,
+            count,
+        } => format!("rewrapped {tenant} {} {} {count}", to_hex(from), to_hex(to)),
+        KeyEvent::TenantKeyDestroyed { tenant, kek } => {
+            format!("tenant-key-destroyed {tenant} {}", to_hex(kek))
+        }
+        KeyEvent::DataKeyDestroyed { key, object } => {
+            format!("data-key-destroyed {} {}", to_hex(key), to_hex(object))
+        }
     }
 }
 
@@ -108,6 +159,31 @@ fn event_of(tag: &str, fields: &[&str]) -> Option<KeyEvent> {
         }),
         ("retired", [key]) => Some(KeyEvent::Retired(hex(key)?)),
         ("shredded", [key]) => Some(KeyEvent::Shredded(hex(key)?)),
+        _other => tenant_event_of(tag, fields),
+    }
+}
+
+/// The events of tenants' keys and of data keys.
+fn tenant_event_of(tag: &str, fields: &[&str]) -> Option<KeyEvent> {
+    match (tag, fields) {
+        ("tenant-key-created", [tenant, kek]) => Some(KeyEvent::TenantKeyCreated {
+            tenant: TenantName::new(tenant)?,
+            kek: hex(kek)?,
+        }),
+        ("rewrapped", [tenant, from, to, count]) => Some(KeyEvent::Rewrapped {
+            tenant: TenantName::new(tenant)?,
+            from: hex(from)?,
+            to: hex(to)?,
+            count: count.parse().ok()?,
+        }),
+        ("tenant-key-destroyed", [tenant, kek]) => Some(KeyEvent::TenantKeyDestroyed {
+            tenant: TenantName::new(tenant)?,
+            kek: hex(kek)?,
+        }),
+        ("data-key-destroyed", [key, object]) => Some(KeyEvent::DataKeyDestroyed {
+            key: hex(key)?,
+            object: hex(object)?,
+        }),
         _other => None,
     }
 }
@@ -226,13 +302,20 @@ fn cut(path: &Path, length: usize) -> Result<(), EngineError> {
         .map_err(EngineError::home("cut key ledger"))
 }
 
-/// Records `sealed` for every sealed place whose key and place the ledger does not hold yet.
+/// Records `sealed` for every sealed place whose key and place the ledger does not hold yet:
+/// the place's own old key when it has one, else the archive's current KEK `archive_kek`.
 /// Writes nothing when no place is sealed.
-pub(crate) fn record_sealed(home: &Path, at_ms: u64, spots: &[Spot]) -> Result<(), EngineError> {
+pub(crate) fn record_sealed(
+    home: &Path,
+    at_ms: u64,
+    spots: &[Spot],
+    archive_kek: Option<KeyId>,
+) -> Result<(), EngineError> {
     let sealed: Vec<KeyEvent> = spots
         .iter()
+        .filter(|spot| spot.store.is_sealed())
         .filter_map(|spot| {
-            let key = spot.store.seal_key_id()?;
+            let key = spot.store.legacy_key_id().or(archive_kek)?;
             let place = spot.spec.id;
             Some(KeyEvent::Sealed { key, place })
         })
@@ -282,7 +365,7 @@ pub fn shred_key(
 }
 
 /// Overwrites the file at `path` with zeros, flushes it, and removes it.
-fn wipe(path: &Path) -> Result<(), EngineError> {
+pub(crate) fn wipe(path: &Path) -> Result<(), EngineError> {
     let length = fs::metadata(path)
         .map_err(EngineError::home("measure file to shred"))?
         .len();
@@ -299,10 +382,11 @@ fn wipe(path: &Path) -> Result<(), EngineError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_lines)]
 mod tests {
     use super::*;
 
-    // covers: REQ-ENGINE-015
+    // covers: REQ-ENGINE-015, REQ-ENGINE-020
     #[test]
     fn every_event_reads_back_and_a_changed_byte_is_seen() {
         let events = [
@@ -317,6 +401,24 @@ mod tests {
             },
             KeyEvent::Retired([1; 8]),
             KeyEvent::Shredded([1; 8]),
+            KeyEvent::TenantKeyCreated {
+                tenant: TenantName::archive(),
+                kek: [4; 8],
+            },
+            KeyEvent::Rewrapped {
+                tenant: TenantName::new("office").unwrap(),
+                from: [4; 8],
+                to: [5; 8],
+                count: 12,
+            },
+            KeyEvent::TenantKeyDestroyed {
+                tenant: TenantName::new("office").unwrap(),
+                kek: [5; 8],
+            },
+            KeyEvent::DataKeyDestroyed {
+                key: [6; 16],
+                object: [7; 32],
+            },
         ];
         for (seq, event) in (1..).zip(events) {
             let line = LedgerLine {

@@ -93,6 +93,7 @@ impl ErrorClass {
             EngineError::Place { .. } | EngineError::WrongPlace { .. } | EngineError::S3 { .. } => {
                 ErrorClass::Place
             }
+            EngineError::Keys(_) => ErrorClass::Seal,
             EngineError::Layout(_) | EngineError::Journal(_) | EngineError::Home { .. } => {
                 ErrorClass::Storage
             }

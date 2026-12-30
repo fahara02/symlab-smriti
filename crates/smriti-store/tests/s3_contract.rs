@@ -25,9 +25,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use smriti_store::contract::{self, CloneOutcome, ContractSetup, PlaceMaker};
 use smriti_store::contract_sealing::SealedMaker;
 use smriti_store::{
-    Capability, Credentials, Key, Place, PlaceError, PlaceId, PlaceLocation, Prefix, Refusal,
-    RemoteFault, RetentionMode, S3Config, S3Place, S3Setup, SealKey, StoreLock, SystemWallClock,
-    create_bucket, write_new_key_file,
+    Capability, Credentials, Key, MemoryKeys, Place, PlaceError, PlaceId, Prefix, Refusal,
+    RemoteFault, RetentionMode, S3Config, S3Place, S3Setup, StoreLock, SystemWallClock,
+    create_bucket,
 };
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -149,12 +149,9 @@ fn the_s3_place_with_legal_holds_passes_the_whole_contract() {
 #[test]
 fn the_sealed_s3_place_passes_the_whole_contract() {
     let config = store_or_skip!(PLAIN_BUCKET, "sealed");
-    let key_file = spool().join("seal.key");
-    write_new_key_file(&key_file).unwrap();
-    let key = SealKey::load(&key_file, PlaceLocation::Remote).unwrap();
     let maker = SealedMaker {
         inner: S3Maker::new(config, StoreLock::Off),
-        key,
+        keys: MemoryKeys::new().unwrap(),
     };
     whole_contract(&maker);
 }

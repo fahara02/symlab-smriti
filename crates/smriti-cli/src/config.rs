@@ -131,8 +131,12 @@ struct PlaceSection {
     /// and granting no holds.
     #[serde(default)]
     removable: bool,
-    /// Seal every copy written here (encryption at rest) with the key in this file, outside the
-    /// place (`smriti seal-key new <file>` makes one).
+    /// Seal every file written here (encryption at rest) with per-object data keys kept in the
+    /// home, wrapped by tenants' keys (`smriti seal-key tenant new archive` first).
+    #[serde(default)]
+    sealed: bool,
+    /// The place's own key from before per-object keys, in a file outside the place: its old
+    /// copies are still read, and the place counts as sealed.
     seal_key: Option<PathBuf>,
     /// The escrow bundle of the seal key, outside the place (`smriti seal-key escrow`); a
     /// place with `seal_key` and no bundle, or a bundle of another key, is refused at opening.
@@ -246,6 +250,8 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         let (mut spec, info) = place_of(base, section)?;
         if section.removable {
             spec = removable(spec, section, archive)?;
+        } else if section.sealed || (section.seal_key.is_some() && section.seal_escrow.is_some()) {
+            spec.tenant_keys = Some(base.join(&file.home));
         }
         spec = s3::apply(&section.name, section.kind, section.s3.as_ref(), spec)?;
         specs.push(spec);
@@ -282,6 +288,12 @@ fn removable(
     section: &PlaceSection,
     archive: Option<ArchiveId>,
 ) -> Result<PlaceSpec, String> {
+    if section.sealed {
+        return Err(format!(
+            "place {:?}: a removable volume cannot be sealed yet",
+            section.name
+        ));
+    }
     let archive = archive.ok_or_else(|| {
         format!(
             "place {:?} is removable: the file needs `archive = \"<uuid>\"`",

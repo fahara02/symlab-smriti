@@ -52,14 +52,23 @@ const NO_KEY: WishAnswer = WishAnswer::Failed(WishFailure::Io);
 /// Creates the object's bytes from `source` by the place's whole recipe (temporary file,
 /// flush, no-replace rename, folder flush, read back), then its manifest and sidecar when the
 /// bytes are the object's. An existing file is never replaced: the same bytes are already
-/// there, other bytes a mismatch.
-pub fn publish(place: &dyn Place, manifest: &ObjectManifest, source: &mut dyn Read) -> WishAnswer {
+/// there, other bytes a mismatch. At a sealed place, `sealed` gets the new copy's ciphertext
+/// digest.
+pub fn publish(
+    place: &dyn Place,
+    manifest: &ObjectManifest,
+    source: &mut dyn Read,
+    sealed: &mut Option<[u8; 32]>,
+) -> WishAnswer {
     let Some(key) = content(core_object(manifest.id)) else {
         return NO_KEY;
     };
     let answer = match place.put_new(&key, source) {
         Ok(receipt) if receipt.sha256 != manifest.id.0 => return WishAnswer::Published,
-        Ok(_receipt) => WishAnswer::Published,
+        Ok(receipt) => {
+            *sealed = receipt.sealed_sha256;
+            WishAnswer::Published
+        }
         Err(PlaceError::Exists {
             same_bytes: true, ..
         }) => WishAnswer::AlreadyThere,

@@ -22,7 +22,11 @@
 //! - removable volumes are attached when the host says they are mounted: recognised and checked
 //!   without writing before anything waits on them runs ([`Engine::attach_volume`]).
 //! - an S3-compatible bucket ([`S3Spec`]) is a place that holds sealed copies only: refused
-//!   without a seal key and its escrow ([`S3Refusal`]), opened at start, read through its seal.
+//!   unless sealed ([`S3Refusal`]), opened at start, read through its seal.
+//! - a sealed place ([`PlaceSpec::with_tenant_keys`]) holds ciphertext only: each object is
+//!   sealed with its own data key, wrapped by its tenant's key in the home's [`KeyRing`]; a
+//!   tenant's key needs a confirmed escrow before intake for it, and destroying a data key or
+//!   a tenant's keys shreds every copy, reachable or not.
 //!
 //! Everything is done in the calling thread, one wish at a time, in the order the core gave
 //! them.
@@ -47,6 +51,7 @@ mod ids;
 mod index;
 mod journal;
 mod key_ledger;
+mod keyring;
 mod kinds;
 mod labelling;
 mod pages;
@@ -89,6 +94,12 @@ pub use index::{Index, IndexLimits, ScanRequest, ScanRule};
 pub use journal::{JOURNAL_ASIDE_FOLDER, JOURNAL_FOLDER, record_key};
 pub use key_ledger::{
     KEY_LEDGER_FILE, KeyEvent, KeyId, LedgerLine, append_key_event, read_key_ledger, shred_key,
+};
+pub use keyring::{
+    ARCHIVE_TENANT, CopyDigest, DATA_KEYS_FOLDER, DestroyedKeys, Entry, EscrowRequest, KeyError,
+    KeyRing, KeyWrapping, LedgerState, LocalKeks, Rewrapped, TENANT_KEYS_FOLDER, TENANT_LABEL,
+    TenantKeys, TenantName, WrapError, destroy_data_key, destroy_tenant_keys, escrow_tenant_key,
+    kek_path, new_tenant_key, rewrap_tenant, rewrap_tenant_with,
 };
 pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
 pub use labelling::label_history;

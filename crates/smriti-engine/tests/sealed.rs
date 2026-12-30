@@ -6,6 +6,7 @@
     clippy::panic,
     clippy::indexing_slicing,
     clippy::arithmetic_side_effects,
+    clippy::as_conversions,
     clippy::too_many_lines,
     clippy::cognitive_complexity,
     missing_docs,
@@ -19,8 +20,8 @@ use std::path::{Path, PathBuf};
 
 use smriti_core::{CopyState, fnv1a};
 use smriti_engine::{
-    Engine, EngineConfig, EngineError, KEY_LEDGER_FILE, KeyEvent, SystemHostClock,
-    append_key_event, read_key_ledger, shred_key,
+    Engine, EngineConfig, EngineError, EscrowRequest, KEY_LEDGER_FILE, KeyEvent, SystemHostClock,
+    TenantName, append_key_event, escrow_tenant_key, new_tenant_key, read_key_ledger, shred_key,
 };
 use smriti_layout::generator::{InventedChecker, TreeSpec, invented_config};
 use smriti_store::{EscrowCost, Passphrase, PlaceError, PlaceLocation, SealFault, SealKey};
@@ -42,6 +43,21 @@ fn key_and_escrow(work: &Path, name: &str) -> (PathBuf, PathBuf, [u8; 8]) {
     let passphrase = Passphrase::new("an invented passphrase".to_owned()).unwrap();
     smriti_store::write_escrow_with(&loaded, &passphrase, &bundle, CHEAP).unwrap();
     (key, bundle, loaded.id())
+}
+
+/// The archive's own key made in `work/home` and escrowed in `work/archive.escrow`.
+fn archive_key(work: &Path) -> [u8; 8] {
+    let home = work.join("home");
+    let kek = new_tenant_key(&home, &TenantName::archive(), 1).unwrap();
+    let passphrase = Passphrase::new("an invented passphrase".to_owned()).unwrap();
+    let bundle = work.join("archive.escrow");
+    let request = EscrowRequest {
+        passphrase: &passphrase,
+        bundle: &bundle,
+        cost: CHEAP,
+    };
+    escrow_tenant_key(&home, &TenantName::archive(), &request, 2).unwrap();
+    kek
 }
 
 /// Opens the engine and closes it again.
@@ -69,6 +85,7 @@ fn refusal(config: &EngineConfig, n: u8) -> SealFault {
 #[test]
 fn a_sealed_place_keeps_only_sealed_bytes_and_its_copies_verify_and_read_back_plain() {
     let work = fresh_folder("sealed");
+    let _kek = archive_key(&work);
     let (key, bundle, _id) = key_and_escrow(&work, "place-1");
     let spec = TreeSpec {
         seed: 11,
@@ -146,6 +163,7 @@ fn a_sealed_place_without_its_escrow_or_with_another_keys_is_refused_at_opening(
         "nothing sealed opened"
     );
     config.places[0] = sealed.with_seal_escrow(bundle);
+    let _kek = archive_key(&work);
     open_and_close(&config);
     fs::remove_dir_all(&work).unwrap();
 }
@@ -169,6 +187,7 @@ fn the_key_ledger_records_each_sealing_once_in_checksummed_lines() {
         bundle: sha256,
     };
     append_key_event(&home, 6, escrowed).unwrap();
+    let archive = archive_key(&work);
     config.places[0] = config.places[0]
         .clone()
         .with_seal_key(key)
@@ -184,26 +203,37 @@ fn the_key_ledger_records_each_sealing_once_in_checksummed_lines() {
         .iter()
         .map(|line| line.event)
         .collect();
-    assert_eq!(events, [KeyEvent::Created(id), escrowed, sealed]);
+    assert_eq!(&events[..2], [KeyEvent::Created(id), escrowed]);
+    let created = KeyEvent::TenantKeyCreated {
+        tenant: TenantName::archive(),
+        kek: archive,
+    };
+    assert_eq!(events[2], created);
+    assert!(matches!(events[3], KeyEvent::Escrowed { key, .. } if key == archive));
+    assert_eq!(
+        events[4..],
+        [sealed],
+        "the place's own old key is recorded once"
+    );
     let text = fs::read_to_string(home.join(KEY_LEDGER_FILE)).unwrap();
     for (seq, line) in (1_u64..).zip(text.lines()) {
         let (body, sum) = line.rsplit_once(" #").unwrap();
         assert_eq!(sum, format!("{:016x}", fnv1a(body.as_bytes())));
         assert!(body.starts_with(&format!("{seq} ")), "{line}");
     }
-    torn_and_damaged(&home, &text);
+    torn_and_damaged(&home, &text, 5);
     fs::remove_dir_all(&work).unwrap();
 }
 
 /// A torn last line is left out and cut before the next append; a changed line is damage.
-fn torn_and_damaged(home: &Path, text: &str) {
+fn torn_and_damaged(home: &Path, text: &str, lines: u64) {
     let path = home.join(KEY_LEDGER_FILE);
-    fs::write(&path, format!("{text}4 9 retired 0102")).unwrap();
-    assert_eq!(read_key_ledger(home).unwrap().len(), 3);
+    fs::write(&path, format!("{text}{} 9 retired 0102", lines + 1)).unwrap();
+    assert_eq!(read_key_ledger(home).unwrap().len() as u64, lines);
     let line = append_key_event(home, 10, KeyEvent::Retired([7; 8])).unwrap();
-    assert_eq!(line.seq, 4);
+    assert_eq!(line.seq, lines + 1);
     let after = fs::read_to_string(&path).unwrap();
-    assert_eq!(after.lines().count(), 4);
+    assert_eq!(after.lines().count() as u64, lines + 1);
     assert!(after.starts_with(text) && after.ends_with('\n'));
     let changed = after.replacen(" 6 escrowed", " 7 escrowed", 1);
     fs::write(&path, changed).unwrap();
@@ -223,6 +253,7 @@ fn shredding_destroys_the_key_and_its_escrow_and_is_recorded() {
         key.exists() && other_bundle.exists(),
         "nothing destroyed on a mismatch"
     );
+    let _kek = archive_key(&work);
     let mut config = three_places(&work);
     config.places[0] = config.places[0]
         .clone()

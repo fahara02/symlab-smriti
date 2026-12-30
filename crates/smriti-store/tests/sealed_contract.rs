@@ -7,8 +7,8 @@
     clippy::panic,
     clippy::cognitive_complexity
 )]
-//! The folder place with sealing on, against the whole contract, and what sealing adds: the key
-//! never on the same place, the plain hash as identity, damage and a wrong key refused.
+//! The folder place with sealing on, against the whole contract, and what sealing adds: a key
+//! file never on the same place, the plain hash as identity, damage and an unknown key refused.
 
 use std::fs;
 use std::io::Read;
@@ -20,8 +20,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use smriti_store::contract::{self, ContractSetup, PlaceMaker};
 use smriti_store::contract_sealing::SealedMaker;
 use smriti_store::{
-    FolderLimits, FolderPlace, FolderSetup, KEY_FILE_HEADER, Key, Place, PlaceError, PlaceId,
-    PlaceLocation, SealFault, SealKey, SealedPlace, sha256_bytes, write_new_key_file,
+    FolderLimits, FolderPlace, FolderSetup, KEY_FILE_HEADER, Key, MAGIC_V2, MemoryKeys, Place,
+    PlaceError, PlaceId, PlaceLocation, SealFault, SealKey, SealedPlace, sha256_bytes,
+    write_new_key_file,
 };
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -69,19 +70,16 @@ impl PlaceMaker for FolderMaker {
     }
 }
 
-/// A sealed folder maker, its key file beside (not inside) the place.
+/// A sealed folder maker, its data keys in memory.
 fn sealed(label: &str) -> (SealedMaker<FolderMaker>, PathBuf) {
     let base = fresh_folder(label);
     let root = base.join("place");
     let view = base.join("view");
     fs::create_dir(&root).unwrap();
     fs::create_dir(&view).unwrap();
-    let key_file = base.join("seal.key");
-    write_new_key_file(&key_file).unwrap();
-    let key = SealKey::load(&key_file, PlaceLocation::Folder(&root)).unwrap();
     let maker = SealedMaker {
         inner: FolderMaker { root, view },
-        key,
+        keys: MemoryKeys::new().unwrap(),
     };
     (maker, base)
 }
@@ -122,7 +120,7 @@ fn the_identity_is_the_plain_hash_and_the_place_holds_only_sealed_bytes() {
     assert_eq!(receipt.sha256, sha256_bytes(&content));
     assert_eq!(receipt.size, u64::try_from(content.len()).unwrap());
     let raw = fs::read(maker.inner.root.join("i").join("a")).unwrap();
-    assert!(raw.starts_with(b"smriti-sealed-1\n"));
+    assert!(raw.starts_with(MAGIC_V2));
     assert!(!raw.windows(11).any(|window| window == b"plain words"));
     assert_ne!(sha256_bytes(&raw), receipt.sha256);
     let mut back = Vec::new();
@@ -188,7 +186,7 @@ fn link_refused(root: &Path, hidden: &Path, base: &Path) {
 // covers: REQ-SEAL-004
 #[test]
 fn damage_and_a_wrong_key_are_refused_by_type() {
-    let (maker, base) = sealed("damage");
+    let (maker, _base) = sealed("damage");
     let place = plain_place(&maker);
     let key = Key::new("d/a").unwrap();
     let _receipt = place.put_new(&key, &mut &b"some bytes"[..]).unwrap();
@@ -202,15 +200,19 @@ fn damage_and_a_wrong_key_are_refused_by_type() {
         place.plain_digest(&key),
         Err(PlaceError::Sealing(SealFault::Tampered))
     ));
-    let other_file = base.join("other.key");
-    write_new_key_file(&other_file).unwrap();
-    let other = SealKey::load(&other_file, PlaceLocation::Folder(&maker.inner.root)).unwrap();
     let second_view = FolderPlace::open(&maker.inner.root, FolderSetup::new(2)).unwrap();
-    let wrong = SealedPlace::new(second_view, other);
+    let wrong = SealedPlace::new(second_view, MemoryKeys::new().unwrap());
     let second = Key::new("d/b").unwrap();
     let _receipt = place.put_new(&second, &mut &b"more"[..]).unwrap();
     assert!(matches!(
         wrong.plain_digest(&second),
-        Err(PlaceError::Sealing(SealFault::WrongKey))
+        Err(PlaceError::Sealing(SealFault::KeyUnknown))
+    ));
+    let old_key = SealKey::from_bytes([1; 32]);
+    let third_view = FolderPlace::open(&maker.inner.root, FolderSetup::new(3)).unwrap();
+    let reader = SealedPlace::read_only_legacy(third_view, old_key);
+    assert!(matches!(
+        reader.plain_digest(&second),
+        Err(PlaceError::Sealing(SealFault::KeyUnknown))
     ));
 }

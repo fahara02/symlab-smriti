@@ -14,10 +14,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use smriti_core::{DomainId, ObjectId, PlaceId, SettingsDraft};
-use smriti_engine::{EngineConfig, PlaceSpec};
+use smriti_engine::{EngineConfig, EscrowRequest, PlaceSpec, TenantName};
 use smriti_layout::generator::{TreeSpec, TreeSummary, generate_tree};
 use smriti_layout::native;
-use smriti_store::{Place, sha256_of};
+use smriti_store::{EscrowCost, Passphrase, Place, sha256_of};
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
@@ -132,4 +132,25 @@ pub fn fingerprint(root: &Path) -> Vec<(PathBuf, u64, Option<SystemTime>)> {
     }
     found.sort();
     found
+}
+
+/// The archive's own key-encryption key made in `work/home` and escrowed (at a cheap cost) in
+/// `work/archive-key.escrow`, so places sealed with the home's data keys open.
+pub fn home_archive_key(work: &Path) -> [u8; 8] {
+    let home = work.join("home");
+    let archive = TenantName::archive();
+    let kek = smriti_engine::new_tenant_key(&home, &archive, 1).unwrap();
+    let passphrase = Passphrase::new("an invented passphrase".to_owned()).unwrap();
+    let bundle = work.join("archive-key.escrow");
+    let request = EscrowRequest {
+        passphrase: &passphrase,
+        bundle: &bundle,
+        cost: EscrowCost {
+            memory_kib: 64,
+            passes: 1,
+            lanes: 1,
+        },
+    };
+    let _escrowed = smriti_engine::escrow_tenant_key(&home, &archive, &request, 2).unwrap();
+    kek
 }

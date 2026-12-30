@@ -199,7 +199,7 @@ impl JournalView {
         let mut stores = Vec::new();
         let present = |spec: &&PlaceSpec| spec.s3.is_some() || spec.root.exists();
         for spec in places.iter().filter(present) {
-            match open_store(spec, READ_INSTANCE, false) {
+            match open_store(spec, READ_INSTANCE, false, None) {
                 Ok(store) => stores.push(store),
                 Err(EngineError::Place {
                     error: PlaceError::NotAPlace | PlaceError::NotFound(_),

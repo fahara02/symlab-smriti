@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::path::Path;
 
 use sha2::{Digest, Sha256};
+use zeroize::Zeroize;
 
 use crate::error::{PlaceError, SealFault};
 use crate::ids::to_hex;
@@ -25,11 +26,18 @@ pub enum PlaceLocation<'a> {
     Remote,
 }
 
-/// A 256-bit key and its id. The key is never printed.
+/// A 256-bit key and its id: a place's seal key (format 1, read only now) or a tenant's
+/// key-encryption key. The key is never printed, and is wiped from memory when dropped.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SealKey {
     bytes: [u8; 32],
     id: [u8; 8],
+}
+
+impl Drop for SealKey {
+    fn drop(&mut self) {
+        self.bytes.zeroize();
+    }
 }
 
 impl std::fmt::Debug for SealKey {
@@ -52,6 +60,15 @@ impl SealKey {
         SealKey { bytes, id }
     }
 
+    /// A new key from the system's random source.
+    pub fn random() -> Result<SealKey, PlaceError> {
+        let mut bytes = [0_u8; 32];
+        getrandom::fill(&mut bytes).map_err(|_error| seal(SealFault::NoRandomness))?;
+        let key = SealKey::from_bytes(bytes);
+        bytes.zeroize();
+        Ok(key)
+    }
+
     /// Reads the key file at `path`, refusing one that lies inside the place.
     pub fn load(path: &Path, place: PlaceLocation<'_>) -> Result<SealKey, PlaceError> {
         check_apart(path, place)?;
@@ -61,6 +78,7 @@ impl SealKey {
             .take(KEY_FILE_BYTES_MAX)
             .read_to_string(&mut text)
             .map_err(|_error| seal(SealFault::KeyUnreadable))?;
+        let text = zeroize::Zeroizing::new(text);
         parse_key_text(&text).map(SealKey::from_bytes)
     }
 
@@ -77,19 +95,23 @@ impl SealKey {
 
 /// Writes a new random key to `path`, create-only and synced, outside any place.
 pub fn write_new_key_file(path: &Path) -> Result<(), PlaceError> {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_error| seal(SealFault::NoRandomness))?;
-    write_key_file(path, &SealKey::from_bytes(bytes))
+    write_key_file(path, &SealKey::random()?)
 }
 
-/// Writes `key` to a new key file at `path`, create-only and synced.
+/// Writes `key` to a new key file at `path`, create-only and synced; on unix only its owner
+/// may read or write it (mode 0600).
 pub fn write_key_file(path: &Path, key: &SealKey) -> Result<(), PlaceError> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut options = OpenOptions::new();
+    let _options = options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let _options = options.mode(0o600);
+    }
+    let mut file = options
         .open(path)
         .map_err(PlaceError::io("create key file"))?;
-    let text = format!("{KEY_FILE_HEADER}\n{}\n", to_hex(key.bytes()));
+    let text = zeroize::Zeroizing::new(format!("{KEY_FILE_HEADER}\n{}\n", to_hex(key.bytes())));
     file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(PlaceError::io("write key file"))

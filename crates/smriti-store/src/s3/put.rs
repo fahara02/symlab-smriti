@@ -45,6 +45,7 @@ pub fn put_new(place: &S3Place, key: &Key, source: &mut dyn Read) -> Result<Rece
         created_by: CreatedBy::ConditionalCreate,
         directory_sync: DirectorySync::StoreConfirmed,
         read_back: ReadBack::FromStore,
+        sealed_sha256: None,
     })
 }
 

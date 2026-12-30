@@ -101,6 +101,8 @@ pub enum EngineError {
     VolumeSetting(crate::volume_settings::SettingProblem),
     /// A record of the volume log could not be read at any place.
     VolumeLogUnreadable(smriti_store::Key),
+    /// The key ring refused: a tenant's key, its escrow, or a key to destroy.
+    Keys(crate::keyring::KeyError),
 }
 
 impl EngineError {
@@ -116,6 +118,7 @@ impl fmt::Display for EngineError {
             EngineError::Settings(problems) => write!(formatter, "settings: {problems:?}"),
             EngineError::Place { place, error } => write!(formatter, "place {place:?}: {error}"),
             EngineError::S3 { place, refusal } => write!(formatter, "place {place:?}: {refusal}"),
+            EngineError::Keys(error) => write!(formatter, "keys: {error}"),
             EngineError::WrongPlace { expected, found } => {
                 write!(formatter, "folder is place {found}, not {expected:?}")
             }
@@ -148,9 +151,7 @@ impl fmt::Display for EngineError {
             EngineError::VolumeAttached(place) => write!(formatter, "{place:?} is attached"),
             EngineError::VolumeNotBlank => write!(formatter, "the volume has a label"),
             EngineError::VolumeSetting(problem) => write!(formatter, "volume setting: {problem:?}"),
-            EngineError::VolumeLogUnreadable(key) => {
-                write!(formatter, "volume log {key} unreadable")
-            }
+            EngineError::VolumeLogUnreadable(key) => write!(formatter, "volume log {key} lost"),
         }
     }
 }

@@ -140,7 +140,10 @@ impl Engine {
             WishKind::ReadBack { object, .. } | WishKind::Check { object, .. } => {
                 copies::hash(folder, *object)
             }
-            WishKind::SetAside { object, .. } => copies::set_aside(folder, *object, wish),
+            WishKind::SetAside { object, .. } => {
+                self.prepare_keys(*object);
+                copies::set_aside(folder, *object, wish)
+            }
             WishKind::Hold {
                 object, duration, ..
             } if spot.spec.can_hold => {
@@ -210,10 +213,24 @@ impl Engine {
         let Some(mut source) = self.open_source(staged.source, staged.object) else {
             return CANNOT;
         };
-        let Some(place) = self.spots.get(position).and_then(|spot| spot.place()) else {
+        let Some(spot) = self.spots.get(position) else {
             return UNREACHABLE;
         };
-        copies::publish(place, &staged.manifest, &mut source)
+        if spot.store.is_sealed() {
+            self.prepare_keys(staged.object);
+        }
+        let Some(place) = spot.place() else {
+            return UNREACHABLE;
+        };
+        let mut sealed = None;
+        let answer = copies::publish(place, &staged.manifest, &mut source, &mut sealed);
+        if let Some(digest) = sealed {
+            // The digest is a record for checks without keys; the copy stands either way.
+            let _recorded = self
+                .keys
+                .record_copy(&staged.object.0, &spot.spec.id.0, &digest);
+        }
+        answer
     }
 
     /// Opens the bytes a write copies: the offered file, or the copy at another place.

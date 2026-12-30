@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 use serde_json::{Value, json};
-use smriti_core::{CalendarMs, SignedCertificate};
+use smriti_core::{CalendarMs, DestroyedKey, SignedCertificate};
 use smriti_engine::{CertificateError, verify_certificate_bytes};
 
 use crate::changes::object_field;
@@ -33,16 +33,24 @@ fn certificate_json(certificate: &SignedCertificate) -> Value {
         .iter()
         .map(|place| place_text(*place))
         .collect();
+    let shredded = !body.keys_destroyed.is_empty();
     let left: Vec<Value> = body
         .left
         .iter()
         .map(|copy| {
+            let state = if shredded {
+                "left, keys destroyed"
+            } else {
+                "left"
+            };
             json!({
                 "place": place_text(copy.place),
                 "reason": format!("{:?}", copy.reason),
+                "state": state,
             })
         })
         .collect();
+    let keys: Vec<Value> = body.keys_destroyed.iter().map(destroyed_json).collect();
     let approvers: Vec<&str> = body
         .approvers
         .iter()
@@ -53,7 +61,19 @@ fn certificate_json(certificate: &SignedCertificate) -> Value {
         "body": { "size": body.size.0, "cause": format!("{:?}", body.cause),
             "removed_from": removed, "left": left, "bytes_freed": body.bytes_freed.0,
             "approvers": approvers, "authorized_at_ms": body.authorized_at.0,
-            "purge_started_at_ms": body.purge_started_at.0 } })
+            "purge_started_at_ms": body.purge_started_at.0, "keys_destroyed": keys } })
+}
+
+/// A destroyed key as the API shows it: which key, its id and when.
+fn destroyed_json(key: &DestroyedKey) -> Value {
+    match key {
+        DestroyedKey::DataKey { id, at } => {
+            json!({ "key": "data_key", "id": hex(id), "at_ms": at.0 })
+        }
+        DestroyedKey::TenantKey { id, at } => {
+            json!({ "key": "tenant_key", "id": hex(id), "at_ms": at.0 })
+        }
+    }
 }
 
 /// The API's error for a certificate that does not verify.
