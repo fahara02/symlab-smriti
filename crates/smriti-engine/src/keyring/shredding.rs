@@ -105,9 +105,16 @@ pub(crate) fn destroyed_for(ring: &KeyRing, object: &[u8; 32]) -> Result<Destroy
         .destroyed_data
         .iter()
         .filter(|(_, (owner, _))| owner == object)
-        .map(|(id, (_, at))| DestroyedKey::DataKey {
-            id: *id,
-            at: CalendarMs(*at),
+        .flat_map(|(id, (_, at))| {
+            let data = DestroyedKey::DataKey {
+                id: *id,
+                at: CalendarMs(*at),
+            };
+            let left = state.copies_left.get(id).cloned().unwrap_or_default();
+            let copies = left
+                .into_iter()
+                .map(|place| DestroyedKey::KeyCopyLeft { id: *id, place });
+            std::iter::once(data).chain(copies)
         })
         .collect();
     let tenant = ring.entry_of(object)?.map(|entry| entry.tenant);
@@ -155,8 +162,16 @@ impl Engine {
         if !self.let_go(object)? {
             return Err(EngineError::Keys(KeyError::StillHeld(object)));
         }
-        let id =
-            destroy_data_key(self.keys.home(), &object.0, wall_ms()).map_err(EngineError::Keys)?;
+        let entry = self.keys.entry_of(&object.0).map_err(EngineError::Keys)?;
+        let entry = entry.ok_or(EngineError::Keys(KeyError::NoDataKey(object)))?;
+        let left = self.unshelve(&entry.id);
+        let at_ms = wall_ms();
+        let home = self.keys.home();
+        let id = destroy_data_key(home, &object.0, at_ms).map_err(EngineError::Keys)?;
+        for place in left {
+            let event = KeyEvent::KeyCopyLeft { key: id.0, place };
+            let _seq = record(home, at_ms, event).map_err(EngineError::Keys)?;
+        }
         self.keys.forget();
         Ok(id)
     }

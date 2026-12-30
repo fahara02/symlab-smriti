@@ -64,6 +64,18 @@ pub enum SealKeySub {
     Tenant(crate::tenant_keys::TenantSub),
     /// Destroy an object's data key or a tenant's keys (crypto-shredding); needs --approve.
     Shred(crate::tenant_keys::ShredArgs),
+    /// Rebuild the home's data keys of a tenant from a KEK's escrow bundle and the key shelves
+    /// of the places that answer (one is enough).
+    Recover {
+        /// The tenant.
+        tenant: String,
+        /// The escrow bundle of one of its KEKs.
+        bundle: PathBuf,
+        #[command(flatten)]
+        passphrase: PassphraseFrom,
+    },
+    /// Write every data key to the key shelf of every online place under its current KEK.
+    Shelve,
 }
 
 /// Where the passphrase comes from.
@@ -97,6 +109,12 @@ pub fn run(action: &SealKeySub, config: &Path, json: bool) -> Result<u8, CliErro
         SealKeySub::Ledger => ledger(&config::load(config)?, json),
         SealKeySub::Tenant(action) => crate::tenant_keys::tenant(&config::load(config)?, action),
         SealKeySub::Shred(shred) => crate::tenant_keys::shred(&config::load(config)?, shred),
+        SealKeySub::Recover {
+            tenant,
+            bundle,
+            passphrase,
+        } => crate::tenant_keys::recover(&config::load(config)?, tenant, bundle, passphrase),
+        SealKeySub::Shelve => crate::tenant_keys::shelve(&config::load(config)?),
     }
 }
 
@@ -259,6 +277,11 @@ fn words(loaded: &Loaded, event: &KeyEvent) -> (&'static str, String, Option<Str
         KeyEvent::DataKeyDestroyed { key, object } => {
             ("data-key-destroyed", to_hex(key), Some(to_hex(object)))
         }
+        KeyEvent::KeyCopyLeft { key, place } => (
+            "key-copy-left",
+            to_hex(key),
+            Some(loaded.place_name(*place)),
+        ),
     }
 }
 
@@ -277,7 +300,9 @@ fn line_json(loaded: &Loaded, line: &LedgerLine) -> Value {
     let _old = fields.insert("key".to_owned(), json!(key));
     let extra = match &line.event {
         KeyEvent::Escrowed { bundle, .. } => Some(("bundle_sha256", to_hex(bundle))),
-        KeyEvent::Sealed { place, .. } => Some(("place", loaded.place_name(*place))),
+        KeyEvent::Sealed { place, .. } | KeyEvent::KeyCopyLeft { place, .. } => {
+            Some(("place", loaded.place_name(*place)))
+        }
         KeyEvent::TenantKeyCreated { tenant, .. } | KeyEvent::TenantKeyDestroyed { tenant, .. } => {
             Some(("tenant", tenant.to_string()))
         }

@@ -28,8 +28,8 @@ use smriti_core::{
 };
 use smriti_engine::{
     CertificateKey, Engine, EngineConfig, EngineError, EscrowRequest, KeyError, KeyEvent, KeyRing,
-    ManualHostClock, Offer, SystemHostClock, TenantName, escrow_tenant_key, kek_path,
-    new_tenant_key, read_key_ledger, rewrap_tenant, verify_certificate,
+    ManualHostClock, Offer, RecoverRequest, SystemHostClock, TenantName, escrow_tenant_key,
+    kek_path, new_tenant_key, read_key_ledger, recover_tenant, rewrap_tenant, verify_certificate,
 };
 use smriti_layout::adopted::{self, Found};
 use smriti_layout::generator::{InventedChecker, invented_config};
@@ -282,7 +282,7 @@ fn the_tenant_comes_from_the_tenant_label_and_its_escrow_gates_intake() {
     fs::remove_dir_all(&work).unwrap();
 }
 
-// covers: REQ-ENGINE-022
+// covers: REQ-ENGINE-022, REQ-ENGINE-025
 #[test]
 fn retiring_a_tenant_key_rewraps_its_data_keys_and_touches_no_copy() {
     let work = fresh_folder("rewrap");
@@ -342,6 +342,27 @@ fn retiring_a_tenant_key_rewraps_its_data_keys_and_touches_no_copy() {
         again.from.is_empty() && again.retired.is_empty(),
         "safe to run again"
     );
+    let mut engine = engine;
+    assert!(
+        shelf(&work, 2)
+            .iter()
+            .any(|(_, kek)| *kek == smriti_store::to_hex(&old))
+    );
+    let shelved = engine.reshelve().unwrap();
+    assert_eq!(shelved.failed, 0);
+    let new_hex = smriti_store::to_hex(&new);
+    for n in 1..=3 {
+        let items = shelf(&work, n);
+        assert_eq!(
+            items.len(),
+            objects.len() + 1,
+            "every key shelved at place {n}"
+        );
+        assert!(
+            items.iter().all(|(_, kek)| *kek == new_hex),
+            "only the current KEK"
+        );
+    }
     let _index = engine.close().unwrap();
     fs::remove_dir_all(&work).unwrap();
 }
@@ -378,6 +399,31 @@ fn remove_without_place_3(engine: &mut Engine, object: ObjectId) {
         }),
     });
     engine.govern(&[remove], TODAY).unwrap();
+}
+
+/// The data key ids on the shelf of the folder of place `n`, with the KEKs of their items.
+fn shelf(work: &Path, n: u8) -> Vec<(String, String)> {
+    let folder = work
+        .join(format!("place-{n}"))
+        .join(smriti_engine::SHELF_FOLDER);
+    let Ok(ids) = fs::read_dir(&folder) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for id in ids {
+        let id = id.unwrap().path();
+        for kek in fs::read_dir(&id).unwrap() {
+            let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+            found.push((name(&id), name(&kek.unwrap().path())));
+        }
+    }
+    found
+}
+
+/// True when the shelf of place `n` holds an item of data key `id`.
+fn shelf_holds(work: &Path, n: u8, id: &[u8; 16]) -> bool {
+    let hex = smriti_store::to_hex(id);
+    shelf(work, n).iter().any(|(held, _kek)| *held == hex)
 }
 
 /// The copy of `object` at the folder of place `n`, read through the home's key ring.
@@ -432,11 +478,23 @@ fn shredding_an_objects_key_reaches_a_copy_out_of_reach_and_the_certificate_name
         reason: LeftReason::Unreachable,
     };
     assert_eq!(body.left, vec![left], "left, its keys destroyed");
+    // The shelves of places 1 and 2 lost their copy; place 3, away, keeps one.
+    assert!(!shelf_holds(&work, 1, &id.0) && !shelf_holds(&work, 2, &id.0));
+    assert!(shelf_holds(&work, 3, &id.0));
+    let copy_left = DestroyedKey::KeyCopyLeft {
+        id: id.0,
+        place: place(3),
+    };
     assert!(matches!(body.keys_destroyed.as_slice(),
-        [DestroyedKey::DataKey { id: named, .. }] if *named == id.0));
+        [DestroyedKey::DataKey { id: named, .. }, left] if *named == id.0 && *left == copy_left));
     verify_certificate(&issued[0], Some(&key.public_key())).unwrap();
     let again = key_error(engine.shred_object_key(first));
     assert_eq!(again.code(), "no_data_key");
+    // Back in reach: the reshelving takes the copy off its shelf.
+    engine.attach(place(3)).unwrap();
+    let shelved = engine.reshelve().unwrap();
+    assert_eq!(shelved.failed, 0);
+    assert!(!shelf_holds(&work, 3, &id.0));
     let _index = engine.close().unwrap();
     fs::remove_dir_all(&work).unwrap();
 }
@@ -481,4 +539,80 @@ fn shredding_a_tenants_keys_destroys_them_and_their_escrow_and_the_certificate_n
         [DestroyedKey::TenantKey { id, .. }] if *id == office_kek));
     let _index = engine.close().unwrap();
     fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-ENGINE-025
+#[test]
+fn the_data_keys_are_recovered_from_one_place_and_the_kek_escrow_alone() {
+    let work = fresh_folder("recover");
+    let home = work.join("home");
+    let _kek = home_archive_key(&work);
+    let config = sealed_config(&work, &[1, 3]);
+    let (root, _) = tree(&work, "tree", plain(61, 8));
+    let mut engine = Engine::open(&config, Box::new(SystemHostClock::new())).unwrap();
+    engine
+        .adopt_tree(&root, &invented_config(), Some(&InventedChecker))
+        .unwrap();
+    let objects: Vec<ObjectId> = engine.index().objects().collect();
+    let _index = engine.close().unwrap();
+    let plain: Vec<Vec<u8>> = objects
+        .iter()
+        .map(|object| fs::read(content_path(&work.join("place-2"), *object)).unwrap())
+        .collect();
+    for n in 1..=3 {
+        assert_eq!(
+            shelf(&work, n).len(),
+            objects.len() + 1,
+            "shelved at place {n}"
+        );
+    }
+    let raw = fs::read_to_string(a_shelf_item(&work, 2)).unwrap();
+    assert!(
+        !raw.contains("archive") && !raw.contains("tenant"),
+        "the shelf tells nothing"
+    );
+    // The home is lost: keys, ledger, index, everything.
+    fs::remove_dir_all(&home).unwrap();
+    assert!(Engine::open(&config, Box::new(SystemHostClock::new())).is_err());
+    let passphrase = Passphrase::new("an invented passphrase".to_owned()).unwrap();
+    let bundle = work.join("archive-key.escrow");
+    let request = RecoverRequest {
+        tenant: TenantName::archive(),
+        bundle: &bundle,
+        passphrase: &passphrase,
+        at_ms: 9,
+    };
+    // Place 3 alone survives.
+    let recovered = recover_tenant(&home, &request, &config.places[2..]).unwrap();
+    assert_eq!(recovered.places_read, 1);
+    assert_eq!(recovered.restored, objects.len() as u64 + 1);
+    let again = recover_tenant(&home, &request, &config.places[2..]).unwrap();
+    assert_eq!(again.restored, 0, "safe to run again");
+    let engine = Engine::open(&config, Box::new(SystemHostClock::new())).unwrap();
+    assert_eq!(engine.index().objects().count(), objects.len());
+    for (object, plain) in objects.iter().zip(&plain) {
+        for n in [1, 3] {
+            let key = native::content_key(&smriti_layout::ObjectId(object.0)).unwrap();
+            let mut back = Vec::new();
+            let mut reader = engine.copies(place(n)).unwrap().get(&key).unwrap();
+            std::io::Read::read_to_end(&mut reader, &mut back).unwrap();
+            assert_eq!(&back, plain, "byte for byte at place {n}");
+        }
+    }
+    let _index = engine.close().unwrap();
+    fs::remove_dir_all(&work).unwrap();
+}
+
+/// One shelf item's file at the folder of place `n`.
+fn a_shelf_item(work: &Path, n: u8) -> PathBuf {
+    let folder = work
+        .join(format!("place-{n}"))
+        .join(smriti_engine::SHELF_FOLDER);
+    let id = fs::read_dir(folder)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::read_dir(id).unwrap().next().unwrap().unwrap().path()
 }

@@ -97,9 +97,10 @@ pub use key_ledger::{
 };
 pub use keyring::{
     ARCHIVE_TENANT, CopyDigest, DATA_KEYS_FOLDER, DestroyedKeys, Entry, EscrowRequest, KeyError,
-    KeyRing, KeyWrapping, LedgerState, LocalKeks, Rewrapped, TENANT_KEYS_FOLDER, TENANT_LABEL,
-    TenantKeys, TenantName, WrapError, destroy_data_key, destroy_tenant_keys, escrow_tenant_key,
-    kek_path, new_tenant_key, rewrap_tenant, rewrap_tenant_with,
+    KeyRing, KeyWrapping, LedgerState, LocalKeks, RecoverRequest, Recovered, Rewrapped,
+    SHELF_FOLDER, ShelfItem, Shelved, TENANT_KEYS_FOLDER, TENANT_LABEL, TenantKeys, TenantName,
+    WrapError, destroy_data_key, destroy_tenant_keys, escrow_tenant_key, kek_path, new_tenant_key,
+    recover_tenant, rewrap_tenant, rewrap_tenant_with,
 };
 pub use kinds::{ChoiceKind, ConflictKind, kind_of_difference, possible_kinds};
 pub use labelling::label_history;

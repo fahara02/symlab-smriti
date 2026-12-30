@@ -2,11 +2,11 @@
 
 A sealed place holds **ciphertext only**. Each object is sealed with its own random data key;
 data keys are wrapped by their tenant's key-encryption key (KEK); KEKs live in Smriti's home,
-each escrowed offline under a passphrase kept apart. No key, wrapped or not, is ever written to
-a place, so destroying a key in the home reaches every copy, those on a disk in a drawer and in
-a bucket out of reach included. Object identity is unchanged: the SHA-256 of the plain bytes.
+each escrowed offline under a passphrase kept apart. No key is ever written to a place in clear,
+and no KEK at all. Wrapped data keys are kept in the home and, as a safeguard against losing
+the home, on a key shelf at every online place. Object identity is unchanged: the SHA-256 of the plain bytes.
 
-Requirements: REQ-SEAL-001..009, REQ-ENGINE-013..024, REQ-CLI-017..019, REQ-API-027
+Requirements: REQ-SEAL-001..009, REQ-ENGINE-013..025, REQ-CLI-017..019, REQ-API-027
 ([requirements.md](requirements.md)). Public signatures of the store's sealing are in
 [places.md](places.md#sealing-smriti_store).
 
@@ -14,7 +14,7 @@ Requirements: REQ-SEAL-001..009, REQ-ENGINE-013..024, REQ-CLI-017..019, REQ-API-
 
 | Key | What it is | Where it lives |
 |---|---|---|
-| Data key | 32 random bytes, one per object (all its files, at every place), and one for the archive's bookkeeping (journal records, decisions, declarations, the volume log, drill records) | The home only, wrapped: `data-keys/` |
+| Data key | 32 random bytes, one per object (all its files, at every place), and one for the archive's bookkeeping (journal records, decisions, declarations, the volume log, drill records) | Wrapped only: the home's `data-keys/` (primary), and the key shelf of every online place |
 | KEK | 32 random bytes, one or more per tenant; the newest neither retired nor destroyed is current | The home: `tenant-keys/<tenant>/<kek id>.key`, mode 0600 (folder 0700) on unix; and offline in its escrow bundle |
 | Passphrase | What seals an escrow bundle (Argon2id) | With a person, never with the bundle |
 | A place's own old key (format 1) | The `seal_key` of a place sealed before per-object keys | Outside the place, with its escrow bundle; read only now |
@@ -89,6 +89,45 @@ entry anew beside it and renames it over. A data key's creation is recorded by i
 its moment), not by a ledger line, so the ledger stays small with millions of objects; its
 destruction is a ledger line.
 
+## The key shelves (at the places)
+
+The home's store is the primary; every data key is also kept, wrapped, on the **key shelf** of
+each online place (attached, not a removable volume; folder, sealed folder and S3 places
+alike), so losing the home is not losing the keys.
+
+```text
+keys/<data key id hex>/<kek id hex>        one item per data key and KEK, create-only
+  smriti-key-shelf 1
+  id <32 hex>
+  kek <16 hex>
+  wrapped <80 hex: AES-KW of the data key under the KEK>
+  description <hex: AES-256-GCM of "tenant ..\nowner ..\ncreated ..\n" under
+               HKDF-SHA256(data key, info "smriti-key-shelf description\n" ‖ kek), zero nonce,
+               the KEK id as associated data>
+```
+
+- Items are written by the place's own safe write (temporary file, flush, rename without
+  replacing, read back), not through the seal: they must open with a KEK alone. A shelf holds
+  only ciphertext: the wrapped key, and a description that opens only once the KEK unwraps the
+  key (each description key seals one text, so the zero nonce never seals two).
+- When: an object's key is shelved at every attached place when a sealed copy is written (once
+  per place and run), the bookkeeping's key at opening. `Engine::reshelve` (`smriti seal-key
+  shelve`, run by `tenant rewrap` too) writes every key under its current KEK, takes items under
+  older KEKs off, and takes every destroyed key off the shelves in reach. Run it after adding a
+  place.
+- The native layout's listing and views ignore `keys/` (it is not an object folder).
+
+## Recovering a lost home
+
+With one KEK's escrow bundle (and its passphrase) and **any one surviving place**,
+`recover_tenant` (`smriti seal-key recover <tenant> <bundle>`) writes the KEK file again,
+records it as created and escrowed if the ledger does not know it, and writes back every data
+key on that place's shelf wrapped under that KEK whose description names the tenant. Run it
+once per tenant (archive first) and per KEK still in use; it is safe to run again and never
+brings back a key the ledger records as destroyed. The engine then opens from the places'
+journals and reads every sealed copy. Tested: the whole home deleted, recovered from one place,
+every copy read back byte for byte (REQ-ENGINE-025).
+
 ## The key ledger (in the home)
 
 `seal-keys.ledger`, never at a place. One checksummed, numbered line per event:
@@ -100,6 +139,7 @@ destruction is a ledger line.
 <seq> <ms> retired <kek id>
 <seq> <ms> tenant-key-destroyed <tenant> <kek id>
 <seq> <ms> data-key-destroyed <data key id> <object>
+<seq> <ms> key-copy-left <data key id> <place>
 ```
 
 The events of a place's own old key (`created`, `escrowed`, `sealed`, `retired`, `shredded`)
@@ -175,12 +215,17 @@ to rewrap onto a KEK without escrow, touches no copy at any place, and may be ru
 stop. The retired KEK file stays in the home until destroyed; it wraps nothing any more, but it
 and its bundles still open older backups of the data-key store.
 
-### Restoring a lost KEK file
+### A lost home
 
-Write it again from its bundle: `smriti seal-key restore <bundle> <home>/tenant-keys/<tenant>/<kek
-id>.key` (the passphrase on standard input or from `--passphrase-env`). Back up the whole home
-(the data-key store above all) as you back up the index and the control log: **losing
-`data-keys/` loses every sealed copy's key**, escrow or not; the escrow covers the KEKs only.
+```sh
+smriti seal-key recover archive /media/escrow/archive-2.escrow --passphrase-env SMRITI_ESCROW
+smriti seal-key recover office-2 /media/escrow/office-2-2.escrow --passphrase-env SMRITI_ESCROW
+smriti check
+smriti seal-key shelve
+```
+
+Any one place that answers is enough. A lost KEK file alone is written again from its bundle
+by `smriti seal-key restore <bundle> <home>/tenant-keys/<tenant>/<kek id>.key`.
 
 ### Crypto-shredding
 
@@ -199,16 +244,22 @@ id>.key` (the passphrase on standard input or from `--passphrase-env`). Back up 
    own key (`archive_key_kept`: it seals the bookkeeping).
 3. Issue the certificates (`POST /v1/certificates/issue`). A certificate issued after the
    destruction names the key (`keys_destroyed`: data key or tenant key, id, moment), and the
-   API shows each left copy as "left, keys destroyed". Issue after shredding: a certificate
-   already issued is never changed.
+   API shows each left copy as "left, keys destroyed", and each shelf it could not reach as
+   "key copy left at <place>". Issue after shredding: a certificate already issued is never
+   changed.
 
-Destroying a tenant's KEKs is the strong form: every wrapped data key of the tenant, in the
-home and in any backup of it, is then useless. Destroying one object's data key removes its
-entry from the home; a backup of the home taken before still holds it wrapped under a live KEK,
-so keep backups of `data-keys/` under the same retention, or shred the tenant. Every escrow
-bundle of a destroyed KEK must be destroyed too: name those at hand with `--escrow`, and
-destroy offline copies by hand. Overwriting files is best effort on flash and copy-on-write
-file systems.
+**The trade-off, plainly.** Shelves let the data keys survive the loss of the home, and so they
+weaken per-object shredding. Destroying an object's data key takes it off the home and off every
+shelf in reach, but a place out of reach (a bucket that does not answer, a place set away) keeps
+a wrapped copy under a KEK that still lives: anyone holding that place and the tenant's KEK (or
+its escrow bundle and passphrase) can still open the object's copies there. The certificate
+names each such place ("key copy left at <place>"), and `seal-key shelve` takes the copy off
+once the place answers again. The same holds for backups of the home or of a place taken
+before the shredding. **Destroying a tenant's KEKs is the strong form**: every wrapped copy of
+every data key of the tenant, in the home, on every shelf and in every backup, is then useless.
+Every escrow bundle of a destroyed KEK must be destroyed too: name those at hand with
+`--escrow`, and destroy offline copies by hand. Overwriting files is best effort on flash and
+copy-on-write file systems.
 
 ## Not built yet
 
@@ -217,6 +268,5 @@ file systems.
   or `aws-lc-rs`, roots and their licences), which this crate's few-dependency rule does not
   take for one place kind.
 - Sealed removable volumes: a removable volume cannot be sealed yet (refused at load).
-- A replicated data-key store: the home's `data-keys/` must be backed up by the host.
 - Rewriting format-1 copies in format 2 in place (they are replaced by repairs only).
 - A KMS or HSM implementation of `KeyWrapping` (the trait is the seam).

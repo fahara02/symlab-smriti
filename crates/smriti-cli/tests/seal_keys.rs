@@ -285,6 +285,31 @@ fn tenant_keys_are_made_escrowed_rewrapped_and_shredding_needs_approval() {
         "copies read after the rewrap"
     );
 
+    // The home's data keys lost: rebuilt from the key shelves and the escrow alone.
+    assert!(
+        work.join("places/two/keys").is_dir(),
+        "an unsealed place keeps a shelf too"
+    );
+    fs::remove_dir_all(work.join("home/data-keys")).unwrap();
+    let bundle = work.join("keys/archive-2.escrow");
+    let recover = [
+        "seal-key",
+        "recover",
+        "archive",
+        bundle.to_str().unwrap(),
+        "--passphrase-env",
+        PASSPHRASE_VARIABLE,
+    ];
+    let recovered = smriti(&config, &recover, "");
+    assert_eq!(code(&recovered), 0);
+    assert!(String::from_utf8_lossy(&recovered.stdout).contains("2 data keys written"));
+    assert_eq!(
+        code(&smriti(&config, &["check"], "")),
+        0,
+        "copies read after recovery"
+    );
+    assert_eq!(code(&smriti(&config, &["seal-key", "shelve"], "")), 0);
+
     let item = group.join("item-1.dat");
     let item = item.to_str().unwrap();
     let unapproved = smriti(&config, &["seal-key", "shred", "--object", item], "");

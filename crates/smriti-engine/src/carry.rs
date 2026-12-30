@@ -229,6 +229,7 @@ impl Engine {
             let _recorded = self
                 .keys
                 .record_copy(&staged.object.0, &spot.spec.id.0, &digest);
+            self.shelve(smriti_store::Owner::Object(staged.object.0));
         }
         answer
     }

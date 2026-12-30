@@ -87,6 +87,14 @@ pub enum DestroyedKey {
         /// When it was destroyed.
         at: CalendarMs,
     },
+    /// A wrapped copy of the destroyed data key `id` left on the key shelf of a place that
+    /// could not be reached when the key was destroyed.
+    KeyCopyLeft {
+        /// The data key's id.
+        id: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
 }
 
 /// The record of a finished removal: everything a later reader needs to know what was removed,
@@ -118,7 +126,8 @@ pub struct CertificateBody {
     /// The journal's head when it was made.
     pub journal_head: Option<Link>,
     /// Keys destroyed before it was issued, sorted: every copy left (see `left`) is then left
-    /// with its keys destroyed. The core leaves it empty; the host fills it from its ledger.
+    /// with its keys destroyed; and the places whose key shelf kept a copy of a destroyed data
+    /// key (`KeyCopyLeft`). The core leaves it empty; the host fills it from its ledger.
     pub keys_destroyed: Vec<DestroyedKey>,
 }
 
@@ -267,6 +276,11 @@ impl Encode for DestroyedKey {
                 out.fixed(id);
                 at.encode(out);
             }
+            DestroyedKey::KeyCopyLeft { id, place } => {
+                out.tag(2);
+                out.fixed(id);
+                place.encode(out);
+            }
         }
     }
 }
@@ -282,6 +296,10 @@ impl Decode for DestroyedKey {
             1 => Ok(DestroyedKey::TenantKey {
                 id: input.fixed()?,
                 at: CalendarMs::decode(input)?,
+            }),
+            2 => Ok(DestroyedKey::KeyCopyLeft {
+                id: input.fixed()?,
+                place: PlaceId::decode(input)?,
             }),
             _ => Err(DecodeError::BadTag { at }),
         }
@@ -454,6 +472,10 @@ mod tests {
             DestroyedKey::TenantKey {
                 id: [5; 8],
                 at: CalendarMs(9),
+            },
+            DestroyedKey::KeyCopyLeft {
+                id: [4; 16],
+                place: PlaceId([3; 16]),
             },
         ];
         let shredded = body(keys);

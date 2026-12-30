@@ -6,8 +6,12 @@
 
 use std::sync::Arc;
 
+use aes_gcm::Aes256Gcm;
+use aes_gcm::aead::{Aead, Payload};
 use aes_kw::KwAes256;
 use aes_kw::cipher::KeyInit;
+use hkdf::Hkdf;
+use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use super::key::SealKey;
@@ -132,6 +136,47 @@ pub fn unwrap_data_key(
     Ok(DataKey(out))
 }
 
+/// The AES-256-GCM cipher sealing the description of a data key kept beside its wrapped form
+/// under the KEK `kek`: HKDF-SHA256 of the data key, bound to the KEK.
+fn description_cipher(key: &DataKey, kek: &[u8; 8]) -> Result<Aes256Gcm, PlaceError> {
+    let derive = Hkdf::<Sha256>::new(None, key.bytes());
+    let mut info = b"smriti-key-shelf description\n".to_vec();
+    info.extend_from_slice(kek);
+    let mut okm = Zeroizing::new([0_u8; 32]);
+    derive
+        .expand(&info, &mut *okm)
+        .map_err(|_error| PlaceError::Internal("a description key did not derive"))?;
+    Ok(Aes256Gcm::new(&(*okm).into()))
+}
+
+/// `text` (whose a data key is, its tenant, when it was made) sealed under the data key itself,
+/// so a copy of a wrapped key kept at a place tells nothing until its KEK unwraps it. Each
+/// description key seals one text only, so the zero nonce is never reused for another.
+pub fn seal_description(key: &DataKey, kek: &[u8; 8], text: &[u8]) -> Result<Vec<u8>, PlaceError> {
+    let payload = Payload {
+        msg: text,
+        aad: kek,
+    };
+    description_cipher(key, kek)?
+        .encrypt(&[0_u8; 12].into(), payload)
+        .map_err(|_error| PlaceError::Internal("a description did not seal"))
+}
+
+/// The text sealed by [`seal_description`]; [`SealFault::Tampered`] when it does not open.
+pub fn open_description(
+    key: &DataKey,
+    kek: &[u8; 8],
+    sealed: &[u8],
+) -> Result<Vec<u8>, PlaceError> {
+    let payload = Payload {
+        msg: sealed,
+        aad: kek,
+    };
+    description_cipher(key, kek)?
+        .decrypt(&[0_u8; 12].into(), payload)
+        .map_err(|_error| PlaceError::Sealing(SealFault::Tampered))
+}
+
 /// One data key, held in memory, for every file: for the contract suite and tests, never for
 /// an archive (its key dies with the process).
 #[derive(Clone, Debug)]
@@ -204,5 +249,14 @@ mod tests {
         changed[5] ^= 1;
         assert!(unwrap_data_key(&kek, &changed).is_err());
         assert!(!format!("{key:?}").contains("11"));
+        let sealed = seal_description(&key, &[3; 8], b"tenant office").unwrap();
+        assert_eq!(
+            open_description(&key, &[3; 8], &sealed).unwrap(),
+            b"tenant office"
+        );
+        assert!(
+            open_description(&key, &[4; 8], &sealed).is_err(),
+            "bound to its KEK"
+        );
     }
 }

@@ -30,7 +30,7 @@ use crate::place::{
 
 pub use data_key::{
     DATA_KEY_ID_BYTES, DataKey, DataKeyId, FileKey, FileKeys, MemoryKeys, Owner, WRAPPED_KEY_BYTES,
-    unwrap_data_key, wrap_data_key,
+    open_description, seal_description, unwrap_data_key, wrap_data_key,
 };
 pub use escrow::{
     ESCROW_FILE_HEADER, EscrowCost, PASSPHRASE_BYTES_MIN, Passphrase, check_escrow, escrow_key_id,

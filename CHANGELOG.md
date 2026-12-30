@@ -17,10 +17,7 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
   faults `key_destroyed`, `key_unknown`, `no_data_keys`. Keys are wiped from memory when
   dropped; key files are written mode 0600 on unix.
 - **Migration:** copies sealed by a place's own key (format 1, XChaCha20-Poly1305) are still
-  read with that key; nothing is sealed in format 1 again. **Breaking** for users of the store's
-  sealing API: `SealedPlace::new` takes `Arc<dyn FileKeys>` (`with_legacy_key` and
-  `read_only_legacy` give the old key), `key_id` became `legacy_key_id`, and `SealedMaker`
-  takes `keys`.
+  read with that key; nothing is sealed in format 1 again.
 - **smriti-engine:** the home's key ring (`KeyRing`): data keys in `data-keys/`, tenants'
   key-encryption keys in `tenant-keys/` (0600), the `KeyWrapping` trait as the seam for a KMS or
   HSM (rewrap only) with `LocalKeks` shipped. A place is sealed by `PlaceSpec::with_tenant_keys`
@@ -32,11 +29,19 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
   (rewraps data keys, retires older keys, touches no copy), `Engine::shred_object_key` and
   `Engine::shred_tenant_keys` (refused while the archive holds the object, and for the
   archive's own key). The key ledger records `tenant-key-created`, `rewrapped`,
-  `tenant-key-destroyed` and `data-key-destroyed`.
+  `tenant-key-destroyed`, `data-key-destroyed` and `key-copy-left`.
+- **Key shelves:** every wrapped data key is also kept at each online place (`keys/<id>/<kek>`,
+  create-only, its description sealed under the data key), so the home is no single point of
+  failure: `recover_tenant` (`smriti seal-key recover <tenant> <bundle>`) rebuilds the home's
+  data keys from one KEK's escrow bundle and any one surviving place. `Engine::reshelve`
+  (`smriti seal-key shelve`, run by `tenant rewrap`) keeps the shelves under the current KEKs.
+  Shredding an object's key takes it off every shelf in reach; the certificate names each shelf
+  out of reach (`DestroyedKey::KeyCopyLeft`, "key copy left at <place>").
 - **smriti-core:** a removal certificate names the keys destroyed before it was issued
   (`CertificateBody::keys_destroyed`, `DestroyedKey`); one without them keeps its former bytes
   and signature.
 - **smriti-cli:** `[[place]] sealed = true`; `smriti seal-key tenant new|escrow|rewrap|list`;
+  `smriti seal-key recover` and `seal-key shelve`;
   `smriti seal-key shred --object <id> | --tenant <name> [--escrow <bundle>]... --approve`.
   Key refusals exit 22.
 - **smriti-api:** `409 escrow_missing` and `409 key_refused` (`details.reason`); a certificate
@@ -44,6 +49,27 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - Docs: [docs/encryption.md](docs/encryption.md) (formats, design, operator guide for escrow,
   rotation and shredding). Not built: HTTPS in the S3 client (it stays `http://` to this host;
   a TLS stack is too large a new dependency), sealed removable volumes.
+
+### Upgrading (the next release is 2.0.0)
+
+These changes break the public API of crates published at 1.0.1, so the next release is
+2.0.0 for the workspace:
+
+- **smriti-store:** `SealedPlace::new(inner, SealKey)` became `SealedPlace::new(inner,
+  Arc<dyn FileKeys>)`; a place's old key is given by `with_legacy_key` (reads format 1 too) or
+  `read_only_legacy` (reads only; every write refused with `no_data_keys`). `key_id` became
+  `legacy_key_id`. `SealingReader::new` and `OpeningReader::new` are no longer public: seal and
+  open through `SealedPlace`. `SealedMaker` takes `keys` (`MemoryKeys::new()` for a contract
+  run). `SealFault` has new variants, and `Receipt` a new field (`sealed_sha256`: set it to
+  `None` in a `Place` of your own).
+- **smriti-core:** `CertificateBody` has a new field, `keys_destroyed` (empty from the core).
+- **smriti-engine:** `EngineError` has the new variant `Keys`; a sealed place needs the
+  archive's KEK, made and escrowed (`smriti seal-key tenant new archive`, then `tenant escrow`),
+  before it opens.
+
+A compatible path for `SealedPlace::new` alone was weighed and left out: the release breaks
+the API elsewhere anyway (enums without `#[non_exhaustive]`, struct fields), so keeping one
+old constructor would not make it compatible.
 
 ## [1.0.1] - 2026-12-27
 

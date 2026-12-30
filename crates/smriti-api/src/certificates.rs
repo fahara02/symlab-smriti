@@ -73,6 +73,11 @@ fn destroyed_json(key: &DestroyedKey) -> Value {
         DestroyedKey::TenantKey { id, at } => {
             json!({ "key": "tenant_key", "id": hex(id), "at_ms": at.0 })
         }
+        DestroyedKey::KeyCopyLeft { id, place } => {
+            let place = place_text(*place);
+            let state = format!("key copy left at {place}");
+            json!({ "key": "key_copy_left", "id": hex(id), "place": place, "state": state })
+        }
     }
 }
 

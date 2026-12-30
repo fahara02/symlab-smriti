@@ -9,8 +9,10 @@
 //! `retired <key id>`, `shredded <key id>` (a place's own key, format 1); and for tenants'
 //! key-encryption keys `tenant-key-created <tenant> <kek id>`, `rewrapped <tenant> <from kek>
 //! <to kek> <count>` and `tenant-key-destroyed <tenant> <kek id>` (with `escrowed` and `retired`
-//! as above), and `data-key-destroyed <data key id> <object>`. Key ids are the ids written in
-//! sealed files and bundles, never the keys. An archive with no sealed place never writes it.
+//! as above), `data-key-destroyed <data key id> <object>` and `key-copy-left <data key id>
+//! <place>` (a shelf that could not be reached when the key was destroyed). Key ids are the ids
+//! written in sealed files and bundles, never the keys. An archive with no sealed place never
+//! writes it.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -84,6 +86,14 @@ pub enum KeyEvent {
         /// The object.
         object: [u8; 32],
     },
+    /// The key shelf of a place could not be reached when a data key was destroyed: a wrapped
+    /// copy of the key is left there.
+    KeyCopyLeft {
+        /// The data key's id.
+        key: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
 }
 
 /// One line of the ledger.
@@ -121,6 +131,9 @@ fn body(event: &KeyEvent) -> String {
         }
         KeyEvent::DataKeyDestroyed { key, object } => {
             format!("data-key-destroyed {} {}", to_hex(key), to_hex(object))
+        }
+        KeyEvent::KeyCopyLeft { key, place } => {
+            format!("key-copy-left {} {}", to_hex(key), to_hex(&place.0))
         }
     }
 }
@@ -183,6 +196,10 @@ fn tenant_event_of(tag: &str, fields: &[&str]) -> Option<KeyEvent> {
         ("data-key-destroyed", [key, object]) => Some(KeyEvent::DataKeyDestroyed {
             key: hex(key)?,
             object: hex(object)?,
+        }),
+        ("key-copy-left", [key, place]) => Some(KeyEvent::KeyCopyLeft {
+            key: hex(key)?,
+            place: PlaceId(hex(place)?),
         }),
         _other => None,
     }
@@ -418,6 +435,10 @@ mod tests {
             KeyEvent::DataKeyDestroyed {
                 key: [6; 16],
                 object: [7; 32],
+            },
+            KeyEvent::KeyCopyLeft {
+                key: [6; 16],
+                place: PlaceId([8; 16]),
             },
         ];
         for (seq, event) in (1..).zip(events) {

@@ -9,8 +9,9 @@ use crate::model::governance::fact::{GovernanceFact, HoldScope};
 pub const PLACES_MAX: usize = 64;
 /// Approvers of one removal at most.
 pub const APPROVERS_MAX: usize = 16;
-/// The most destroyed keys one certificate names: the object's data key and its tenant's KEKs.
-pub const KEYS_DESTROYED_MAX: usize = 16;
+/// The most destroyed keys one certificate names: the object's data key, its tenant's KEKs and
+/// the places that kept a copy of the data key.
+pub const KEYS_DESTROYED_MAX: usize = 80;
 
 impl GovernanceFact {
     /// Checks the fact's limits; the text names the first one broken.

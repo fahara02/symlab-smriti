@@ -129,6 +129,8 @@ pub struct LedgerState {
     pub tenants: BTreeMap<TenantName, TenantKeys>,
     /// Destroyed data keys: id, then the object and the moment.
     pub destroyed_data: BTreeMap<[u8; 16], ([u8; 32], u64)>,
+    /// Places whose shelf kept a copy of a destroyed data key, by the key's id.
+    pub copies_left: BTreeMap<[u8; 16], Vec<smriti_core::PlaceId>>,
 }
 
 impl LedgerState {
@@ -173,6 +175,9 @@ impl LedgerState {
             }
             KeyEvent::DataKeyDestroyed { key, object } => {
                 let _old = self.destroyed_data.insert(key, (object, line.at_ms));
+            }
+            KeyEvent::KeyCopyLeft { key, place } => {
+                self.copies_left.entry(key).or_default().push(place);
             }
             KeyEvent::Created(_)
             | KeyEvent::Sealed { .. }

@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 use clap::{Args as ClapArgs, Subcommand};
 use smriti_engine::{
-    EngineError, EscrowRequest, KeyError, KeyRing, LedgerState, TenantName, escrow_tenant_key,
-    new_tenant_key, rewrap_tenant,
+    EngineError, EscrowRequest, KeyError, KeyRing, LedgerState, RecoverRequest, TenantName,
+    escrow_tenant_key, new_tenant_key, recover_tenant, rewrap_tenant,
 };
 use smriti_store::{EscrowCost, to_hex};
 
@@ -110,7 +110,7 @@ pub fn tenant(loaded: &Loaded, action: &TenantSub) -> Result<u8, CliError> {
                 to_hex(&done.to),
                 done.retired.len()
             ));
-            Ok(EXIT_OK)
+            shelve(loaded)
         }
         TenantSub::List => list(loaded),
     }
@@ -204,6 +204,54 @@ pub fn shred(loaded: &Loaded, args: &ShredArgs) -> Result<u8, CliError> {
     let _index = session::close(session)?;
     out::line(&format!(
         "{said}; recorded in the key ledger, and named in the removal certificates issued next"
+    ));
+    Ok(EXIT_OK)
+}
+
+/// `seal-key shelve`: every data key on the shelf of every online place, under its current KEK.
+pub fn shelve(loaded: &Loaded) -> Result<u8, CliError> {
+    let mut session = session::open(loaded, false)?;
+    let shelved = session
+        .engine
+        .reshelve()
+        .map_err(CliError::engine("shelve"))?;
+    let _index = session::close(session)?;
+    out::line(&format!(
+        "key shelves: {} items written or kept, {} taken off, {} places failed",
+        shelved.written, shelved.removed, shelved.failed
+    ));
+    Ok(if shelved.failed == 0 {
+        EXIT_OK
+    } else {
+        out::EXIT_PROBLEMS
+    })
+}
+
+/// `seal-key recover <tenant> <bundle>`.
+pub fn recover(
+    loaded: &Loaded,
+    tenant: &str,
+    bundle: &std::path::Path,
+    from: &PassphraseFrom,
+) -> Result<u8, CliError> {
+    let tenant = tenant_named(tenant)?;
+    let passphrase = read_passphrase(from)?;
+    let home = &loaded.engine.home;
+    let lock = HomeLock::take(home)?;
+    let request = RecoverRequest {
+        tenant,
+        bundle,
+        passphrase: &passphrase,
+        at_ms: now_ms(),
+    };
+    let done =
+        recover_tenant(home, &request, &loaded.engine.places).map_err(key_error("recover"))?;
+    drop(lock);
+    out::line(&format!(
+        "tenant {tenant}: key {} restored; {} data keys written from {} places' shelves",
+        to_hex(&done.kek),
+        done.restored,
+        done.places_read
     ));
     Ok(EXIT_OK)
 }

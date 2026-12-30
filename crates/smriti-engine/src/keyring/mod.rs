@@ -12,10 +12,12 @@ mod data_keys;
 mod intake;
 mod lifecycle;
 mod refusal;
+mod shelf;
+mod shelving;
 mod shredding;
 mod tenant;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -26,6 +28,8 @@ pub use lifecycle::{
     EscrowRequest, Rewrapped, escrow_tenant_key, new_tenant_key, rewrap_tenant, rewrap_tenant_with,
 };
 pub use refusal::KeyError;
+pub use shelf::{SHELF_FOLDER, ShelfItem};
+pub use shelving::{RecoverRequest, Recovered, Shelved, recover_tenant};
 pub use shredding::{DestroyedKeys, destroy_data_key, destroy_tenant_keys};
 pub use tenant::{
     ARCHIVE_TENANT, KeyWrapping, LedgerState, LocalKeks, TENANT_KEYS_FOLDER, TENANT_LABEL,
@@ -60,6 +64,8 @@ struct RingState {
     /// The tenant an object was offered for, until its data key is made.
     pending: BTreeMap<[u8; 32], TenantName>,
     cache: BTreeMap<DataKeyId, FileKey>,
+    /// Shelf items known written this run: data key, KEK, place.
+    shelved: BTreeSet<([u8; 16], KeyId, [u8; 16])>,
 }
 
 /// The archive's key ring, shared by its sealed places.
@@ -107,6 +113,7 @@ impl KeyRing {
             folders: BTreeMap::new(),
             pending: BTreeMap::new(),
             cache: BTreeMap::new(),
+            shelved: BTreeSet::new(),
         };
         Arc::new(KeyRing {
             home: home.to_path_buf(),
@@ -207,10 +214,44 @@ impl KeyRing {
         data_keys::read_copies(&self.home, object).map_err(KeyError::home("read copies"))
     }
 
+    /// The entry of `owner`'s data key, if the home holds one.
+    pub fn entry_for(&self, owner: Owner) -> Result<Option<Entry>, KeyError> {
+        let pointer = match owner {
+            Owner::Object(object) => return self.entry_of(&object),
+            Owner::Archive => data_keys::archive_path(&self.home),
+        };
+        let Some(id) =
+            data_keys::read_pointer(&pointer).map_err(KeyError::home("read data key"))?
+        else {
+            return Ok(None);
+        };
+        data_keys::read_entry(&self.home, &id).map_err(KeyError::home("read data key"))
+    }
+
+    /// The data key `id`, unwrapped.
+    pub(crate) fn unwrapped(&self, id: &DataKeyId) -> Result<FileKey, KeyError> {
+        self.existing(id)
+    }
+
+    /// True when `entry`'s item was written to the shelf of `place` this run.
+    pub(crate) fn is_shelved(&self, entry: &Entry, place: smriti_core::PlaceId) -> bool {
+        self.inner
+            .lock()
+            .is_ok_and(|held| held.shelved.contains(&(entry.id.0, entry.kek, place.0)))
+    }
+
+    /// Notes that `entry`'s item is on the shelf of `place`.
+    pub(crate) fn mark_shelved(&self, entry: &Entry, place: smriti_core::PlaceId) {
+        if let Ok(mut held) = self.inner.lock() {
+            let _new = held.shelved.insert((entry.id.0, entry.kek, place.0));
+        }
+    }
+
     /// Forgets the unwrapped keys held in memory (after a shred or a rewrap).
     pub(crate) fn forget(&self) {
         if let Ok(mut held) = self.inner.lock() {
             held.cache.clear();
+            held.shelved.clear();
             held.ledger_bytes = None;
         }
     }

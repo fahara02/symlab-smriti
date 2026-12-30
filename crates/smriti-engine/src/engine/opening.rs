@@ -91,7 +91,9 @@ impl Engine {
             self.attach(place)?;
         }
         self.run_until_idle()?;
-        self.replay(decisions)
+        self.replay(decisions)?;
+        self.shelve(smriti_store::Owner::Archive);
+        Ok(())
     }
 
     /// Gives the archive again the corrections a person kept from both readings, once.

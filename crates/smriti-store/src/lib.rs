@@ -66,7 +66,7 @@ pub use seal::{
     CHUNK_BYTES, DATA_KEY_ID_BYTES, DataKey, DataKeyId, ESCROW_FILE_HEADER, EscrowCost, FileKey,
     FileKeys, KEY_FILE_HEADER, MAGIC_V1, MAGIC_V2, MemoryKeys, OpeningReader, Owner,
     PASSPHRASE_BYTES_MIN, Passphrase, PlaceLocation, SealKey, SealedPlace, SealingReader,
-    WRAPPED_KEY_BYTES, check_escrow, escrow_key_id, open_escrow, plain_size, restore_key_file,
-    unwrap_data_key, wrap_data_key, write_escrow, write_escrow_with, write_key_file,
-    write_new_key_file,
+    WRAPPED_KEY_BYTES, check_escrow, escrow_key_id, open_description, open_escrow, plain_size,
+    restore_key_file, seal_description, unwrap_data_key, wrap_data_key, write_escrow,
+    write_escrow_with, write_key_file, write_new_key_file,
 };

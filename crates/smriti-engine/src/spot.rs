@@ -70,6 +70,17 @@ impl Store {
         }
     }
 
+    /// The place underneath any seal, where the key shelf lies, when it is at hand; none for a
+    /// removable volume, which never holds a shelf.
+    pub fn raw(&self) -> Option<&dyn Place> {
+        match self {
+            Store::Folder(folder) => Some(folder),
+            Store::Volume(_) => None,
+            Store::Sealed(sealed) => Some(sealed.inner()),
+            Store::Remote(remote) => Some(remote.inner()),
+        }
+    }
+
     /// True when the place's files are sealed.
     pub fn is_sealed(&self) -> bool {
         matches!(self, Store::Sealed(_) | Store::Remote(_))
