@@ -1480,6 +1480,18 @@ footer {
   }
 }
 
+@media (max-width: 760px) {
+  /* On a phone the homes stay large enough to tap a copy; the picture scrolls sideways. */
+  .scene-scroll {
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+  #scene {
+    width: 820px;
+    max-width: none;
+  }
+}
+
 @media (max-width: 560px) {
   body {
     font-size: 17px;
