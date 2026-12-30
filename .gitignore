@@ -5,3 +5,6 @@
 /site/_site/
 *.crate
 .env
+/lab/engine/target/
+/lab/pkg/
+/lab/node_modules/
