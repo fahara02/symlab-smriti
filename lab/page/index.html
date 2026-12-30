@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fifty Winters: a Symlab Smriti lab</title>
+    <meta
+      name="description"
+      content="Keep a family's keepsakes for fifty years while you play fate: kill a disk, flood a house, restore an old backup. The real Smriti archive engine, running in your browser, notices and puts things right."
+    />
+    <meta name="theme-color" content="#0d1830" />
+    <link rel="icon" href="./assets/logo.png" />
+    <link rel="preload" href="./fonts/libre-caslon-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body data-season="winter" data-ready="false">
+    <header class="top">
+      <a class="home" href="https://github.com/fahara02/symlab-smriti">Symlab Smriti</a>
+      <nav aria-label="Project">
+        <a href="./docs/index.html">Documents</a>
+        <a href="./docs/guarantees.html">Guarantees</a>
+        <a href="https://crates.io/crates/smriti-core">crates.io</a>
+        <a href="https://fahara02.github.io/Symlab/">The Symlab game</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="opening" aria-labelledby="title">
+        <div class="titles">
+          <p class="kicker">An archive, fifty years, and you as fate</p>
+          <h1 id="title">Fifty Winters</h1>
+          <p class="lead">
+            Six keepsakes. Four places in two homes, each of which will fail. You deal the failures: kill a disk,
+            flood the house, restore an old backup, delete a file by hand. The archive has to notice, put things right,
+            and never say <q>safe</q> when it isn't.
+          </p>
+        </div>
+        <ol class="try" id="try">
+          <li data-step="offer"><b>Hand over a keepsake.</b> Wait for the receipt to print.</li>
+          <li data-step="delete">Play <b>A tidy cousin</b> on one of its copies. The file is gone; the archive doesn't know yet.</li>
+          <li data-step="noticed">Let time pass, and watch it <b>notice</b> and put the copy back.</li>
+          <li data-step="flood">Then do your worst. <b>Flood the house.</b></li>
+        </ol>
+      </section>
+
+      <section class="stage" aria-label="The two homes and the archive">
+        <div class="sky-bar">
+          <div class="date">
+            <span class="winter" id="winter">Winter 1 of 50</span>
+            <span class="day" id="date">1 January, year 1</span>
+          </div>
+          <div class="clock" role="group" aria-label="Time">
+            <button id="play" type="button" aria-pressed="false">Let time pass</button>
+            <label class="speed"
+              ><span class="sr">Speed</span>
+              <select id="speed">
+                <option value="7">a week a second</option>
+                <option value="30" selected>a month a second</option>
+                <option value="91">a season a second</option>
+              </select>
+            </label>
+            <button id="sound" type="button" aria-pressed="false" title="Sound">Sound off</button>
+          </div>
+        </div>
+
+        <div class="scene-wrap">
+          <svg id="scene" viewBox="0 0 1200 600" role="img" aria-labelledby="scene-title">
+            <title id="scene-title">The family's house and Gran's flat across town, with every copy of every keepsake.</title>
+          </svg>
+          <p class="aim" id="aim" role="status" aria-live="polite"></p>
+          <div class="slips" id="slips" aria-live="polite"></div>
+        </div>
+
+        <div class="hand" aria-labelledby="hand-title">
+          <h2 id="hand-title" class="sr">Fate's hand</h2>
+          <div class="cards" id="cards" role="toolbar" aria-label="Fate's hand: choose a card, then a target"></div>
+        </div>
+
+        <div class="table">
+          <div class="shelf">
+            <h2>The keepsakes</h2>
+            <p class="note">Tap one to hand it to the archive.</p>
+            <ul id="keepsakes" class="keepsakes"></ul>
+          </div>
+
+          <div class="ledger" aria-labelledby="ledger-title">
+            <h2 id="ledger-title">The archive's ledger</h2>
+            <div class="risk">
+              <span class="label">Chance of losing something this year</span>
+              <output id="risk">nothing to lose yet</output>
+              <span class="fine">The core's own <code>loss_chance</code>, from each copy's place and the age of its last check.</span>
+            </div>
+            <fieldset class="rule">
+              <legend>Count copies by</legend>
+              <label><input type="radio" name="level" value="count-folders" /><span>folder</span></label>
+              <label><input type="radio" name="level" value="count-disks" checked /><span>disk</span></label>
+              <label><input type="radio" name="level" value="count-houses" /><span>house</span></label>
+            </fieldset>
+            <p class="rule-note" id="rule-note"></p>
+            <dl class="tallies">
+              <div><dt>Receipts</dt><dd id="receipts">0</dd></div>
+              <div><dt>Faults dealt</dt><dd id="faults">0</dd></div>
+              <div><dt>Noticed</dt><dd id="noticed">0</dd></div>
+              <div><dt>Core steps</dt><dd id="steps">0</dd></div>
+            </dl>
+          </div>
+
+          <div class="feed-box">
+            <h2>What happened</h2>
+            <ol id="feed" class="feed" role="log" aria-live="polite"></ol>
+          </div>
+
+          <div class="roll-box">
+            <h2>The journal</h2>
+            <p class="note">Committed records, kept in the places' own files.</p>
+            <ol id="roll" class="roll"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="promises" aria-labelledby="promises-title">
+        <h2 id="promises-title">Four promises, each one you can try to break</h2>
+        <div class="grid">
+          <article>
+            <h3>Kept for decades, across places that each fail</h3>
+            <p>
+              Disks die, houses flood, people tidy up. Smriti keeps a target number of copies and checks each one
+              before its place's age limit runs out. A copy that fails a check is set aside, never deleted, and written
+              again from a good one.
+            </p>
+            <p class="do">Try: flip a bit in the box, then let a month or two pass.</p>
+          </article>
+          <article>
+            <h3>A receipt only when it is really safe</h3>
+            <p>
+              The receipt is printed after the whole safe write: a temporary file, a flush, a publish that never
+              replaces, a flush of the folder, a read-back of every byte, and the journal record committed on two
+              places. Unplug everything and hand over a keepsake: no receipt.
+            </p>
+            <p class="do">Try: unplug the box and the drawer disk, kill the computer's disk, then offer something.</p>
+          </article>
+          <article>
+            <h3>Copies counted by what fails together</h3>
+            <p>
+              Two folders on one disk are one copy, because one disk failure takes both. Smriti counts copies once per
+              disk, or per house if you ask, and only while their last check is fresh.
+            </p>
+            <p class="do">Try: count by folder, hand over a new keepsake and see where its three copies go. Then kill the computer's disk.</p>
+          </article>
+          <article>
+            <h3>Removal needs proof</h3>
+            <p>
+              A file deleted by hand comes back. To remove a copy for good, a person approves it, and the archive first
+              holds freshly checked copies on two other disks, one of them in another home. No witnesses, no removal.
+            </p>
+            <p class="do">Try: unplug the drawer disk, then free up room on the box.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="honest" aria-labelledby="honest-title">
+        <div>
+          <h2 id="honest-title">What is real on this page</h2>
+          <p>
+            <b>The engine is.</b> The archive here is <code>smriti-core</code> 1.0.1 itself, compiled to WebAssembly:
+            every decision is the core's. What to write where, when to check, what counts as a copy, when a receipt is
+            due, whether a removal has its proof: the page decides none of it. It carries out the core's wishes against
+            four pretend places and draws what happens.
+          </p>
+          <p>
+            <b>The places are the simulator's.</b> Files, flushes that lie, power cuts and holds come from the same
+            model of a place that the core's seeded simulator attacks it with (1,000 seeds, 1,715 simulated years,
+            every guarantee checked after every step). The faults are yours; nothing here is random behind your back.
+          </p>
+          <p>
+            <b>What is pretend:</b> the keepsakes are invented ids, not real bytes; the journal's hash is the
+            simulator's stand-in for SHA-256; the places live in memory; and years pass in seconds.
+          </p>
+        </div>
+        <div class="code">
+          <h2>What the page runs</h2>
+          <pre><code>// The real core: commands in, a step out.
+let (mut archive, step) =
+    Archive::open(settings, hash, now, Epoch(1));
+
+// Each wish is carried out against the places,
+// and its answer goes back as a command.
+let step = archive.step(now, &amp;Command::Answer {
+    wish: wish.id,
+    answer: place.carry_out(&amp;wish),
+});
+
+for event in step.events {
+    // Receipt, Committed { facts }, ...
+}</code></pre>
+          <h2>Is it for you?</h2>
+          <p><b>Yes,</b> if files must outlive the machines they sit on, and you want to know, not hope.</p>
+          <p><b>No,</b> if you want to sync folders between laptops. That is a different job.</p>
+          <pre><code>cargo add smriti-core smriti-store smriti-layout</code></pre>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="tally" class="tally" aria-labelledby="tally-title">
+      <h2 id="tally-title">Fifty winters</h2>
+      <p id="tally-text"></p>
+      <form method="dialog"><button type="submit">Keep watching</button></form>
+    </dialog>
+
+    <footer>
+      <p>
+        Symlab Smriti is free software under the MIT licence. Not certified; no claim of compliance with any standard.
+        <a href="./docs/index.html">Read the documents</a>.
+      </p>
+      <p class="noscript" id="noscript">This lab needs JavaScript and WebAssembly to run the engine.</p>
+    </footer>
+  </body>
+</html>
