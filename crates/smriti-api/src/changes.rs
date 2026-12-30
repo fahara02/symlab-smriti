@@ -244,7 +244,8 @@ impl Worker {
         let _seq = self.emit(&format!("object.{}", outcome.name()), data, Some(meta))?;
         Ok(
             json!({ "object": object_text(object), "outcome": outcome.name(),
-            "copies": record.get("copies").cloned().unwrap_or(Value::Null), "labels_kept": labels_kept }),
+            "copies": record.get("copies").cloned().unwrap_or(Value::Null),
+            "labels_kept": labels_kept }),
         )
     }
 
