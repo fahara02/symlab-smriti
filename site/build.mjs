@@ -1,11 +1,14 @@
-// Builds the documentation site from the repository's Markdown, with no dependency but Node 18+.
+// Builds the site GitHub Pages serves, with no dependency but Node 18+.
 //
-//   node site/build.mjs          write site/_site (what GitHub Pages serves)
+//   sh lab/build-engine.sh             build the lab's engine (smriti-core in WebAssembly) into lab/pkg
+//   node site/build.mjs                write site/_site: the lab at the front, the documents in docs/
+//   node site/build.mjs --docs-only    the documents alone, without the engine
 //
-// Each page is one Markdown file rendered to plain HTML. Links between the rendered files point at
-// their pages; every other relative link points at the file on GitHub.
+// The lab (lab/page, with lab/pkg) is the front door. Each document is one Markdown file rendered to
+// plain HTML under docs/. Links between the rendered files point at their pages; every other relative
+// link points at the file on GitHub.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +17,10 @@ import { escapeHtml, render } from "./markdown.mjs";
 const REPOSITORY = "https://github.com/fahara02/symlab-smriti";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const outFolder = join(root, "site", "_site");
+const docsFolder = join(outFolder, "docs");
+const labPage = join(root, "lab", "page");
+const labEngine = join(root, "lab", "pkg");
+const docsOnly = process.argv.includes("--docs-only");
 
 /** The pages, in the order of the navigation. A missing source file is skipped. */
 const PAGES = [
@@ -40,17 +47,32 @@ function main() {
   const pages = PAGES.filter((entry) => existsSync(join(root, entry.source)));
   const byPath = new Map(pages.map((entry) => [entry.source, entry.page]));
   rmSync(outFolder, { recursive: true, force: true });
-  mkdirSync(outFolder, { recursive: true });
+  mkdirSync(docsFolder, { recursive: true });
   for (const entry of pages) {
     const markdown = readFileSync(join(root, entry.source), "utf8");
     const href = (target) => linkTarget(target, entry.source, byPath);
     const { html, headings } = render(markdown, { href });
     const title = titleOf(markdown, entry.label);
-    writeFileSync(join(outFolder, `${entry.page}.html`), frame({ entry, pages, title, html, headings }));
+    writeFileSync(join(docsFolder, `${entry.page}.html`), frame({ entry, pages, title, html, headings }));
   }
-  copyFileSync(join(root, "site", "style.css"), join(outFolder, "style.css"));
+  copyFileSync(join(root, "site", "style.css"), join(docsFolder, "style.css"));
+  // The lab's page and fonts go at the front either way: the documents share its fonts.
+  cpSync(labPage, outFolder, { recursive: true });
   writeFileSync(join(outFolder, ".nojekyll"), "");
-  console.log(`site/_site: ${pages.length} pages (${pages.map((entry) => entry.page).join(", ")})`);
+  console.log(`site/_site/docs: ${pages.length} pages (${pages.map((entry) => entry.page).join(", ")})`);
+  if (docsOnly) {
+    console.log("site/_site: the lab page without its engine (--docs-only)");
+    return 0;
+  }
+  const engine = existsSync(labEngine) ? readdirSync(labEngine).filter((name) => /\.(js|wasm)$/.test(name)) : [];
+  if (!engine.includes("smriti_lab_bg.wasm") || !engine.includes("smriti_lab.js")) {
+    console.error("lab/pkg has no engine: run `sh lab/build-engine.sh` first, or pass --docs-only");
+    return 1;
+  }
+  mkdirSync(join(outFolder, "pkg"), { recursive: true });
+  for (const name of engine) copyFileSync(join(labEngine, name), join(outFolder, "pkg", name));
+  const wasm = statSync(join(labEngine, "smriti_lab_bg.wasm")).size;
+  console.log(`site/_site: the lab, with the engine (${Math.round(wasm / 1024)} KiB of WebAssembly)`);
   return 0;
 }
 
@@ -103,12 +125,14 @@ function frame({ entry, pages, title, html, headings }) {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)} · Symlab Smriti</title>
     <meta name="description" content="Symlab Smriti, an archive engine: ${escapeHtml(title)}." />
+    <link rel="icon" href="../assets/logo.png" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to the text</a>
     <header class="top">
       <a class="brand" href="index.html">Symlab Smriti</a>
+      <a class="lab-link" href="../index.html">Play Fifty Winters, the lab</a>
       <nav class="pages" aria-label="Documents">
         ${navigation(entry.page, pages)}
       </nav>
@@ -124,7 +148,7 @@ ${html}
     </div>
     <footer>
       <p>${NOTICE}</p>
-      <p>Built from the repository's Markdown by <code>node site/build.mjs</code>.</p>
+      <p>Built from the repository's Markdown by <code>node site/build.mjs</code>. <a href="../index.html">The lab</a> runs the real engine in your browser.</p>
     </footer>
   </body>
 </html>

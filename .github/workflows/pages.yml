@@ -1,7 +1,8 @@
 name: Pages
 
-# The documents as one plain site: site/build.mjs renders the README, DESIGN.md, docs/*.md and the
-# crates' READMEs into site/_site, with no dependency but Node.
+# The lab and the documents as one site. lab/build-engine.sh compiles the real smriti-core, with the
+# lab's world, to WebAssembly (lab/pkg); site/build.mjs puts the lab (lab/page) at the front of
+# site/_site and renders the README, DESIGN.md, docs/*.md and the crates' READMEs into site/_site/docs.
 
 on:
   push:
@@ -22,10 +23,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-unknown-unknown
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Documents
+      - name: The lab's engine (WebAssembly)
+        run: sh lab/build-engine.sh
+      - name: The lab's stories and words
+        run: |
+          cargo test --release --locked --manifest-path lab/engine/Cargo.toml
+          node --test lab/test/words.test.mjs
+      - name: The lab and the documents
         run: node site/build.mjs
       - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3

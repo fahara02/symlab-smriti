@@ -1,15 +1,48 @@
-/* Symlab Smriti documents: plain paper and ink, system fonts. Adapted from the Symlab Shruti pages. */
+/* Symlab Smriti documents: the paper side of the Fifty Winters lab. The same night band, the same
+   Caslon, Barlow and Courier (in ../fonts, shared with the lab), ink on paper for long reading. */
+
+@font-face {
+  font-family: Caslon;
+  src: url("../fonts/libre-caslon-normal.woff2") format("woff2");
+  font-display: swap;
+}
+@font-face {
+  font-family: Caslon;
+  src: url("../fonts/libre-caslon-italic.woff2") format("woff2");
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: Barlow;
+  src: url("../fonts/barlow-condensed-600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: Barlow;
+  src: url("../fonts/barlow-condensed-700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: Courier;
+  src: url("../fonts/courier-prime.woff2") format("woff2");
+  font-display: swap;
+}
 
 :root {
   color-scheme: light;
-  --band: #2b2440;
-  --band-ink: #eae3cf;
-  --ink: #191a1c;
-  --paper: #f4ecd9;
-  --paper-deep: #e9ddc2;
+  --band: #0d1830;
+  --band-ink: #f3ead6;
+  --light: #2aa7d6;
+  --ink: #1b1d24;
+  --paper: #f6efdf;
+  --paper-deep: #ebe0c6;
   --rule: #cdbd9b;
+  --serif: Caslon, "Libre Caslon Text", Georgia, serif;
   --sans: system-ui, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+  --ui: Barlow, "Barlow Condensed", "Arial Narrow", sans-serif;
+  --mono: Courier, "Courier Prime", ui-monospace, Consolas, monospace;
   --gutter: clamp(16px, 3vw, 48px);
 }
 
@@ -21,7 +54,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 17px/1.6 var(--sans);
+  font: 18px/1.6 var(--serif);
 }
 
 a {
@@ -48,7 +81,7 @@ a {
 .top {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: 8px 28px;
   padding: 18px var(--gutter);
   background: var(--band);
@@ -59,19 +92,33 @@ a {
 }
 
 .brand {
-  font-size: 22px;
-  font-stretch: 125%;
-  font-weight: 800;
-  letter-spacing: -0.02em;
+  font: 700 22px var(--ui);
+  letter-spacing: 0.02em;
   text-decoration: none;
+}
+
+.lab-link {
+  margin-left: auto;
+  font: 600 16px var(--ui);
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  color: var(--band);
+  background: var(--band-ink);
+  border-radius: 999px;
+  padding: 6px 14px;
+}
+
+.lab-link:hover {
+  background: #fff;
 }
 
 .pages {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
-  font-size: 15px;
-  font-weight: 600;
+  flex-basis: 100%;
+  font: 600 17px var(--ui);
+  letter-spacing: 0.02em;
 }
 .pages a {
   text-decoration: none;
@@ -114,6 +161,7 @@ a {
 }
 .contents p {
   margin: 0 0 8px;
+  font-family: var(--ui);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -121,7 +169,7 @@ a {
 }
 .contents ol {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 26px;
 }
 .contents li {
   margin: 6px 0;
@@ -139,29 +187,26 @@ h1,
 h2,
 h3,
 h4 {
+  font-family: var(--serif);
+  font-weight: 400;
   line-height: 1.1;
   text-wrap: balance;
 }
 h1 {
   margin: 8px 0 20px;
-  font-size: clamp(38px, 5vw, 60px);
-  font-stretch: 125%;
-  font-weight: 800;
-  letter-spacing: -0.04em;
+  font-size: clamp(40px, 5.4vw, 66px);
+  letter-spacing: -0.02em;
 }
 h2 {
   margin: 48px 0 12px;
   padding-top: 16px;
-  border-top: 2px solid var(--ink);
-  font-size: clamp(26px, 3vw, 34px);
-  font-stretch: 115%;
-  font-weight: 750;
-  letter-spacing: -0.025em;
+  border-top: 2px solid var(--light);
+  font-size: clamp(27px, 3vw, 36px);
+  letter-spacing: -0.01em;
 }
 h3 {
   margin: 32px 0 8px;
-  font-size: 21px;
-  font-weight: 700;
+  font-size: 23px;
 }
 h4 {
   margin: 24px 0 6px;
@@ -205,7 +250,7 @@ pre {
   margin: 0 0 18px;
   padding: 16px 18px;
   overflow-x: auto;
-  background: var(--ink);
+  background: var(--band);
   color: var(--paper);
   border-radius: 4px;
   font-size: 13px;
@@ -224,6 +269,7 @@ pre code {
 }
 table {
   border-collapse: collapse;
+  font-family: var(--sans);
   font-size: 14px;
   line-height: 1.45;
   min-width: 100%;
@@ -237,7 +283,8 @@ td {
 }
 th {
   border-bottom: 2px solid var(--ink);
-  font-weight: 700;
+  font: 700 15px var(--ui);
+  letter-spacing: 0.03em;
 }
 td code {
   white-space: nowrap;
@@ -288,7 +335,8 @@ img {
 
 footer {
   padding: 24px var(--gutter) 40px;
-  border-top: 2px solid var(--ink);
+  background: var(--band);
+  color: #aab4cc;
   font-size: 14px;
 }
 footer p {
@@ -299,6 +347,7 @@ footer p {
 @media print {
   .top,
   .contents,
+  .lab-link,
   .skip {
     display: none;
   }
