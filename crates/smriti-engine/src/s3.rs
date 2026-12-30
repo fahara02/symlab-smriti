@@ -324,37 +324,40 @@ mod tests {
     // covers: REQ-ENGINE-019
     #[test]
     fn endpoints_buckets_and_variable_names_are_checked_before_anything_is_sent() {
-        assert_eq!(spec("http://127.0.0.1:9000").check(), Ok(()));
-        assert_eq!(spec("http://localhost:9000/base").check(), Ok(()));
-        assert_eq!(spec("http://[::1]:9000").check(), Ok(()));
         let cases = [
-            ("https://store.example.net", S3Refusal::HttpsNotBuiltIn),
-            ("http://store.example.net:9000", S3Refusal::PlainHttpOffHost),
-            ("http://192.0.2.10", S3Refusal::PlainHttpOffHost),
-            ("ftp://localhost", S3Refusal::BadEndpoint),
-            ("http://user@localhost:9000", S3Refusal::BadEndpoint),
-            ("http://localhost:port", S3Refusal::BadEndpoint),
+            ("http://127.0.0.1:9000", Ok(())),
+            ("http://localhost:9000/base", Ok(())),
+            ("http://[::1]:9000", Ok(())),
+            ("https://store.example.net", Err(S3Refusal::HttpsNotBuiltIn)),
+            (
+                "http://store.example.net:9000",
+                Err(S3Refusal::PlainHttpOffHost),
+            ),
+            ("http://192.0.2.10", Err(S3Refusal::PlainHttpOffHost)),
+            ("ftp://localhost", Err(S3Refusal::BadEndpoint)),
+            ("http://user@localhost:9000", Err(S3Refusal::BadEndpoint)),
+            ("http://localhost:port", Err(S3Refusal::BadEndpoint)),
         ];
-        for (endpoint, refusal) in cases {
-            assert_eq!(spec(endpoint).check(), Err(refusal), "{endpoint}");
+        for (endpoint, expected) in cases {
+            assert_eq!(spec(endpoint).check(), expected, "{endpoint}");
         }
         let local = spec("http://localhost:9000");
         let mut bad = local.clone();
         bad.bucket = "Bad_Bucket".to_owned();
-        assert_eq!(bad.check(), Err(S3Refusal::BadBucket));
-        assert_eq!(
-            local.clone().with_prefix("a/../b").check(),
-            Err(S3Refusal::BadPrefix)
-        );
-        assert_eq!(
-            local.clone().with_region("").check(),
-            Err(S3Refusal::BadRegion)
-        );
         let mut pasted = local.clone();
         pasted.secret_key_env = "invented/Secret+Value".to_owned();
-        assert!(matches!(pasted.check(), Err(S3Refusal::BadVariableName(_))));
-        let mut hosted = local;
+        let mut hosted = local.clone();
         hosted.path_style = false;
-        assert_eq!(hosted.check(), Err(S3Refusal::VirtualHostedNotBuiltIn));
+        let named = S3Refusal::BadVariableName(pasted.secret_key_env.clone());
+        let fields = [
+            (bad, S3Refusal::BadBucket),
+            (local.clone().with_prefix("a/../b"), S3Refusal::BadPrefix),
+            (local.with_region(""), S3Refusal::BadRegion),
+            (pasted, named),
+            (hosted, S3Refusal::VirtualHostedNotBuiltIn),
+        ];
+        for (spec, expected) in fields {
+            assert_eq!(spec.check(), Err(expected));
+        }
     }
 }
