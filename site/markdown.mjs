@@ -281,9 +281,11 @@ function takeParagraph(lines, index, context, out) {
   return at;
 }
 
-/** Inline Markdown: code spans, images, links, autolinks, bold and italic. */
-export function inline(text, context) {
-  const held = [];
+/**
+ * Inline Markdown: code spans, images, links, autolinks, bold and italic. `held` is shared with the
+ * calls for link labels, so an image inside a link (a badge) keeps its place.
+ */
+export function inline(text, context, held = []) {
   const hold = (html) => {
     held.push(html);
     return `\u0000${held.length - 1}\u0000`;
@@ -296,7 +298,7 @@ export function inline(text, context) {
     hold(`<img src="${escapeHtml(context.href(src))}" alt="${escapeHtml(alt)}" />`),
   );
   work = work.replace(/\[((?:[^\[\]]|\[[^\]]*\])+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g, (_, label, href) =>
-    hold(`<a href="${escapeHtml(context.href(href))}">${inline(label, context)}</a>`),
+    hold(`<a href="${escapeHtml(context.href(href))}">${inline(label, context, held)}</a>`),
   );
   work = work.replace(/<(https?:\/\/[^>\s]+)>/g, (_, url) => hold(`<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`));
   work = escapeHtml(work);
