@@ -1,0 +1,37 @@
+[package]
+name = "smriti-lab"
+description = "The Smriti lab's engine room: the real smriti-core, run in a browser against places a visitor can break."
+version = "1.0.1"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/fahara02/symlab-smriti"
+publish = false
+
+# Not a member of the Smriti workspace: the lab is a page, not a library, and builds for
+# wasm32-unknown-unknown on its own (see lab/README.md).
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+smriti-core = { path = "../../crates/smriti-core" }
+# The bridge to JavaScript: exports and strings.
+wasm-bindgen = "=0.2.130"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "deny"

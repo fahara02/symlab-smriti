@@ -25,8 +25,10 @@ with those faults, seed by seed, and gives a receipt only when a file is really 
 - `smriti-cli`: the program `smriti` (short name `smr`) and the daemon.
 - `smriti-api`: the control API for other programs (HTTP and JSON on a local socket).
 
-The plan is in [DESIGN.md](DESIGN.md), the sources behind it in [RESEARCH.md](RESEARCH.md). The
-documents as pages: <https://fahara02.github.io/symlab-smriti/>.
+The plan is in [DESIGN.md](DESIGN.md), the sources behind it in [RESEARCH.md](RESEARCH.md). Play
+fate against the real core in your browser in the lab, Fifty Winters:
+<https://fahara02.github.io/symlab-smriti/>; the documents as pages are behind it, in
+<https://fahara02.github.io/symlab-smriti/docs/>.
 
 Not certified; no claim of compliance with any standard.
 
