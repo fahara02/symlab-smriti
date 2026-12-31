@@ -34,6 +34,7 @@ impl WorkClass {
 
 /// Why a command was refused. A refused command changed nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refused {
     /// The command does not fit its own limits; the text names which.
     Malformed(&'static str),

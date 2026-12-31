@@ -85,11 +85,11 @@ pub fn archive(work: &std::path::Path) -> (smriti_engine::Engine, smriti_engine:
         );
         PlaceSpec::new(work.join(format!("place-{n}")), id(n), nodes)
     };
-    let config = EngineConfig {
-        home: work.join("home"),
-        settings: SettingsDraft::new(PlaceId([0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])),
-        places: vec![spec(1, 1, 1), spec(2, 1, 2), spec(3, 2, 3)],
-    };
+    let config = EngineConfig::new(
+        work.join("home"),
+        SettingsDraft::new(PlaceId([0x77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])),
+        vec![spec(1, 1, 1), spec(2, 1, 2), spec(3, 2, 3)],
+    );
     let clock = Box::new(smriti_engine::SystemHostClock::new());
     (smriti_engine::Engine::open(&config, clock).unwrap(), config)
 }

@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 /// Every error code of `/v1`. The wire form is the lowercase name with underscores.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Code {
     /// Token missing or wrong.
     Unauthorized,

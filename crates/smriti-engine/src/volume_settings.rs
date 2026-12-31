@@ -114,6 +114,7 @@ pub enum VolumeChange {
 
 /// Why a change was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SettingProblem {
     /// The renewal age is outside one day to one hundred years.
     RenewalAge,

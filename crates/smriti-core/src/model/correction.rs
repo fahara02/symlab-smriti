@@ -30,6 +30,7 @@ pub struct Correction {
 
 /// Why a correction does not fit its own limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CorrectionProblem {
     /// An object cannot supersede itself.
     SameObject,

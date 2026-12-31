@@ -17,6 +17,7 @@ use crate::wire::{Ask, Frame, Header, PIECE_BYTES_MAX, Piece};
 
 /// The limits of a transfer, the same on both sides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TransferConfig {
     /// The smallest piece.
     pub piece_min: u32,

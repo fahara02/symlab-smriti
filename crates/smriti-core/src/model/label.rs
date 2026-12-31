@@ -35,6 +35,7 @@ pub struct LabelChange {
 
 /// Why labels are refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LabelProblem {
     /// A change that sets and unsets nothing.
     Empty,

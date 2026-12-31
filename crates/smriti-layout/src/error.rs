@@ -9,6 +9,7 @@ use crate::object_id::ObjectId;
 
 /// A failure of a layout.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LayoutError {
     /// The place failed.
     Place(PlaceError),

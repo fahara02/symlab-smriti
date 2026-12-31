@@ -148,6 +148,7 @@ fn open_keyed(
         let _kek = keys
             .require_escrow(&TenantName::archive())
             .map_err(EngineError::Keys)?;
+        keys.start_tracking().map_err(EngineError::Keys)?;
     }
     Ok((keys, spots))
 }

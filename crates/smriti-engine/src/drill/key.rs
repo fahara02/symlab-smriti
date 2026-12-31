@@ -14,6 +14,7 @@ const KEY_FILE_BYTES_MAX: u64 = 1_024;
 
 /// Why a drill key could not be had.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DrillKeyError {
     /// The file could not be read.
     Unreadable,

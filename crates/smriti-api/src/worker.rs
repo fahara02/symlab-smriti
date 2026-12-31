@@ -464,11 +464,7 @@ impl Worker {
     pub(crate) fn engine_error(&mut self, error: EngineError) -> ApiError {
         let message = error.to_string();
         match error {
-            EngineError::Stopped(stop) => {
-                self.stop = Some(stop);
-                self.engine = None;
-                stopped(stop)
-            }
+            EngineError::Stopped(stop) => self.stopped_now(stop),
             EngineError::Refused { answer, .. } => answer_error(answer),
             EngineError::Head(_) => {
                 self.engine = None;
@@ -485,9 +481,8 @@ impl Worker {
             EngineError::NotAVolume(_) | EngineError::VolumeNotConfigured(_) => {
                 ApiError::new(Code::UnknownPlace, message)
             }
-            other @ (EngineError::VolumeSetting(_) | EngineError::Keys(_)) => {
-                key_error(&other, message)
-            }
+            EngineError::VolumeSetting(_) => ApiError::new(Code::ConfigInvalid, message),
+            EngineError::Keys(refusal) => key_error(&refusal, message),
             EngineError::Settings(_)
             | EngineError::Place { .. }
             | EngineError::S3 { .. }
@@ -500,7 +495,15 @@ impl Worker {
             | EngineError::Resolve(_)
             | EngineError::Volume(_)
             | EngineError::VolumeLogUnreadable(_) => self.dropped(message),
+            _ => self.dropped(message),
         }
+    }
+
+    /// `stopped_for_person`: the merge stopped; the engine is dropped until a person resolves.
+    fn stopped_now(&mut self, stop: smriti_core::Stop) -> ApiError {
+        self.stop = Some(stop);
+        self.engine = None;
+        stopped(stop)
     }
 
     /// `internal`, the engine dropped: it opens again from its files.
@@ -567,13 +570,10 @@ pub fn taken(answer: Answer) -> Result<(), ApiError> {
     }
 }
 
-/// The answer for a refused volume setting (`config_invalid`) or a refusal of the key ring:
-/// `escrow_missing` while a tenant's key waits for its escrow, `bad_request` for a tenant label
-/// that names none, else `key_refused` with the ring's code as `details.reason`.
-fn key_error(error: &EngineError, message: String) -> ApiError {
-    let EngineError::Keys(refusal) = error else {
-        return ApiError::new(Code::ConfigInvalid, message);
-    };
+/// The answer for a refusal of the key ring: `escrow_missing` while a tenant's key waits for
+/// its escrow, `bad_request` for a tenant label that names none, else `key_refused` with the
+/// ring's code as `details.reason`.
+fn key_error(refusal: &smriti_engine::KeyError, message: String) -> ApiError {
     let reason = refusal.code();
     match reason {
         "escrow_missing" | "tenant_key_missing" => ApiError::new(Code::EscrowMissing, message),
@@ -591,14 +591,14 @@ mod tests {
     #[test]
     fn key_refusals_have_their_own_codes() {
         let archive = TenantName::archive();
-        let error = EngineError::Keys(KeyError::EscrowMissing(archive));
+        let error = KeyError::EscrowMissing(archive);
         assert_eq!(key_error(&error, String::new()).code, Code::EscrowMissing);
-        let error = EngineError::Keys(KeyError::TenantInvalid("An Office".to_owned()));
+        let error = KeyError::TenantInvalid("An Office".to_owned());
         assert_eq!(key_error(&error, String::new()).code, Code::BadRequest);
-        let error = EngineError::Keys(KeyError::TenantMismatch {
+        let error = KeyError::TenantMismatch {
             object: smriti_core::ObjectId([1; 32]),
             holder: archive,
-        });
+        };
         let answer = key_error(&error, String::new());
         assert_eq!(answer.code, Code::KeyRefused);
         assert_eq!(answer.details["reason"], "tenant_mismatch");

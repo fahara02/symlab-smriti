@@ -62,6 +62,7 @@ pub trait Place {
 
 /// What `put_new` proves, step by step.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Receipt {
     /// The key created.
     pub key: Key,

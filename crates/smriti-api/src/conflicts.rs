@@ -180,6 +180,7 @@ fn conflict_error(error: EngineError) -> ApiError {
         ResolveError::CannotWrite { .. } | ResolveError::NoKey { .. } => {
             (Code::Internal, json!({}))
         }
+        _ => (Code::Internal, json!({})),
     };
     ApiError::new(code, message).with(details)
 }

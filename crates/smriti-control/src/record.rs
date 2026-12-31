@@ -78,6 +78,7 @@ pub struct Numbered {
 
 /// Why a line is not a record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecordError {
     /// No checksum, or one that does not match.
     Checksum,

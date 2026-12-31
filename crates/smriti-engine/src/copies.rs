@@ -38,6 +38,7 @@ pub fn failure_of(error: &PlaceError) -> WishFailure {
         | PlaceError::Crashed { .. }
         | PlaceError::Sealing(_)
         | PlaceError::Internal(_) => WishFailure::Io,
+        _ => WishFailure::Io,
     }
 }
 

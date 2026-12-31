@@ -176,9 +176,16 @@ fn a_key_is_made_escrowed_restored_checked_and_its_events_are_in_the_ledger() {
     let ledger = smriti(&config, &["seal-key", "ledger", "--json"], "");
     assert_eq!(code(&ledger), 0);
     let lines: Value = serde_json::from_slice(&ledger.stdout).unwrap();
-    let events: Vec<&str> = lines
-        .as_array()
-        .unwrap()
+    let all: Vec<&Value> = lines.as_array().unwrap().iter().collect();
+    assert!(
+        all.iter()
+            .any(|line| line["event"] == "shelf-place" && line["place"] == "one")
+    );
+    let kept: Vec<&&Value> = all
+        .iter()
+        .filter(|line| line["event"] != "shelf-place" && line["event"] != "places-tracked")
+        .collect();
+    let events: Vec<&str> = kept
         .iter()
         .map(|line| line["event"].as_str().unwrap())
         .collect();
@@ -192,8 +199,8 @@ fn a_key_is_made_escrowed_restored_checked_and_its_events_are_in_the_ledger() {
             "sealed"
         ]
     );
-    assert_eq!(lines[2]["tenant"], "archive");
-    assert_eq!(lines[4]["place"], "one");
+    assert_eq!(kept[2]["tenant"], "archive");
+    assert_eq!(kept[4]["place"], "one");
     fs::remove_dir_all(&work).unwrap();
 }
 

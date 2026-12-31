@@ -21,6 +21,7 @@ const SEED_BYTES: usize = 32;
 
 /// Why a key file could not be used.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum KeyFileError {
     /// It could not be read.
     Unreadable(std::io::Error),
@@ -32,6 +33,7 @@ pub enum KeyFileError {
 
 /// Why a certificate does not verify.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CertificateError {
     /// The bytes are not a certificate's canonical form.
     Unreadable(DecodeError),

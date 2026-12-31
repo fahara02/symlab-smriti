@@ -14,6 +14,7 @@ use space::{Space, SpaceError, SpaceProbe};
 
 /// The settings of the telemetry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TelemetryConfig {
     /// Places followed at most.
     pub places_max: u64,
@@ -39,6 +40,7 @@ impl Default for TelemetryConfig {
 
 /// Why the telemetry refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TelemetryError {
     /// More places than the table holds.
     TooManyPlaces,
@@ -48,6 +50,7 @@ pub enum TelemetryError {
 
 /// A failure seen at a place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PlaceFault {
     /// Its space could not be read.
     Space(SpaceError),
@@ -68,6 +71,7 @@ pub struct LastError {
 
 /// What the telemetry shows of a place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlaceReport {
     /// The place.
     pub place: PlaceId,

@@ -53,6 +53,7 @@ pub struct GovernanceBound {
 
 /// Why a setting's value was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GovernanceSettingProblem {
     /// The value lies outside the setting's range.
     OutOfRange {

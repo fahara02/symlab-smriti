@@ -23,6 +23,7 @@ use crate::index::Index;
 
 /// Why a governance call failed. Nothing of a refused command set was journaled.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum GovernanceError {
     /// The command set is malformed or names what is not there.
     Plan(GovernError),
@@ -44,6 +45,7 @@ impl From<EngineError> for GovernanceError {
 
 /// What a real run did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct GovernOutcome {
     /// Facts journaled.
     pub facts: u64,

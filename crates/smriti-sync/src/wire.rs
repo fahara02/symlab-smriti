@@ -24,6 +24,7 @@ const TAG_CONTEXT: &str = "smriti-sync 2026-12 frame tag";
 
 /// Why bytes are not a frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WireError {
     /// The bytes end before the frame does.
     Short,

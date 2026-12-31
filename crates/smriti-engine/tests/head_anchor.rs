@@ -153,10 +153,8 @@ fn another_chain_under_the_same_names_is_refused() {
     let (_other_work, other, _other_head) = archive_with_head("head-chain-other");
     // The other archive's places hold the same names (same writer) with other content: the
     // anchored record is there with another hash.
-    let other_config = EngineConfig {
-        home: config.home.clone(),
-        ..other
-    };
+    let mut other_config = other.clone();
+    other_config.home = config.home.clone();
     let seen = situation(anchored(&other_config, &head));
     assert!(
         matches!(seen, HeadSituation::DifferentChain { head: was, .. } if was == mark(&head)),

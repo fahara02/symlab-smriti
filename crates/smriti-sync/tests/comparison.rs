@@ -143,9 +143,10 @@ fn the_cells_on_the_line_follow_the_difference_not_the_archive() {
 // covers: REQ-SYNC-005
 #[test]
 fn a_difference_larger_than_the_budget_splits_and_never_holds_more_than_the_budget() {
-    let config = CompareConfig {
-        cells_max: 256,
-        ..CompareConfig::default()
+    let config = {
+        let mut value = CompareConfig::default();
+        value.cells_max = 256;
+        value
     };
     let (ea, eb) = engines(11, overlap(5_000, 1_500, 1_000));
     let (asker, report) = compare_over(&ea, &eb, (Faults::calm(), 11), config);
@@ -162,10 +163,11 @@ fn a_difference_larger_than_the_budget_splits_and_never_holds_more_than_the_budg
         report.stats.splits, report.stats.peak_cells
     );
 
-    let tight = CompareConfig {
-        cells_max: 64,
-        part_bits_max: 2,
-        ..CompareConfig::default()
+    let tight = {
+        let mut value = CompareConfig::default();
+        value.cells_max = 64;
+        value.part_bits_max = 2;
+        value
     };
     let (asker, _) = compare_over(&ea, &eb, (Faults::calm(), 12), tight);
     assert_eq!(asker.end(), Some(CompareEnd::TooManyDifferences));

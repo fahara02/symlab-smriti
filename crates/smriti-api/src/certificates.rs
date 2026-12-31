@@ -78,6 +78,42 @@ fn destroyed_json(key: &DestroyedKey) -> Value {
             let state = format!("key copy left at {place}");
             json!({ "key": "key_copy_left", "id": hex(id), "place": place, "state": state })
         }
+        DestroyedKey::KeyCopyRemoved { .. }
+        | DestroyedKey::KeyCopyMayBeLeft { .. }
+        | DestroyedKey::CopyMayBeLeft { .. }
+        | DestroyedKey::ConfiguredPlacesOnly => place_json(key),
+        _ => json!({ "key": "other" }),
+    }
+}
+
+/// The copies of a destroyed key at places, as the API shows them.
+fn place_json(key: &DestroyedKey) -> Value {
+    match key {
+        DestroyedKey::KeyCopyRemoved { id, place, at } => {
+            let place = place_text(*place);
+            let state = format!("key copy left at {place}, removed when it came back");
+            json!({ "key": "key_copy_removed", "id": hex(id), "place": place,
+                "at_ms": at.0, "state": state })
+        }
+        DestroyedKey::KeyCopyMayBeLeft { id, place } => {
+            let place = place_text(*place);
+            let state = format!("key copy may be left at {place}, no longer configured");
+            json!({ "key": "key_copy_may_be_left", "id": hex(id), "place": place, "state": state })
+        }
+        DestroyedKey::CopyMayBeLeft { place } => {
+            let place = place_text(*place);
+            let state = format!("copy may be left at {place}, no longer configured");
+            json!({ "key": "copy_may_be_left", "place": place, "state": state })
+        }
+        DestroyedKey::ConfiguredPlacesOnly => {
+            json!({ "key": "configured_places_only", "state": "covers configured places only" })
+        }
+        DestroyedKey::DataKey { .. }
+        | DestroyedKey::TenantKey { .. }
+        | DestroyedKey::KeyCopyLeft { .. } => {
+            json!({})
+        }
+        _ => json!({ "key": "other" }),
     }
 }
 
@@ -90,6 +126,7 @@ fn verify_error(error: &CertificateError) -> ApiError {
             (Code::CertificateBadSignature, "the signature does not hold")
         }
         CertificateError::UntrustedKey => (Code::CertificateUntrustedKey, "signed by another key"),
+        _ => (Code::Internal, "the certificate does not verify"),
     };
     ApiError::new(code, message)
 }

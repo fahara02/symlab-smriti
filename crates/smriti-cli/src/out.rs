@@ -113,6 +113,7 @@ impl ErrorClass {
             | EngineError::VolumeAttached(_)
             | EngineError::VolumeNotBlank
             | EngineError::VolumeSetting(_) => ErrorClass::NotAllowed,
+            _ => ErrorClass::Internal,
         }
     }
 
@@ -128,6 +129,7 @@ impl ErrorClass {
             ResolveError::AlreadyResolved { .. } => ErrorClass::AlreadyResolved,
             ResolveError::CannotWrite { .. } => ErrorClass::Storage,
             ResolveError::NoKey { .. } => ErrorClass::Internal,
+            _ => ErrorClass::Internal,
         }
     }
 

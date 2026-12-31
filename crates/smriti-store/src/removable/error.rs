@@ -10,6 +10,7 @@ use crate::ids::PlaceId;
 
 /// A failure of a removable volume.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum VolumeError {
     /// The place under the volume failed.
     Place(PlaceError),

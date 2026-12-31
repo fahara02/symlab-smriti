@@ -28,11 +28,12 @@ use smriti_sync::*;
 use support::*;
 
 fn small_pieces() -> TransferConfig {
-    TransferConfig {
-        piece_min: 1024,
-        window: 4,
-        resend_after_ms: 500,
-        ..TransferConfig::default()
+    {
+        let mut value = TransferConfig::default();
+        value.piece_min = 1024;
+        value.window = 4;
+        value.resend_after_ms = 500;
+        value
     }
 }
 
@@ -107,9 +108,10 @@ fn a_line_that_repeats_frames_never_makes_the_sender_send_a_piece_twice() {
         repeat_ppm: 500_000,
         ..Faults::calm()
     };
-    let config = TransferConfig {
-        resend_after_ms: 1_000_000,
-        ..small_pieces()
+    let config = {
+        let mut value = small_pieces();
+        value.resend_after_ms = 1_000_000;
+        value
     };
     let report = pull_over(&a, &mut b, &ids, (faults, 4), (config, 4, 1));
     let needed: u64 = ids

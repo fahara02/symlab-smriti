@@ -37,6 +37,7 @@ impl VolumeSpec {
 /// One place (a folder, a removable volume or an S3-compatible bucket) and where it sits in
 /// the tree of what fails together.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct PlaceSpec {
     /// The folder. Made a place with `id` if it is not one yet. For an S3 place, a local folder
     /// for the spool its creates stream from (sealed bytes only); never a copy.
@@ -195,6 +196,7 @@ impl PlaceSpec {
 
 /// What an engine is opened with.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct EngineConfig {
     /// The engine's own folder: the run counter and the index file.
     pub home: PathBuf,
@@ -202,4 +204,15 @@ pub struct EngineConfig {
     pub settings: SettingsDraft,
     /// The places, each opened (or made) at start.
     pub places: Vec<PlaceSpec>,
+}
+
+impl EngineConfig {
+    /// An engine with its home folder, the core's settings and its places.
+    pub fn new(home: PathBuf, settings: SettingsDraft, places: Vec<PlaceSpec>) -> EngineConfig {
+        EngineConfig {
+            home,
+            settings,
+            places,
+        }
+    }
 }

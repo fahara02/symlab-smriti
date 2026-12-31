@@ -10,6 +10,7 @@ use crate::lock_file::Holder;
 
 /// Why the share lock failed.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LockError {
     /// The host or run name is empty, longer than 128 bytes, or not one plain word.
     BadOwner,
@@ -59,6 +60,7 @@ pub enum JournalSign {
 
 /// Why a view was not built or not switched. The view people see is left as it was.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum ViewError {
     /// The place holds no journal record, but signs of one exist: the view is not built
     /// from bare files.

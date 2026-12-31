@@ -9,6 +9,7 @@ use super::tenant::{TenantName, WrapError};
 
 /// Why the key ring refused.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum KeyError {
     /// A `tenant` label whose value is not a tenant's name (`tenant_invalid`).
     TenantInvalid(String),

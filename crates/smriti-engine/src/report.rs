@@ -13,6 +13,7 @@ const WAITING_MAX: usize = 4_096;
 
 /// Counts of what happened since the engine opened.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Report {
     /// Commands given to the archive.
     pub steps: u64,
@@ -92,6 +93,7 @@ impl Report {
 
 /// What adopting a tree did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct AdoptReport {
     /// The walk's counts.
     pub walk: AdoptSummary,

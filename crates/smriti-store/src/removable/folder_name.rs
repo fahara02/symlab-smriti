@@ -15,6 +15,7 @@ pub struct VolumeFolder(String);
 
 /// Why a text is not a volume folder name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum FolderNameProblem {
     /// It does not start with a dot.
     NoLeadingDot,

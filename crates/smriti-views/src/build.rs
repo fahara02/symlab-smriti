@@ -57,6 +57,7 @@ pub struct ViewSpec<'a> {
 
 /// What a rebuild did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ViewReport {
     /// The generation switched in.
     pub generation: u64,
@@ -284,6 +285,7 @@ fn file_system_refused(reason: CloneRefusal) -> bool {
         | CloneRefusal::DestinationInsidePlace
         | CloneRefusal::NoDestinationFolder
         | CloneRefusal::NotByThisPlace => false,
+        _ => false,
     }
 }
 

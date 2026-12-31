@@ -29,12 +29,13 @@ pub fn place(n: u8) -> PlaceId {
 
 /// A small config with no cap, no window.
 pub fn small_config() -> ControlConfig {
-    ControlConfig {
-        queue_slots: 64,
-        jobs_max: 16,
-        ticket_bytes_max: 1_000_000,
-        checkpoint_items: 1,
-        ..ControlConfig::default()
+    {
+        let mut value = ControlConfig::default();
+        value.queue_slots = 64;
+        value.jobs_max = 16;
+        value.ticket_bytes_max = 1_000_000;
+        value.checkpoint_items = 1;
+        value
     }
 }
 

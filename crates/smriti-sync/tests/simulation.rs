@@ -107,15 +107,17 @@ fn run(seed: u64) -> Outcome {
     a.flaky_ppm = 2_000;
     b.flaky_ppm = 2_000;
     let faults = Faults::of_seed(seed);
-    let config = CompareConfig {
-        cells_max: 4_096,
-        ..CompareConfig::default()
+    let config = {
+        let mut value = CompareConfig::default();
+        value.cells_max = 4_096;
+        value
     };
-    let transfer = TransferConfig {
-        piece_min: 1024,
-        window: 4,
-        resend_after_ms: 1_500,
-        ..TransferConfig::default()
+    let transfer = {
+        let mut value = TransferConfig::default();
+        value.piece_min = 1024;
+        value.window = 4;
+        value.resend_after_ms = 1_500;
+        value
     };
     let d = true_difference(&a, &b).len() as u64;
 

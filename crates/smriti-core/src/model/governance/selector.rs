@@ -71,6 +71,7 @@ pub struct LabelSelector {
 
 /// Why a selector was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SelectorProblem {
     /// More terms than `SELECTOR_TERMS_MAX`.
     TooManyTerms,

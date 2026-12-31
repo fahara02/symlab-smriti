@@ -246,9 +246,10 @@ impl Edge {
 
     fn pull(&mut self, peer: &Engine, object: ObjectId) -> WishAnswer {
         let mut scratch = Engine::new(Vec::new(), BTreeMap::new());
-        let config = TransferConfig {
-            piece_min: 1024,
-            ..TransferConfig::default()
+        let config = {
+            let mut value = TransferConfig::default();
+            value.piece_min = 1024;
+            value
         };
         let report = pull_over(
             peer,

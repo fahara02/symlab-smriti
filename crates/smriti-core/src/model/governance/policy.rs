@@ -90,6 +90,7 @@ impl Default for Policy {
 
 /// Why a policy was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum PolicyProblem {
     /// More rules than `RULES_MAX`.
     TooManyRules,

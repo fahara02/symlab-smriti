@@ -9,6 +9,7 @@ use crate::encoding::writer::ENCODING_VERSION;
 
 /// Why bytes could not be read as the canonical encoding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DecodeError {
     /// The bytes end before the value does.
     Truncated,

@@ -39,6 +39,7 @@ impl Space {
 
 /// Why the space of a place could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum SpaceError {
     /// The place's folder is not there.
     NotFound,

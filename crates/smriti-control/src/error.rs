@@ -7,6 +7,7 @@ use crate::job::{JobId, JobState};
 
 /// A setting the controller cannot run with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ConfigProblem {
     /// A class has share 0: it would never get a turn (guarantee 8).
     ZeroShare(Class),
@@ -32,6 +33,7 @@ pub enum ConfigProblem {
 
 /// Why a command to the controller was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ControlError {
     /// No job has this id.
     UnknownJob(JobId),
@@ -67,6 +69,7 @@ pub enum ControlError {
 
 /// What is wrong with the control log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LogProblem {
     /// A record number other than the next one.
     Gap {

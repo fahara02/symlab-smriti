@@ -16,6 +16,7 @@ pub enum SyncTarget {
 
 /// A request the place understood and refused by its rules.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Refusal {
     /// The key is held at this place: it cannot be removed while the hold lasts.
     Held,
@@ -38,6 +39,7 @@ pub enum Refusal {
 
 /// Why a clone was refused. A refused clone never falls back to copying.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CloneRefusal {
     /// The file system cannot share extents (`EOPNOTSUPP`, `ENOTTY`).
     NotSupported,
@@ -61,6 +63,7 @@ pub enum CloneRefusal {
 
 /// What a remote store did wrong, or what the client refused to do with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RemoteFault {
     /// The endpoint or URL is not of the form `http://host[:port][/path]`.
     BadEndpoint,
@@ -133,6 +136,7 @@ impl StoreCode {
 
 /// Why sealing (encryption at a place) failed or was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SealFault {
     /// The key file lies inside the place it would seal: the key must never be on the same
     /// place as what it opens.
@@ -200,6 +204,7 @@ impl SealFault {
 
 /// A failure at a place.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum PlaceError {
     /// The text given as a key is not one.
     InvalidKey(KeyProblem),

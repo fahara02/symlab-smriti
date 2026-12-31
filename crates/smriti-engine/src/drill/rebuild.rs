@@ -38,6 +38,7 @@ pub enum RebuildMatch {
 
 /// What a rebuild drill measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct RebuildReport {
     /// Time reading and merging the journals, in milliseconds.
     pub merge_ms: u64,

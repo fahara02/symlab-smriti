@@ -12,6 +12,7 @@ use crate::model::fact::Fact;
 
 /// Why a declaration cannot be taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DeclarationProblem {
     /// The node or place is declared already; declarations never change.
     AlreadyDeclared,

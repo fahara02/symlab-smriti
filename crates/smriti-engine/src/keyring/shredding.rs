@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use smriti_core::{CalendarMs, DestroyedKey, ObjectId, RemovalCause, finished_removal};
+use smriti_core::{CalendarMs, DestroyedKey, ObjectId, PlaceId, RemovalCause, finished_removal};
 use smriti_store::{DataKeyId, Owner};
 
 use super::data_keys;
@@ -110,11 +110,7 @@ pub(crate) fn destroyed_for(ring: &KeyRing, object: &[u8; 32]) -> Result<Destroy
                 id: *id,
                 at: CalendarMs(*at),
             };
-            let left = state.copies_left.get(id).cloned().unwrap_or_default();
-            let copies = left
-                .into_iter()
-                .map(|place| DestroyedKey::KeyCopyLeft { id: *id, place });
-            std::iter::once(data).chain(copies)
+            std::iter::once(data).chain(copies_of(&state, id))
         })
         .collect();
     let tenant = ring.entry_of(object)?.map(|entry| entry.tenant);
@@ -127,6 +123,38 @@ pub(crate) fn destroyed_for(ring: &KeyRing, object: &[u8; 32]) -> Result<Destroy
     }
     keys.sort();
     Ok(keys)
+}
+
+/// What the ledger says of the copies of destroyed data key `id`: shelves left, shelves
+/// cleaned when their place came back, places no longer configured, and whether only the
+/// configured places are known.
+fn copies_of(state: &LedgerState, id: &[u8; 16]) -> Vec<DestroyedKey> {
+    let list = |map: &std::collections::BTreeMap<[u8; 16], Vec<PlaceId>>| {
+        map.get(id).cloned().unwrap_or_default()
+    };
+    let id = *id;
+    let mut keys: Vec<DestroyedKey> = list(&state.copies_left)
+        .into_iter()
+        .map(|place| DestroyedKey::KeyCopyLeft { id, place })
+        .collect();
+    let removed = state.copies_removed.get(&id).cloned().unwrap_or_default();
+    keys.extend(
+        removed
+            .into_iter()
+            .map(|(place, at)| DestroyedKey::KeyCopyRemoved {
+                id,
+                place,
+                at: CalendarMs(at),
+            }),
+    );
+    let shelves = list(&state.keys_unconfigured).into_iter();
+    keys.extend(shelves.map(|place| DestroyedKey::KeyCopyMayBeLeft { id, place }));
+    let copies = list(&state.copies_unconfigured).into_iter();
+    keys.extend(copies.map(|place| DestroyedKey::CopyMayBeLeft { place }));
+    if state.configured_only.contains(&id) {
+        keys.push(DestroyedKey::ConfiguredPlacesOnly);
+    }
+    keys
 }
 
 impl Engine {
@@ -164,16 +192,61 @@ impl Engine {
         }
         let entry = self.keys.entry_of(&object.0).map_err(EngineError::Keys)?;
         let entry = entry.ok_or(EngineError::Keys(KeyError::NoDataKey(object)))?;
-        let left = self.unshelve(&entry.id);
+        let mut events: Vec<KeyEvent> = self
+            .unshelve(&entry.id)
+            .into_iter()
+            .map(|place| KeyEvent::KeyCopyLeft {
+                key: entry.id.0,
+                place,
+            })
+            .collect();
+        events.extend(self.unconfigured(&entry).map_err(EngineError::Keys)?);
         let at_ms = wall_ms();
         let home = self.keys.home();
         let id = destroy_data_key(home, &object.0, at_ms).map_err(EngineError::Keys)?;
-        for place in left {
-            let event = KeyEvent::KeyCopyLeft { key: id.0, place };
+        for event in events {
             let _seq = record(home, at_ms, event).map_err(EngineError::Keys)?;
         }
         self.keys.forget();
         Ok(id)
+    }
+
+    /// What the home knows of `entry`'s key and copies at places no longer configured: shelves
+    /// the ledger records there, sealed copies the home recorded there, and whether the record
+    /// of places began only after the key was made.
+    fn unconfigured(&self, entry: &super::Entry) -> Result<Vec<KeyEvent>, KeyError> {
+        let configured: std::collections::BTreeSet<PlaceId> =
+            self.spots.iter().map(|spot| spot.spec.id).collect();
+        let state = self.keys.ledger_state()?;
+        let key = entry.id.0;
+        let mut events: Vec<KeyEvent> = state
+            .shelf_places
+            .iter()
+            .filter(|place| !configured.contains(place))
+            .map(|place| KeyEvent::KeyCopyUnconfigured { key, place: *place })
+            .collect();
+        let mut copies: Vec<PlaceId> = match entry.owner {
+            Owner::Object(object) => self.keys.copy_digests(&object)?,
+            Owner::Archive => Vec::new(),
+        }
+        .into_iter()
+        .map(|(place, _digest)| PlaceId(place))
+        .filter(|place| !configured.contains(place))
+        .collect();
+        copies.sort();
+        copies.dedup();
+        events.extend(
+            copies
+                .into_iter()
+                .map(|place| KeyEvent::CopyUnconfigured { key, place }),
+        );
+        if state
+            .tracked_since
+            .is_none_or(|since| entry.created_ms < since)
+        {
+            events.push(KeyEvent::ConfiguredOnly { key });
+        }
+        Ok(events)
     }
 
     /// Destroys every KEK of `tenant` and the escrow bundles named (crypto-shredding of a
@@ -205,5 +278,25 @@ impl Engine {
     /// The keys of `object` destroyed so far, as its certificate names them.
     pub fn keys_destroyed(&self, object: ObjectId) -> Result<DestroyedKeys, EngineError> {
         destroyed_for(&self.keys, &object.0).map_err(EngineError::Keys)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // covers: REQ-ENGINE-027
+    #[test]
+    fn a_key_made_before_places_were_tracked_covers_configured_places_only() {
+        let mut state = LedgerState::default();
+        let id = [1; 16];
+        assert!(copies_of(&state, &id).is_empty());
+        let _new = state.configured_only.insert(id);
+        let _old = state.copies_unconfigured.insert(id, vec![PlaceId([2; 16])]);
+        let named = copies_of(&state, &id);
+        assert!(named.contains(&DestroyedKey::ConfiguredPlacesOnly));
+        assert!(named.contains(&DestroyedKey::CopyMayBeLeft {
+            place: PlaceId([2; 16])
+        }));
     }
 }

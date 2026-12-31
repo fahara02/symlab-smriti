@@ -30,6 +30,7 @@ pub struct Manifest {
 
 /// Why a manifest could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ManifestProblem {
     /// The first line is not [`MANIFEST_HEADER`].
     Header,

@@ -17,6 +17,7 @@ use crate::wire::{FRAME_CELLS_MAX, Symbols, Want};
 
 /// The asker's limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CompareConfig {
     /// The cells of the first want.
     pub first_block: u32,

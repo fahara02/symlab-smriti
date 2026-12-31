@@ -72,6 +72,7 @@ pub struct RemovalAuthorization {
 /// A key destroyed so that no copy left behind can be opened again (crypto-shredding), as the
 /// host's key ledger recorded it. Only the key's id and the moment: never the key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
 pub enum DestroyedKey {
     /// The object's own data key.
     DataKey {
@@ -95,11 +96,39 @@ pub enum DestroyedKey {
         /// The place.
         place: PlaceId,
     },
+    /// The copy of the destroyed data key left at `place` was taken off its shelf when the
+    /// place came back, before it served any read.
+    KeyCopyRemoved {
+        /// The data key's id.
+        id: [u8; 16],
+        /// The place.
+        place: PlaceId,
+        /// When.
+        at: CalendarMs,
+    },
+    /// A place no longer configured once held a shelf: a wrapped copy of the destroyed data key
+    /// may be left there.
+    KeyCopyMayBeLeft {
+        /// The data key's id.
+        id: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
+    /// A place no longer configured once held a sealed copy of the object: the copy may be left
+    /// there, with its key destroyed.
+    CopyMayBeLeft {
+        /// The place.
+        place: PlaceId,
+    },
+    /// The home's record of the places that held shelves or copies began after this data key
+    /// was made: what the certificate says of copies left covers the configured places only.
+    ConfiguredPlacesOnly,
 }
 
 /// The record of a finished removal: everything a later reader needs to know what was removed,
 /// from where, by whose approval and when, and where the journal stood.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CertificateBody {
     /// The object.
     pub object: ObjectId,
@@ -281,6 +310,22 @@ impl Encode for DestroyedKey {
                 out.fixed(id);
                 place.encode(out);
             }
+            DestroyedKey::KeyCopyRemoved { id, place, at } => {
+                out.tag(3);
+                out.fixed(id);
+                place.encode(out);
+                at.encode(out);
+            }
+            DestroyedKey::KeyCopyMayBeLeft { id, place } => {
+                out.tag(4);
+                out.fixed(id);
+                place.encode(out);
+            }
+            DestroyedKey::CopyMayBeLeft { place } => {
+                out.tag(5);
+                place.encode(out);
+            }
+            DestroyedKey::ConfiguredPlacesOnly => out.tag(6),
         }
     }
 }
@@ -301,6 +346,19 @@ impl Decode for DestroyedKey {
                 id: input.fixed()?,
                 place: PlaceId::decode(input)?,
             }),
+            3 => Ok(DestroyedKey::KeyCopyRemoved {
+                id: input.fixed()?,
+                place: PlaceId::decode(input)?,
+                at: CalendarMs::decode(input)?,
+            }),
+            4 => Ok(DestroyedKey::KeyCopyMayBeLeft {
+                id: input.fixed()?,
+                place: PlaceId::decode(input)?,
+            }),
+            5 => Ok(DestroyedKey::CopyMayBeLeft {
+                place: PlaceId::decode(input)?,
+            }),
+            6 => Ok(DestroyedKey::ConfiguredPlacesOnly),
             _ => Err(DecodeError::BadTag { at }),
         }
     }
@@ -477,6 +535,19 @@ mod tests {
                 id: [4; 16],
                 place: PlaceId([3; 16]),
             },
+            DestroyedKey::KeyCopyRemoved {
+                id: [4; 16],
+                place: PlaceId([3; 16]),
+                at: CalendarMs(10),
+            },
+            DestroyedKey::KeyCopyMayBeLeft {
+                id: [4; 16],
+                place: PlaceId([5; 16]),
+            },
+            DestroyedKey::CopyMayBeLeft {
+                place: PlaceId([5; 16]),
+            },
+            DestroyedKey::ConfiguredPlacesOnly,
         ];
         let shredded = body(keys);
         assert_eq!(round_trip(&shredded), shredded);

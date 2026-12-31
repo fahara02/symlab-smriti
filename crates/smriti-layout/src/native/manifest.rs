@@ -37,6 +37,7 @@ pub struct ObjectManifest {
 
 /// Why a text is not a canonical manifest.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ManifestProblem {
     /// The first line is not [`MANIFEST_HEADER`].
     Header,

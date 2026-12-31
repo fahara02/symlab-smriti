@@ -22,6 +22,7 @@ use crate::model::record::Link;
 
 /// What a command set would do.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct DryRunReport {
     /// Facts it would journal.
     pub facts: u64,

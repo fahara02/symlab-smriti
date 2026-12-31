@@ -7,6 +7,7 @@ use crate::model::object::ObjectRecord;
 
 /// Why a wish failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum WishFailure {
     /// The place could not be reached.
     Unreachable,

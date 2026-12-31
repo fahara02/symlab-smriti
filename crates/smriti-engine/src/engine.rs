@@ -320,7 +320,10 @@ impl Engine {
     }
 
     /// Tells the archive that `place` is reachable, with this run as its holder's boot.
+    /// At a sealed archive, destroyed keys left on the place's shelf are taken off first,
+    /// before it serves any read.
     pub fn attach(&mut self, place: PlaceId) -> Result<(), EngineError> {
+        self.clean_returning_shelf(place)?;
         let Some(spot) = self.spots.iter_mut().find(|spot| spot.spec.id == place) else {
             let answer = Answer::Refused(Refused::UnknownPlace);
             return Err(EngineError::Refused {

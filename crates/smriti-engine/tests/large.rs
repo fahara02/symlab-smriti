@@ -52,11 +52,7 @@ fn large_places(work: &Path) -> EngineConfig {
     };
     let mut settings = SettingsDraft::new(writer());
     settings.copies_target = u64::from(count);
-    EngineConfig {
-        home: work.join("home"),
-        settings,
-        places: (1..=count).map(spec).collect(),
-    }
+    EngineConfig::new(work.join("home"), settings, (1..=count).map(spec).collect())
 }
 
 /// The child: fills the archive from the tree, or rebuilds its index, and writes what it

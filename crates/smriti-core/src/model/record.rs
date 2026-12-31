@@ -45,6 +45,7 @@ pub struct SealedRecord {
 
 /// Why bytes are not a sound record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum RecordError {
     /// The bytes are not the canonical form of a record and a hash.
     Unreadable(DecodeError),

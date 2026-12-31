@@ -10,6 +10,7 @@ use crate::error::EngineError;
 
 /// Why the engine refuses a correction before the core sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum CorrectionRefusal {
     /// The object to retire was never accepted.
     UnknownRetired(ObjectId),

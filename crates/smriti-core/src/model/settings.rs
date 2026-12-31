@@ -9,6 +9,7 @@ use crate::model::domain::DomainLevel;
 
 /// Settings as the host writes them. Every number has its default and range in `defaults`.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SettingsDraft {
     /// The id this engine writes journal records under: the UUID of its home place.
     pub writer: PlaceId,
@@ -88,6 +89,7 @@ impl SettingsDraft {
 
 /// One problem the settings check found.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SettingsProblem {
     /// A number outside its range.
     OutOfRange {

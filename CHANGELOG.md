@@ -4,6 +4,42 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 
 ## [Unreleased]
 
+## [2.0.0-rc.1] - 2026-12-31
+
+### Upgrading from 1.0.1
+
+These changes break the public API of crates published at 1.0.1, so this release is 2.0.0 for
+the whole workspace, and is meant to be the last break for a long while:
+
+- **smriti-store:** `SealedPlace::new(inner, SealKey)` became `SealedPlace::new(inner,
+  Arc<dyn FileKeys>)`; a place's old key is given by `with_legacy_key` (reads format 1 too) or
+  `read_only_legacy` (reads only; every write refused with `no_data_keys`). `key_id` became
+  `legacy_key_id`. `SealingReader::new` and `OpeningReader::new` are no longer public: seal and
+  open through `SealedPlace`. `SealedMaker` takes `keys` (`MemoryKeys::new()` for a contract
+  run). `SealFault` has new variants, and `Receipt` a new field (`sealed_sha256`: set it to
+  `None` in a `Place` of your own).
+- **smriti-core:** `CertificateBody` has a new field, `keys_destroyed` (empty from the core).
+- **smriti-engine:** `EngineError` has the new variant `Keys`; a sealed place needs the
+  archive's KEK, made and escrowed (`smriti seal-key tenant new archive`, then `tenant escrow`),
+  before it opens.
+
+- **Every crate:** public error and fault enums are `#[non_exhaustive]` (`PlaceError`,
+  `SealFault`, `Refusal`, `RemoteFault`, `VolumeError`, `EngineError`, `KeyError`, `S3Refusal`,
+  `GovernanceError`, `DecodeError`, `Refused`, `WishFailure`, `LayoutError`, `ViewError`,
+  `ControlError`, `WireError`, the API's `Code` and the other `*Error`, `*Problem` and
+  `*Refusal` enums), and so are the growing lists `KeyEvent` and `DestroyedKey`: a `match`
+  outside the crate needs a `_` arm. So are structs likely to gain
+  fields (`Receipt`, `CertificateBody`, `EngineConfig`, `PlaceSpec`, `S3Spec`, `SettingsDraft`,
+  `ApiConfig`, `ControlConfig`, `TelemetryConfig`, `CompareConfig`, `TransferConfig`, the
+  governance `Plan` and the reports): build them with their constructor or `Default` and set
+  fields, not with a struct expression (`EngineConfig::new(home, settings, places)`).
+
+A compatible path for `SealedPlace::new` alone was weighed and left out: the release breaks
+the API elsewhere anyway, so keeping one old constructor would not make it compatible.
+
+
+
+
 ### Encryption at rest with per-object keys under tenants' keys
 
 - **smriti-store:** sealed files of format 2: one random data key per object (and one for the
@@ -36,7 +72,12 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
   data keys from one KEK's escrow bundle and any one surviving place. `Engine::reshelve`
   (`smriti seal-key shelve`, run by `tenant rewrap`) keeps the shelves under the current KEKs.
   Shredding an object's key takes it off every shelf in reach; the certificate names each shelf
-  out of reach (`DestroyedKey::KeyCopyLeft`, "key copy left at <place>").
+  out of reach (`DestroyedKey::KeyCopyLeft`, "key copy left at <place>"). A returning place is
+  cleaned when it is attached, before it serves a read (`key-copy-removed`,
+  `DestroyedKey::KeyCopyRemoved`). Every place that ever held a shelf is recorded in the
+  ledger (`places-tracked`, `shelf-place`), so a place taken out of the configuration is named
+  as "key copy may be left" or "copy may be left" (`KeyCopyMayBeLeft`, `CopyMayBeLeft`), and a
+  key made before places were tracked as covering configured places only.
 - **smriti-core:** a removal certificate names the keys destroyed before it was issued
   (`CertificateBody::keys_destroyed`, `DestroyedKey`); one without them keeps its former bytes
   and signature.
@@ -49,27 +90,6 @@ All notable changes are listed here. Versions follow [Semantic Versioning](https
 - Docs: [docs/encryption.md](docs/encryption.md) (formats, design, operator guide for escrow,
   rotation and shredding). Not built: HTTPS in the S3 client (it stays `http://` to this host;
   a TLS stack is too large a new dependency), sealed removable volumes.
-
-### Upgrading (the next release is 2.0.0)
-
-These changes break the public API of crates published at 1.0.1, so the next release is
-2.0.0 for the workspace:
-
-- **smriti-store:** `SealedPlace::new(inner, SealKey)` became `SealedPlace::new(inner,
-  Arc<dyn FileKeys>)`; a place's old key is given by `with_legacy_key` (reads format 1 too) or
-  `read_only_legacy` (reads only; every write refused with `no_data_keys`). `key_id` became
-  `legacy_key_id`. `SealingReader::new` and `OpeningReader::new` are no longer public: seal and
-  open through `SealedPlace`. `SealedMaker` takes `keys` (`MemoryKeys::new()` for a contract
-  run). `SealFault` has new variants, and `Receipt` a new field (`sealed_sha256`: set it to
-  `None` in a `Place` of your own).
-- **smriti-core:** `CertificateBody` has a new field, `keys_destroyed` (empty from the core).
-- **smriti-engine:** `EngineError` has the new variant `Keys`; a sealed place needs the
-  archive's KEK, made and escrowed (`smriti seal-key tenant new archive`, then `tenant escrow`),
-  before it opens.
-
-A compatible path for `SealedPlace::new` alone was weighed and left out: the release breaks
-the API elsewhere anyway (enums without `#[non_exhaustive]`, struct fields), so keeping one
-old constructor would not make it compatible.
 
 ## [1.0.1] - 2026-12-27
 
@@ -125,5 +145,6 @@ The first release. Nine crates, published together:
 
 See "Not built, not proven in 1.0.0" in the README for what this release does not do.
 
+[2.0.0-rc.1]: https://github.com/fahara02/symlab-smriti/releases/tag/v2.0.0-rc.1
 [1.0.1]: https://github.com/fahara02/symlab-smriti/releases/tag/v1.0.1
 [1.0.0]: https://github.com/fahara02/symlab-smriti/releases/tag/v1.0.0

@@ -131,6 +131,18 @@ pub struct LedgerState {
     pub destroyed_data: BTreeMap<[u8; 16], ([u8; 32], u64)>,
     /// Places whose shelf kept a copy of a destroyed data key, by the key's id.
     pub copies_left: BTreeMap<[u8; 16], Vec<smriti_core::PlaceId>>,
+    /// Copies left that were taken off their shelf when the place came back: place, moment.
+    pub copies_removed: BTreeMap<[u8; 16], Vec<(smriti_core::PlaceId, u64)>>,
+    /// Places no longer configured that held a shelf when a data key was destroyed.
+    pub keys_unconfigured: BTreeMap<[u8; 16], Vec<smriti_core::PlaceId>>,
+    /// Places no longer configured that held a sealed copy when its data key was destroyed.
+    pub copies_unconfigured: BTreeMap<[u8; 16], Vec<smriti_core::PlaceId>>,
+    /// Destroyed data keys made before places were tracked.
+    pub configured_only: BTreeSet<[u8; 16]>,
+    /// When the record of shelf places began.
+    pub tracked_since: Option<u64>,
+    /// Every place that ever held a shelf.
+    pub shelf_places: BTreeSet<smriti_core::PlaceId>,
 }
 
 impl LedgerState {
@@ -176,14 +188,68 @@ impl LedgerState {
             KeyEvent::DataKeyDestroyed { key, object } => {
                 let _old = self.destroyed_data.insert(key, (object, line.at_ms));
             }
-            KeyEvent::KeyCopyLeft { key, place } => {
-                self.copies_left.entry(key).or_default().push(place);
-            }
             KeyEvent::Created(_)
             | KeyEvent::Sealed { .. }
             | KeyEvent::Shredded(_)
             | KeyEvent::Rewrapped { .. } => {}
+            KeyEvent::KeyCopyLeft { .. }
+            | KeyEvent::KeyCopyRemoved { .. }
+            | KeyEvent::KeyCopyUnconfigured { .. }
+            | KeyEvent::CopyUnconfigured { .. }
+            | KeyEvent::ConfiguredOnly { .. }
+            | KeyEvent::PlacesTracked
+            | KeyEvent::ShelfPlace { .. } => self.apply_place(line),
         }
+    }
+
+    /// The events of shelves and copies at places.
+    fn apply_place(&mut self, line: &LedgerLine) {
+        match line.event {
+            KeyEvent::KeyCopyLeft { key, place } => {
+                self.copies_left.entry(key).or_default().push(place);
+            }
+            KeyEvent::KeyCopyRemoved { key, place } => {
+                let removed = self.copies_removed.entry(key).or_default();
+                removed.push((place, line.at_ms));
+            }
+            KeyEvent::KeyCopyUnconfigured { key, place } => {
+                self.keys_unconfigured.entry(key).or_default().push(place);
+            }
+            KeyEvent::CopyUnconfigured { key, place } => {
+                self.copies_unconfigured.entry(key).or_default().push(place);
+            }
+            KeyEvent::ConfiguredOnly { key } => {
+                let _new = self.configured_only.insert(key);
+            }
+            KeyEvent::PlacesTracked => {
+                self.tracked_since = self.tracked_since.or(Some(line.at_ms));
+            }
+            KeyEvent::ShelfPlace { place } => {
+                let _new = self.shelf_places.insert(place);
+            }
+            KeyEvent::Created(_)
+            | KeyEvent::Escrowed { .. }
+            | KeyEvent::Sealed { .. }
+            | KeyEvent::Retired(_)
+            | KeyEvent::Shredded(_)
+            | KeyEvent::TenantKeyCreated { .. }
+            | KeyEvent::Rewrapped { .. }
+            | KeyEvent::TenantKeyDestroyed { .. }
+            | KeyEvent::DataKeyDestroyed { .. } => {}
+        }
+    }
+
+    /// True when the copy of data key `id` left at `place` is still there by the ledger.
+    pub fn copy_still_left(&self, id: &[u8; 16], place: smriti_core::PlaceId) -> bool {
+        let left = self
+            .copies_left
+            .get(id)
+            .is_some_and(|places| places.contains(&place));
+        let removed = self
+            .copies_removed
+            .get(id)
+            .is_some_and(|places| places.iter().any(|(gone, _)| *gone == place));
+        left && !removed
     }
 
     /// The tenant's KEKs; none known gives the empty set.
@@ -202,6 +268,7 @@ impl LedgerState {
 
 /// Why a KEK could not wrap or unwrap.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum WrapError {
     /// The tenant has no KEK (`tenant_key_missing`).
     NoKey(TenantName),

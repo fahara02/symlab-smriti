@@ -10,9 +10,14 @@
 //! key-encryption keys `tenant-key-created <tenant> <kek id>`, `rewrapped <tenant> <from kek>
 //! <to kek> <count>` and `tenant-key-destroyed <tenant> <kek id>` (with `escrowed` and `retired`
 //! as above), `data-key-destroyed <data key id> <object>` and `key-copy-left <data key id>
-//! <place>` (a shelf that could not be reached when the key was destroyed). Key ids are the ids
-//! written in sealed files and bundles, never the keys. An archive with no sealed place never
-//! writes it.
+//! <place>` (a shelf that could not be reached when the key was destroyed); `key-copy-removed
+//! <data key id> <place>` (taken off that shelf when the place came back),
+//! `key-copy-unconfigured` and `copy-unconfigured <data key id> <place>` (a place no longer
+//! configured that held a shelf, or a sealed copy), `configured-only <data key id>` (a key made
+//! before places were tracked); and `places-tracked` once, then `shelf-place <place>` the first
+//! time a shelf is written at a place, the durable record of every place that held one. Key ids
+//! are the ids written in sealed files and bundles, never the keys. An archive with no sealed
+//! place never writes it.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -33,6 +38,7 @@ pub type KeyId = [u8; 8];
 
 /// One event of a seal key's life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyEvent {
     /// A key file was made.
     Created(KeyId),
@@ -94,6 +100,39 @@ pub enum KeyEvent {
         /// The place.
         place: PlaceId,
     },
+    /// The copy left at a place was taken off its shelf when the place came back.
+    KeyCopyRemoved {
+        /// The data key's id.
+        key: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
+    /// A place no longer configured held a shelf when a data key was destroyed.
+    KeyCopyUnconfigured {
+        /// The data key's id.
+        key: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
+    /// A place no longer configured held a sealed copy when its data key was destroyed.
+    CopyUnconfigured {
+        /// The data key's id.
+        key: [u8; 16],
+        /// The place.
+        place: PlaceId,
+    },
+    /// The destroyed data key was made before places were tracked.
+    ConfiguredOnly {
+        /// The data key's id.
+        key: [u8; 16],
+    },
+    /// From here on, every place that holds a shelf is recorded.
+    PlacesTracked,
+    /// A shelf was written at this place for the first time.
+    ShelfPlace {
+        /// The place.
+        place: PlaceId,
+    },
 }
 
 /// One line of the ledger.
@@ -132,10 +171,21 @@ fn body(event: &KeyEvent) -> String {
         KeyEvent::DataKeyDestroyed { key, object } => {
             format!("data-key-destroyed {} {}", to_hex(key), to_hex(object))
         }
-        KeyEvent::KeyCopyLeft { key, place } => {
-            format!("key-copy-left {} {}", to_hex(key), to_hex(&place.0))
+        KeyEvent::KeyCopyLeft { key, place } => key_place("key-copy-left", key, place),
+        KeyEvent::KeyCopyRemoved { key, place } => key_place("key-copy-removed", key, place),
+        KeyEvent::KeyCopyUnconfigured { key, place } => {
+            key_place("key-copy-unconfigured", key, place)
         }
+        KeyEvent::CopyUnconfigured { key, place } => key_place("copy-unconfigured", key, place),
+        KeyEvent::ConfiguredOnly { key } => format!("configured-only {}", to_hex(key)),
+        KeyEvent::PlacesTracked => "places-tracked".to_owned(),
+        KeyEvent::ShelfPlace { place } => format!("shelf-place {}", to_hex(&place.0)),
     }
+}
+
+/// `<tag> <data key id> <place>`.
+fn key_place(tag: &str, key: &[u8; 16], place: &PlaceId) -> String {
+    format!("{tag} {} {}", to_hex(key), to_hex(&place.0))
 }
 
 /// The text of a line, its line end included.
@@ -199,6 +249,30 @@ fn tenant_event_of(tag: &str, fields: &[&str]) -> Option<KeyEvent> {
         }),
         ("key-copy-left", [key, place]) => Some(KeyEvent::KeyCopyLeft {
             key: hex(key)?,
+            place: PlaceId(hex(place)?),
+        }),
+        _other => place_event_of(tag, fields),
+    }
+}
+
+/// The events of shelves and copies at places.
+fn place_event_of(tag: &str, fields: &[&str]) -> Option<KeyEvent> {
+    match (tag, fields) {
+        ("key-copy-removed", [key, place]) => Some(KeyEvent::KeyCopyRemoved {
+            key: hex(key)?,
+            place: PlaceId(hex(place)?),
+        }),
+        ("key-copy-unconfigured", [key, place]) => Some(KeyEvent::KeyCopyUnconfigured {
+            key: hex(key)?,
+            place: PlaceId(hex(place)?),
+        }),
+        ("copy-unconfigured", [key, place]) => Some(KeyEvent::CopyUnconfigured {
+            key: hex(key)?,
+            place: PlaceId(hex(place)?),
+        }),
+        ("configured-only", [key]) => Some(KeyEvent::ConfiguredOnly { key: hex(key)? }),
+        ("places-tracked", []) => Some(KeyEvent::PlacesTracked),
+        ("shelf-place", [place]) => Some(KeyEvent::ShelfPlace {
             place: PlaceId(hex(place)?),
         }),
         _other => None,
@@ -439,6 +513,23 @@ mod tests {
             KeyEvent::KeyCopyLeft {
                 key: [6; 16],
                 place: PlaceId([8; 16]),
+            },
+            KeyEvent::KeyCopyRemoved {
+                key: [6; 16],
+                place: PlaceId([8; 16]),
+            },
+            KeyEvent::KeyCopyUnconfigured {
+                key: [6; 16],
+                place: PlaceId([9; 16]),
+            },
+            KeyEvent::CopyUnconfigured {
+                key: [6; 16],
+                place: PlaceId([9; 16]),
+            },
+            KeyEvent::ConfiguredOnly { key: [6; 16] },
+            KeyEvent::PlacesTracked,
+            KeyEvent::ShelfPlace {
+                place: PlaceId([9; 16]),
             },
         ];
         for (seq, event) in (1..).zip(events) {

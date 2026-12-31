@@ -27,6 +27,7 @@ pub struct Prefix(String);
 
 /// Why a text is not a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum KeyProblem {
     /// The text is empty.
     Empty,

@@ -109,6 +109,7 @@ pub enum GovernanceCommand {
 
 /// Why a command set was refused as a whole. Nothing of it was journaled.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum GovernError {
     /// The policy is out of its limits.
     Policy(PolicyProblem),
@@ -144,6 +145,7 @@ pub struct LeftOut {
 
 /// What a command set comes to.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Plan {
     /// The facts to journal, in order.
     pub facts: Vec<GovernanceFact>,

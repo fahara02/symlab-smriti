@@ -22,6 +22,7 @@ const BUCKET_BYTES: std::ops::RangeInclusive<usize> = 3..=63;
 /// Where an S3-compatible place is and how to sign for it: the names of the environment
 /// variables that hold the keys, never the keys.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct S3Spec {
     /// `http://host:port` of the store, or of a TLS terminator, on this host.
     pub endpoint: String,
@@ -127,6 +128,7 @@ impl S3Spec {
 /// Why an S3-compatible place is refused, at configuration load or at opening, before
 /// anything is sent to the store.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum S3Refusal {
     /// Not sealed (`sealed = true`, or an old `seal_key` with its `seal_escrow`): an S3 place
     /// holds ciphertext only.

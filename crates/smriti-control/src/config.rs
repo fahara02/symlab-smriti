@@ -12,6 +12,7 @@ use crate::window::{LocalOffset, Scope, WindowRule};
 
 /// The settings of a controller.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ControlConfig {
     /// Turns of each class in one cycle, in the order of [`Class::ALL`]; each at least 1.
     pub shares: [u64; 5],

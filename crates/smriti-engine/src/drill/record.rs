@@ -17,6 +17,7 @@ pub const DRILL_RECORD_HEADER: &str = "smriti-drill-record 1";
 
 /// Why a record does not verify.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum DrillVerifyError {
     /// It does not start with the header, or has no signature line.
     NotARecord,

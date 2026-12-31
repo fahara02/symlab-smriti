@@ -74,9 +74,10 @@ fn a_folder_tells_its_space_and_a_missing_one_a_typed_error() {
 #[test]
 fn steady_growth_gives_a_full_in_forecast_with_its_window() {
     // The ring holds more than the window, so the window decides which samples count.
-    let config = TelemetryConfig {
-        samples_max: 2_000,
-        ..TelemetryConfig::default()
+    let config = {
+        let mut value = TelemetryConfig::default();
+        value.samples_max = 2_000;
+        value
     };
     let mut telemetry = Telemetry::new(config).unwrap();
     let probe = Volume {
@@ -126,12 +127,11 @@ fn steady_growth_gives_a_full_in_forecast_with_its_window() {
 // covers: REQ-TELEMETRY-003
 #[test]
 fn the_ring_and_the_place_table_are_bounded() {
-    let config = TelemetryConfig {
-        places_max: 2,
-        samples_max: 10,
-        spacing: DurationMs(HOUR),
-        window: DurationMs(365 * DAY),
-    };
+    let mut config = TelemetryConfig::default();
+    config.places_max = 2;
+    config.samples_max = 10;
+    config.spacing = DurationMs(HOUR);
+    config.window = DurationMs(365 * DAY);
     let mut telemetry = Telemetry::new(config).unwrap();
     for minute in 0..(100 * 60) {
         let reading = volume(100 * GB, GB + minute * 1_000);
@@ -152,9 +152,10 @@ fn the_ring_and_the_place_table_are_bounded() {
         Err(TelemetryError::TooManyPlaces)
     );
     assert_eq!(telemetry.reports(now).len(), 2);
-    let zero = TelemetryConfig {
-        samples_max: 0,
-        ..config
+    let zero = {
+        let mut value = config;
+        value.samples_max = 0;
+        value
     };
     assert_eq!(Telemetry::new(zero), Err(TelemetryError::ZeroSize));
 }

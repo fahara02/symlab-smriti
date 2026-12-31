@@ -6,7 +6,7 @@ each escrowed offline under a passphrase kept apart. No key is ever written to a
 and no KEK at all. Wrapped data keys are kept in the home and, as a safeguard against losing
 the home, on a key shelf at every online place. Object identity is unchanged: the SHA-256 of the plain bytes.
 
-Requirements: REQ-SEAL-001..009, REQ-ENGINE-013..025, REQ-CLI-017..019, REQ-API-027
+Requirements: REQ-SEAL-001..009, REQ-ENGINE-013..027, REQ-CLI-017..019, REQ-API-027
 ([requirements.md](requirements.md)). Public signatures of the store's sealing are in
 [places.md](places.md#sealing-smriti_store).
 
@@ -116,6 +116,13 @@ keys/<data key id hex>/<kek id hex>        one item per data key and KEK, create
   older KEKs off, and takes every destroyed key off the shelves in reach. Run it after adding a
   place.
 - The native layout's listing and views ignore `keys/` (it is not an object folder).
+- **A returning place** is cleaned before it serves anything: when a place is attached (at
+  opening too), every destroyed data key the ledger says was left on its shelf is taken off
+  first and `key-copy-removed` is recorded; if that fails, the place is not attached.
+- **Every place that ever held a shelf** is recorded in the ledger (`places-tracked` once, then
+  `shelf-place <place>` the first time a shelf is written there), and the home records the
+  place of every sealed copy written (`data-keys/copies/`). So a place later taken out of the
+  configuration (a disk kept in a cupboard as a cold copy) is still known.
 
 ## Recovering a lost home
 
@@ -140,6 +147,12 @@ every copy read back byte for byte (REQ-ENGINE-025).
 <seq> <ms> tenant-key-destroyed <tenant> <kek id>
 <seq> <ms> data-key-destroyed <data key id> <object>
 <seq> <ms> key-copy-left <data key id> <place>
+<seq> <ms> key-copy-removed <data key id> <place>
+<seq> <ms> key-copy-unconfigured <data key id> <place>
+<seq> <ms> copy-unconfigured <data key id> <place>
+<seq> <ms> configured-only <data key id>
+<seq> <ms> places-tracked
+<seq> <ms> shelf-place <place>
 ```
 
 The events of a place's own old key (`created`, `escrowed`, `sealed`, `retired`, `shredded`)
@@ -245,16 +258,22 @@ by `smriti seal-key restore <bundle> <home>/tenant-keys/<tenant>/<kek id>.key`.
 3. Issue the certificates (`POST /v1/certificates/issue`). A certificate issued after the
    destruction names the key (`keys_destroyed`: data key or tenant key, id, moment), and the
    API shows each left copy as "left, keys destroyed", and each shelf it could not reach as
-   "key copy left at <place>". Issue after shredding: a certificate already issued is never
-   changed.
+   "key copy left at <place>" (with "removed when it came back" once the place returned).
+   A place no longer configured that once held a shelf or a sealed copy is named "key copy
+   may be left at <place>, no longer configured" or "copy may be left at <place>, no longer
+   configured". When the home's record of places began after the data key was made, the
+   certificate says it "covers configured places only". Issue after shredding: a certificate
+   already issued is never changed.
 
 **The trade-off, plainly.** Shelves let the data keys survive the loss of the home, and so they
 weaken per-object shredding. Destroying an object's data key takes it off the home and off every
 shelf in reach, but a place out of reach (a bucket that does not answer, a place set away) keeps
 a wrapped copy under a KEK that still lives: anyone holding that place and the tenant's KEK (or
 its escrow bundle and passphrase) can still open the object's copies there. The certificate
-names each such place ("key copy left at <place>"), and `seal-key shelve` takes the copy off
-once the place answers again. The same holds for backups of the home or of a place taken
+names each such place ("key copy left at <place>"), and the engine takes the copy off by itself
+when the place comes back, before it serves a read. A place taken out of the configuration
+never comes back to the engine: it is named as "key copy may be left", and only destroying the
+tenant's KEKs, or the disk, settles it. The same holds for backups of the home or of a place taken
 before the shredding. **Destroying a tenant's KEKs is the strong form**: every wrapped copy of
 every data key of the tenant, in the home, on every shelf and in every backup, is then useless.
 Every escrow bundle of a destroyed KEK must be destroyed too: name those at hand with

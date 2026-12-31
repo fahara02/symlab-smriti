@@ -22,6 +22,7 @@ pub enum Listen {
 
 /// What the API is started with.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ApiConfig {
     /// The engine it drives; its home folder also holds the API's own files.
     pub engine: EngineConfig,
@@ -79,6 +80,7 @@ impl ApiConfig {
 
 /// Why the API did not start.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum StartError {
     /// The token file is missing or not fit.
     Token {

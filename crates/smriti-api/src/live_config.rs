@@ -239,6 +239,7 @@ fn check_problems(draft: &SettingsDraft) -> Vec<Value> {
             SettingsProblem::Mismatch { rule } => {
                 json!({ "key": null, "problem": "mismatch", "rule": rule })
             }
+            _ => json!({ "key": null, "problem": "other" }),
         })
         .collect()
 }

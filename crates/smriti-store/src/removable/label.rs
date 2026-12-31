@@ -51,6 +51,7 @@ pub struct VolumeLabel {
 
 /// Why a label could not be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum LabelProblem {
     /// The first line is not [`LABEL_HEADER`] (another format, or another version).
     Header,

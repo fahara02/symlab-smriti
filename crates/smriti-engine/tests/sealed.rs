@@ -210,18 +210,19 @@ fn the_key_ledger_records_each_sealing_once_in_checksummed_lines() {
     };
     assert_eq!(events[2], created);
     assert!(matches!(events[3], KeyEvent::Escrowed { key, .. } if key == archive));
-    assert_eq!(
-        events[4..],
-        [sealed],
-        "the place's own old key is recorded once"
-    );
+    let rest: Vec<KeyEvent> = events[4..]
+        .iter()
+        .copied()
+        .filter(|event| !matches!(event, KeyEvent::PlacesTracked | KeyEvent::ShelfPlace { .. }))
+        .collect();
+    assert_eq!(rest, [sealed], "the place's own old key is recorded once");
     let text = fs::read_to_string(home.join(KEY_LEDGER_FILE)).unwrap();
     for (seq, line) in (1_u64..).zip(text.lines()) {
         let (body, sum) = line.rsplit_once(" #").unwrap();
         assert_eq!(sum, format!("{:016x}", fnv1a(body.as_bytes())));
         assert!(body.starts_with(&format!("{seq} ")), "{line}");
     }
-    torn_and_damaged(&home, &text, 5);
+    torn_and_damaged(&home, &text, events.len() as u64);
     fs::remove_dir_all(&work).unwrap();
 }
 

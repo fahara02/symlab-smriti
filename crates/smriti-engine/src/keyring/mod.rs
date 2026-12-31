@@ -48,8 +48,9 @@ const OBJECT_FOLDER_PARTS: [usize; 4] = [3, 3, 3, 64];
 
 /// Where the KEKs come from.
 enum Wrapper {
-    /// The KEK files in the home, read again with the ledger.
-    Local(LocalKeks),
+    /// The KEK files in the home, read again with the ledger. Boxed: the ledger's state is
+    /// large.
+    Local(Box<LocalKeks>),
     /// A host's own: a KMS or an HSM.
     Custom(Box<dyn KeyWrapping>),
 }
@@ -66,6 +67,8 @@ struct RingState {
     cache: BTreeMap<DataKeyId, FileKey>,
     /// Shelf items known written this run: data key, KEK, place.
     shelved: BTreeSet<([u8; 16], KeyId, [u8; 16])>,
+    /// Places the ledger is known to record as having held a shelf.
+    noted: BTreeSet<[u8; 16]>,
 }
 
 /// The archive's key ring, shared by its sealed places.
@@ -89,7 +92,7 @@ impl KeyRing {
         })?;
         let local = LocalKeks::new(home, &lines);
         let state = local.state().clone();
-        Ok(KeyRing::with(home, state, Wrapper::Local(local)))
+        Ok(KeyRing::with(home, state, Wrapper::Local(Box::new(local))))
     }
 
     /// The ring of `home` with the host's own KEKs (a KMS or an HSM); the ledger still records
@@ -114,6 +117,7 @@ impl KeyRing {
             pending: BTreeMap::new(),
             cache: BTreeMap::new(),
             shelved: BTreeSet::new(),
+            noted: BTreeSet::new(),
         };
         Arc::new(KeyRing {
             home: home.to_path_buf(),
@@ -141,7 +145,7 @@ impl KeyRing {
             let local = LocalKeks::new(&self.home, &lines);
             held.state = local.state().clone();
             if let Wrapper::Local(old) = &mut held.wrapper {
-                *old = local;
+                **old = local;
             }
             held.ledger_bytes = now;
             held.cache.clear();
@@ -245,6 +249,29 @@ impl KeyRing {
         if let Ok(mut held) = self.inner.lock() {
             let _new = held.shelved.insert((entry.id.0, entry.kek, place.0));
         }
+    }
+
+    /// Records, once, that `place` holds a shelf: the durable record of every place that ever
+    /// held one, kept in the ledger. Best effort: the shelf stands either way.
+    pub(crate) fn note_shelf_place(&self, place: smriti_core::PlaceId) {
+        let known = self.held().map_or(true, |held| {
+            held.noted.contains(&place.0) || held.state.shelf_places.contains(&place)
+        });
+        let event = crate::key_ledger::KeyEvent::ShelfPlace { place };
+        if (known || lifecycle::record(&self.home, wall_ms(), event).is_ok())
+            && let Ok(mut held) = self.inner.lock()
+        {
+            let _new = held.noted.insert(place.0);
+        }
+    }
+
+    /// Starts the record of shelf places, once.
+    pub(crate) fn start_tracking(&self) -> Result<(), KeyError> {
+        if self.ledger_state()?.tracked_since.is_none() {
+            let event = crate::key_ledger::KeyEvent::PlacesTracked;
+            let _seq = lifecycle::record(&self.home, wall_ms(), event)?;
+        }
+        Ok(())
     }
 
     /// Forgets the unwrapped keys held in memory (after a shred or a rewrap).
@@ -354,7 +381,7 @@ impl FileKeys for KeyRing {
 
 fn wrapping(held: &RingState) -> &dyn KeyWrapping {
     match &held.wrapper {
-        Wrapper::Local(local) => local,
+        Wrapper::Local(local) => local.as_ref(),
         Wrapper::Custom(custom) => custom.as_ref(),
     }
 }

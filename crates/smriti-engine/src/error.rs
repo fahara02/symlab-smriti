@@ -16,6 +16,7 @@ use crate::corrections::CorrectionRefusal;
 
 /// Why the engine stopped.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum EngineError {
     /// The settings are not valid.
     Settings(Vec<SettingsProblem>),
@@ -178,6 +179,7 @@ impl From<DecodeError> for EngineError {
 
 /// Why a person's resolution cannot be carried out. Each says what would be allowed.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ResolveError {
     /// No open conflict has this id.
     NoSuchConflict {

@@ -616,3 +616,110 @@ fn a_shelf_item(work: &Path, n: u8) -> PathBuf {
         .path();
     fs::read_dir(id).unwrap().next().unwrap().unwrap().path()
 }
+
+fn ledger_events(work: &Path) -> Vec<KeyEvent> {
+    read_key_ledger(&work.join("home"))
+        .unwrap()
+        .iter()
+        .map(|line| line.event)
+        .collect()
+}
+
+// covers: REQ-ENGINE-026
+#[test]
+fn a_returning_place_loses_the_destroyed_key_before_it_serves_a_read() {
+    let work = fresh_folder("returning");
+    let _kek = archive_key(&work);
+    let config = sealed_config(&work, &[1, 3]);
+    let (root, _) = tree(&work, "tree", plain(67, 6));
+    let mut engine = Engine::open(&config, Box::new(ManualHostClock::new(START_MS))).unwrap();
+    engine
+        .adopt_tree(&root, &invented_config(), Some(&InventedChecker))
+        .unwrap();
+    let first: ObjectId = engine.index().objects().next().unwrap();
+    remove_without_place_3(&mut engine, first);
+    let id = engine.shred_object_key(first).unwrap();
+    assert!(
+        shelf_holds(&work, 3, &id.0),
+        "place 3 was away: its copy is left"
+    );
+    // Back: the copy is gone the moment the place is attached, before any read from it.
+    engine.attach(place(3)).unwrap();
+    assert!(
+        !shelf_holds(&work, 3, &id.0),
+        "taken off before the place serves a read"
+    );
+    let removed = KeyEvent::KeyCopyRemoved {
+        key: id.0,
+        place: place(3),
+    };
+    assert!(
+        ledger_events(&work).contains(&removed),
+        "recorded in the key ledger"
+    );
+    let key = CertificateKey::from_seed([7; 32]);
+    let issued = engine.issue_certificates(&key, TODAY).unwrap();
+    let keys = &issued[0].body.keys_destroyed;
+    let left = DestroyedKey::KeyCopyLeft {
+        id: id.0,
+        place: place(3),
+    };
+    assert!(keys.contains(&left), "{keys:?}");
+    assert!(
+        keys.iter().any(|named| matches!(named,
+            DestroyedKey::KeyCopyRemoved { id: gone, place: at, .. }
+                if *gone == id.0 && *at == place(3))),
+        "the certificate says the copy was taken off when the place came back: {keys:?}"
+    );
+    let _index = engine.close().unwrap();
+    fs::remove_dir_all(&work).unwrap();
+}
+
+// covers: REQ-ENGINE-027
+#[test]
+fn a_place_no_longer_configured_is_named_as_maybe_keeping_a_copy() {
+    let work = fresh_folder("unconfigured");
+    let _kek = archive_key(&work);
+    let config = sealed_config(&work, &[1, 3]);
+    let (root, _) = tree(&work, "tree", plain(71, 6));
+    let mut engine = Engine::open(&config, Box::new(ManualHostClock::new(START_MS))).unwrap();
+    engine
+        .adopt_tree(&root, &invented_config(), Some(&InventedChecker))
+        .unwrap();
+    let first: ObjectId = engine.index().objects().next().unwrap();
+    let _index = engine.close().unwrap();
+    let shelf_place = KeyEvent::ShelfPlace { place: place(3) };
+    assert!(
+        ledger_events(&work).contains(&shelf_place),
+        "every shelf place is recorded"
+    );
+    // Place 3, a disk now kept in a cupboard, is taken out of the configuration.
+    let mut fewer = config.clone();
+    fewer.places.truncate(2);
+    let mut engine = Engine::open(&fewer, Box::new(ManualHostClock::new(START_MS))).unwrap();
+    remove_without_place_3(&mut engine, first);
+    let id = engine.shred_object_key(first).unwrap();
+    let key = CertificateKey::from_seed([8; 32]);
+    let issued = engine.issue_certificates(&key, TODAY).unwrap();
+    let keys = &issued[0].body.keys_destroyed;
+    let maybe_key = DestroyedKey::KeyCopyMayBeLeft {
+        id: id.0,
+        place: place(3),
+    };
+    let maybe_copy = DestroyedKey::CopyMayBeLeft { place: place(3) };
+    assert!(keys.contains(&maybe_key), "{keys:?}");
+    assert!(keys.contains(&maybe_copy), "{keys:?}");
+    assert!(
+        !keys.contains(&DestroyedKey::ConfiguredPlacesOnly),
+        "places were tracked"
+    );
+    assert!(
+        !keys
+            .iter()
+            .any(|named| matches!(named, DestroyedKey::KeyCopyLeft { .. })),
+        "no configured place was out of reach"
+    );
+    verify_certificate(&issued[0], Some(&key.public_key())).unwrap();
+    let _index = engine.close().unwrap();
+    fs::remove_dir_all(&work).unwrap();
+}

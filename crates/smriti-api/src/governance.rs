@@ -208,6 +208,7 @@ impl Worker {
             GovernanceError::Engine(error) => self.engine_error(error),
             GovernanceError::Index(error) => ApiError::new(Code::Internal, format!("{error:?}")),
             GovernanceError::KeyFile(error) => ApiError::new(Code::Internal, format!("{error:?}")),
+            _ => ApiError::new(Code::Internal, "governance failed"),
         }
     }
 

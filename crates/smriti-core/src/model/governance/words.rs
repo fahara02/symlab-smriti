@@ -20,6 +20,7 @@ impl CalendarMs {
 
 /// Why a text was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextProblem {
     /// It is empty and may not be.
     Empty,

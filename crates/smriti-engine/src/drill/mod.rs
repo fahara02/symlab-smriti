@@ -262,5 +262,6 @@ fn failure_of(error: &PlaceError) -> Outcome {
         | PlaceError::Crashed { .. }
         | PlaceError::Io { .. }
         | PlaceError::Internal(_) => Outcome::Failed(DrillFailure::Io),
+        _ => Outcome::Failed(DrillFailure::Io),
     }
 }

@@ -67,6 +67,7 @@ impl Engine {
             }
             if shelf::put(raw, &entry, &file.key).is_ok() {
                 self.keys.mark_shelved(&entry, place);
+                self.keys.note_shelf_place(place);
             }
         }
     }
@@ -81,8 +82,11 @@ impl Engine {
         let mut done = Shelved::default();
         for entry in &entries {
             let file = self.keys.unwrapped(&entry.id).map_err(keys_error)?;
-            for (_place, raw) in self.shelves() {
+            for (place, raw) in self.shelves() {
                 let put = shelf::put(raw, entry, &file.key);
+                if put.is_ok() {
+                    self.keys.note_shelf_place(place);
+                }
                 let removed = put.and_then(|()| shelf::remove(raw, &entry.id, Some(&entry.kek)));
                 tally(&mut done, removed, 1);
             }
@@ -111,6 +115,37 @@ impl Engine {
         }
         left.sort();
         left
+    }
+}
+
+impl Engine {
+    /// Before `place` is attached and serves any read: takes off its shelf every destroyed
+    /// data key the ledger says was left there, and records `key-copy-removed` for each. The
+    /// place is not attached when this fails.
+    pub(crate) fn clean_returning_shelf(&self, place: PlaceId) -> Result<(), EngineError> {
+        if !self.seals() {
+            return Ok(());
+        }
+        let Some(raw) = self
+            .spots
+            .iter()
+            .find(|spot| spot.spec.id == place && spot.spec.volume.is_none())
+            .and_then(|spot| spot.store.raw())
+        else {
+            return Ok(());
+        };
+        let state = self.keys.ledger_state().map_err(EngineError::Keys)?;
+        for id in state.destroyed_data.keys() {
+            if !state.copy_still_left(id, place) {
+                continue;
+            }
+            let removed = shelf::remove(raw, &DataKeyId(*id), None);
+            let _count = removed.map_err(|error| EngineError::Keys(KeyError::Place(error)))?;
+            let event = KeyEvent::KeyCopyRemoved { key: *id, place };
+            let _seq =
+                record(self.keys.home(), super::wall_ms(), event).map_err(EngineError::Keys)?;
+        }
+        Ok(())
     }
 }
 

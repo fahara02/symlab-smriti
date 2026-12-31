@@ -34,6 +34,7 @@ pub enum LogOperation {
 
 /// Why the control log failed.
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum LogError {
     /// The file system failed.
     Io {

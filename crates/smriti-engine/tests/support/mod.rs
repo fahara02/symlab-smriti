@@ -74,11 +74,11 @@ pub fn three_places(work: &Path) -> EngineConfig {
             nodes(site, device),
         )
     };
-    EngineConfig {
-        home: work.join("home"),
-        settings: SettingsDraft::new(writer()),
-        places: vec![spec(1, 1, 1), spec(2, 1, 2), spec(3, 2, 3)],
-    }
+    EngineConfig::new(
+        work.join("home"),
+        SettingsDraft::new(writer()),
+        vec![spec(1, 1, 1), spec(2, 1, 2), spec(3, 2, 3)],
+    )
 }
 
 /// An invented tree of `files` files in a fresh folder below `work`.

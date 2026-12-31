@@ -52,11 +52,11 @@ fn config(work: &Path) -> (EngineConfig, PathBuf) {
         nodes(3, VOLUME.into()),
         VolumeSpec::new(ARCHIVE),
     );
-    let config = EngineConfig {
-        home: work.join("home"),
-        settings: SettingsDraft::new(writer()),
-        places: vec![folder(1, 1), folder(2, 2), volume],
-    };
+    let config = EngineConfig::new(
+        work.join("home"),
+        SettingsDraft::new(writer()),
+        vec![folder(1, 1), folder(2, 2), volume],
+    );
     (config, disk)
 }
 

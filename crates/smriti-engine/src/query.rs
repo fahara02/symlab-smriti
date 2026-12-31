@@ -46,6 +46,7 @@ pub struct QueryRule {
 
 /// Why a query could not answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum QueryError {
     /// An index record did not read back: a bug, reported.
     Index(DecodeError),

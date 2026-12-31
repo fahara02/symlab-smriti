@@ -277,11 +277,42 @@ fn words(loaded: &Loaded, event: &KeyEvent) -> (&'static str, String, Option<Str
         KeyEvent::DataKeyDestroyed { key, object } => {
             ("data-key-destroyed", to_hex(key), Some(to_hex(object)))
         }
-        KeyEvent::KeyCopyLeft { key, place } => (
-            "key-copy-left",
-            to_hex(key),
-            Some(loaded.place_name(*place)),
-        ),
+        KeyEvent::KeyCopyLeft { .. }
+        | KeyEvent::KeyCopyRemoved { .. }
+        | KeyEvent::KeyCopyUnconfigured { .. }
+        | KeyEvent::CopyUnconfigured { .. }
+        | KeyEvent::ConfiguredOnly { .. }
+        | KeyEvent::PlacesTracked
+        | KeyEvent::ShelfPlace { .. } => place_words(loaded, event),
+        _ => ("other", String::new(), None),
+    }
+}
+
+/// The words of the events of shelves and copies at places.
+fn place_words(loaded: &Loaded, event: &KeyEvent) -> (&'static str, String, Option<String>) {
+    let name = |place: &smriti_core::PlaceId| Some(loaded.place_name(*place));
+    match event {
+        KeyEvent::KeyCopyLeft { key, place } => ("key-copy-left", to_hex(key), name(place)),
+        KeyEvent::KeyCopyRemoved { key, place } => ("key-copy-removed", to_hex(key), name(place)),
+        KeyEvent::KeyCopyUnconfigured { key, place } => {
+            ("key-copy-unconfigured", to_hex(key), name(place))
+        }
+        KeyEvent::CopyUnconfigured { key, place } => {
+            ("copy-unconfigured", to_hex(key), name(place))
+        }
+        KeyEvent::ConfiguredOnly { key } => ("configured-only", to_hex(key), None),
+        KeyEvent::PlacesTracked => ("places-tracked", String::new(), None),
+        KeyEvent::ShelfPlace { place } => ("shelf-place", String::new(), name(place)),
+        KeyEvent::Created(_)
+        | KeyEvent::Escrowed { .. }
+        | KeyEvent::Sealed { .. }
+        | KeyEvent::Retired(_)
+        | KeyEvent::Shredded(_)
+        | KeyEvent::TenantKeyCreated { .. }
+        | KeyEvent::Rewrapped { .. }
+        | KeyEvent::TenantKeyDestroyed { .. }
+        | KeyEvent::DataKeyDestroyed { .. } => ("other", String::new(), None),
+        _ => ("other", String::new(), None),
     }
 }
 
@@ -300,15 +331,23 @@ fn line_json(loaded: &Loaded, line: &LedgerLine) -> Value {
     let _old = fields.insert("key".to_owned(), json!(key));
     let extra = match &line.event {
         KeyEvent::Escrowed { bundle, .. } => Some(("bundle_sha256", to_hex(bundle))),
-        KeyEvent::Sealed { place, .. } | KeyEvent::KeyCopyLeft { place, .. } => {
-            Some(("place", loaded.place_name(*place)))
-        }
+        KeyEvent::Sealed { place, .. }
+        | KeyEvent::KeyCopyLeft { place, .. }
+        | KeyEvent::KeyCopyRemoved { place, .. }
+        | KeyEvent::KeyCopyUnconfigured { place, .. }
+        | KeyEvent::CopyUnconfigured { place, .. }
+        | KeyEvent::ShelfPlace { place } => Some(("place", loaded.place_name(*place))),
         KeyEvent::TenantKeyCreated { tenant, .. } | KeyEvent::TenantKeyDestroyed { tenant, .. } => {
             Some(("tenant", tenant.to_string()))
         }
         KeyEvent::Rewrapped { to, .. } => Some(("to", to_hex(to))),
         KeyEvent::DataKeyDestroyed { object, .. } => Some(("object", to_hex(object))),
-        KeyEvent::Created(_) | KeyEvent::Retired(_) | KeyEvent::Shredded(_) => None,
+        KeyEvent::Created(_)
+        | KeyEvent::Retired(_)
+        | KeyEvent::Shredded(_)
+        | KeyEvent::ConfiguredOnly { .. }
+        | KeyEvent::PlacesTracked => None,
+        _ => None,
     };
     if let Some((field, text)) = extra {
         let _old = fields.insert(field.to_owned(), json!(text));

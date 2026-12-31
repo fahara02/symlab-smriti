@@ -257,11 +257,7 @@ fn build(path: &Path, base: &Path, file: FileConfig) -> Result<Loaded, String> {
         specs.push(spec);
         places.push(info);
     }
-    let engine = EngineConfig {
-        home: base.join(&file.home),
-        settings,
-        places: specs,
-    };
+    let engine = EngineConfig::new(base.join(&file.home), settings, specs);
     let api = file.api.as_ref().map(|section| api_settings(base, section));
     Ok(Loaded {
         path: path.to_path_buf(),

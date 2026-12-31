@@ -260,6 +260,7 @@ fn resolve_error(loaded: &Loaded, resolve: &ResolveError) -> CliError {
         | ResolveError::AlreadyResolved { .. }
         | ResolveError::CannotWrite { .. }
         | ResolveError::NoKey { .. } => format!("cannot resolve: {resolve}"),
+        _ => format!("cannot resolve: {resolve}"),
     };
     CliError::of(class, message)
 }

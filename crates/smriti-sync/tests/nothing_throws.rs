@@ -129,9 +129,10 @@ fn random_frames_never_make_a_state_machine_panic() {
     );
     let mut asker = Asker::new(CompareConfig::default(), 1);
     let mut teller = Teller::default();
-    let mut server = Server::new(TransferConfig {
-        piece_min: 1024,
-        ..TransferConfig::default()
+    let mut server = Server::new({
+        let mut value = TransferConfig::default();
+        value.piece_min = 1024;
+        value
     });
     let mut puller = Puller::new(*a.objects.keys().next().unwrap(), TransferConfig::default());
     let mut requests = 0;

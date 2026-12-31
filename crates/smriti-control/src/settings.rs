@@ -126,6 +126,7 @@ pub struct SettingInfo {
 
 /// Why a setting change was refused; nothing changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum SettingProblem {
     /// No setting has this name.
     UnknownName,

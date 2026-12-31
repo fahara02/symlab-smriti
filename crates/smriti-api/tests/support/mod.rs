@@ -66,11 +66,11 @@ pub fn config(work: &Path) -> ApiConfig {
     };
     let mut writer = [0_u8; 16];
     writer[0] = 0x77;
-    let engine = EngineConfig {
-        home: work.join("home"),
-        settings: SettingsDraft::new(PlaceId(writer)),
-        places: vec![spec(1), spec(2)],
-    };
+    let engine = EngineConfig::new(
+        work.join("home"),
+        SettingsDraft::new(PlaceId(writer)),
+        vec![spec(1), spec(2)],
+    );
     fs::create_dir_all(&engine.home).unwrap();
     fs::create_dir_all(work.join("in")).unwrap();
     fs::create_dir_all(work.join("out")).unwrap();
